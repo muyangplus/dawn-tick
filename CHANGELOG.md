@@ -5,6 +5,16 @@
 
 ## [未发布]
 
+## [0.9.2] - 2026-12-02
+
+### 变更
+
+- AI 功能在测试版与正式版开放：设置 → AI、导入课表「用 AI 识别」、新建日程「用 AI 生成」与「＋」菜单的 AI 助手
+
+### 修复
+
+- 应用打不开或存储回退时，「打开日志」改为打开诊断日志弹窗，可复制全部；Android 可直接分享，不再写进找不到的缓存目录
+
 ## [0.9.1] - 2026-11-26
 
 ### 新增
@@ -442,7 +452,8 @@
 - 课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗与桌面小组件、按渠道检查更新
 - 用正式密钥签名的 Android 安装包与 Windows 安装包 / 便携包 / Web 静态包
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.9.2...dev
+[0.9.2]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/muyangplus/dawn-tick/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/muyangplus/dawn-tick/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muyangplus/dawn-tick/compare/v0.7.0...v0.8.0

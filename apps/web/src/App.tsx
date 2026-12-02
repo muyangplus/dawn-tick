@@ -17,6 +17,7 @@ import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
 import { DatabaseCorruptDialog } from './components/database-corrupt-dialog.tsx';
+import { DiagnosticsLogDialog } from './components/diagnostics-log-dialog.tsx';
 import { Sheet, type FormContainer } from './components/ui/sheet.tsx';
 import { Toaster } from './components/ui/toaster.tsx';
 import { clampDayDate, dayRangeOf, defaultDayDate, stepDay, stepWindow } from './lib/day-nav.ts';
@@ -112,6 +113,9 @@ export function App() {
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   const recovery = useRecoveryActions({ fallback: session.fallback });
+  /** 恢复入口（错误页、首次回退页、回退警告条）的「打开日志」：直接看日志，不落文件 */
+  const [logDialogOpen, setLogDialogOpen] = useState(false);
+  const logDialog = <DiagnosticsLogDialog open={logDialogOpen} onClose={() => setLogDialogOpen(false)} />;
   const breakpoint = useBreakpoint();
   const isDesktop = breakpoint === 'desktop';
   /** 通用扫一扫：打开相机、结果面板与「扫到配对信息后跳设备页」的跨页状态 */
@@ -208,8 +212,10 @@ export function App() {
           onRetry={session.retryBoot}
           onRestore={() => void recovery.restoreFromBackup()}
           onOpenBackupDir={() => void recovery.openBackupDirectory()}
-          onOpenLogs={() => void recovery.exportDiagnosticLogs()}
+          onOpenLogs={() => setLogDialogOpen(true)}
         />
+        {logDialog}
+        <Toaster mode={session.resolvedMode} />
         <DatabaseCorruptDialog />
       </>
     );
@@ -233,8 +239,9 @@ export function App() {
       <>
         <StorageFallbackFirstRun
           onRetry={() => void recovery.retryStorage()}
-          onOpenLogs={() => void recovery.exportDiagnosticLogs()}
+          onOpenLogs={() => setLogDialogOpen(true)}
         />
+        {logDialog}
         <Toaster mode={session.resolvedMode} />
         <DatabaseCorruptDialog />
       </>
@@ -406,7 +413,7 @@ export function App() {
         {session.fallback && (
           <StorageFallbackBanner
             onRetry={() => void recovery.retryStorage()}
-            onOpenLogs={() => void recovery.exportDiagnosticLogs()}
+            onOpenLogs={() => setLogDialogOpen(true)}
           />
         )}
         {/* 周次标签给的是窗口起点所在周；上面挂窗口覆盖的日期区间，供自检与读屏 */}
@@ -585,6 +592,7 @@ export function App() {
         onApply={(mode) => void session.applyRemote(mode)}
       />
 
+      {logDialog}
       <Toaster mode={session.resolvedMode} />
       <ExternalLinkConfirm />
       <ConfirmDialogHost />

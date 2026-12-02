@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { clearDiagnosticsLog, collectDiagnosticsLog, webOnlyLog, type DiagnosticsLog } from '../lib/diagnostics-log.ts';
 import { copyText } from '../system-actions.ts';
+import { isAndroidApp } from '../lib/capabilities.ts';
+import { dayStampUtc } from '../lib/dates.ts';
+import { shareExportedFile, writeAndroidFile } from '../lib/export-files.ts';
+import { logWarn } from '../log.ts';
+import { nativeErrorMessage } from '../lib/native.ts';
 import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from './ui/dialog.tsx';
 import { toast } from './ui/toaster.tsx';
@@ -15,11 +20,14 @@ export interface DiagnosticsLogDialogProps {
  * 诊断日志弹窗：直接查看/复制，不依赖文件系统与分享插件。
  *
  * 安卓上导出文件可能失败；这个弹窗是导出失败时的兜底入口（也可以随时查看）。
+ * 启动失败、存储回退时的「打开日志」也开这个弹窗：应用缓存里的文件用户找不到，
+ * 安卓另给「分享」，写进缓存后直接交给系统分享面板。
  */
 export function DiagnosticsLogDialog({ open, onClose }: DiagnosticsLogDialogProps) {
   const [data, setData] = useState<DiagnosticsLog | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   /** 原生日志是否仍在读取：Web 日志先显示，原生日志到达后合并，避免整页一直「正在读取」 */
   const [nativeLoading, setNativeLoading] = useState(false);
 
@@ -51,6 +59,21 @@ export function DiagnosticsLogDialog({ open, onClose }: DiagnosticsLogDialogProp
     }
     setCopied(true);
     toast.success(appDiagnosticsCopy.copiedToast);
+  }
+
+  async function shareAll(): Promise<void> {
+    if (data === null) return;
+    setSharing(true);
+    try {
+      const name = `DawnTick-log-${dayStampUtc(Date.now())}.txt`;
+      const path = await writeAndroidFile(name, data.text === '' ? appDiagnosticsCopy.emptyClipboard : data.text);
+      if (!(await shareExportedFile(path))) toast.error(appDiagnosticsCopy.shareFailed);
+    } catch (cause: unknown) {
+      logWarn('log', '诊断日志分享失败', { message: nativeErrorMessage(cause) });
+      toast.error(appDiagnosticsCopy.shareFailed);
+    } finally {
+      setSharing(false);
+    }
   }
 
   async function clearAll(): Promise<void> {
@@ -108,6 +131,18 @@ export function DiagnosticsLogDialog({ open, onClose }: DiagnosticsLogDialogProp
           >
             {copied ? appDiagnosticsCopy.copiedButton : appDiagnosticsCopy.copyButton}
           </Button>
+          {isAndroidApp() && (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-role="diagnostics-log-share"
+              loading={sharing}
+              onClick={() => void shareAll()}
+              disabled={data === null}
+            >
+              {appDiagnosticsCopy.shareButton}
+            </Button>
+          )}
           <Button size="sm" variant="ghost" data-role="diagnostics-log-refresh" loading={busy} onClick={() => void reload()}>
             {appDiagnosticsCopy.refreshButton}
           </Button>
