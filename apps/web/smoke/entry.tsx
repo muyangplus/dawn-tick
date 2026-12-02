@@ -6205,6 +6205,23 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     todoApp.root.unmount();
   }
 
+  /** 恢复入口的「打开日志」：弹诊断日志弹窗（可看可复制），非安卓不给「分享」；断言后关掉弹窗 */
+  const checkRecoveryLogDialog = async (name: string, scope: HTMLElement | null): Promise<void> => {
+    const clicked = scope !== null && clickByText(scope, '打开日志');
+    const opened = clicked && (await waitFor(() => document.querySelector('[data-role="diagnostics-log-dialog"]') !== null, 20));
+    const dialog = document.querySelector<HTMLElement>('[data-role="diagnostics-log-dialog"]');
+    check(
+      name,
+      opened &&
+        dialog !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-copy"]') !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-text"]') !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-share"]') === null,
+      !clicked ? '(没找到「打开日志」)' : dialog === null ? '(未打开弹窗)' : (dialog.textContent ?? '').trim().slice(0, 60),
+    );
+    if (dialog !== null && clickByText(dialog, '关闭')) await flush(8);
+  };
+
   // 首次使用就回退（库里没有学期）：不给建学期表单，改给原因与重试/打开日志
   {
     // 独立的空库，不动后面用例依赖的默认库
@@ -6235,6 +6252,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         firstRunApp.container.querySelector('[data-role="storage-fallback-banner"]') === null &&
         !(firstRunApp.container.textContent ?? '').includes(onboardingCopy.importFormats),
       (firstRunApp.container.textContent ?? '').slice(0, 80),
+    );
+    await checkRecoveryLogDialog(
+      '回退且无学期：「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      firstRun instanceof window.HTMLElement ? firstRun : null,
     );
     firstRunApp.root.unmount();
     setStorageOpenerForTests(null);
@@ -6293,6 +6314,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       fallbackApp.container.querySelector('[data-role="storage-fallback-first-run"]') === null &&
         fallbackApp.container.querySelector('[data-role="onboarding-scroll"]') === null,
       '',
+    );
+    await checkRecoveryLogDialog(
+      'P1-07 回退警告条「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      banner instanceof window.HTMLElement ? banner : null,
     );
 
     clickByText(fallbackApp.container, '设备与同步');
@@ -6359,6 +6384,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         errorButtons.includes('重试') &&
         errorButtons.includes('打开日志'),
       errorScreen?.textContent?.trim().slice(0, 80) ?? '(无错误页)',
+    );
+    await checkRecoveryLogDialog(
+      'P1-09 初始化失败页「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      errorScreen instanceof window.HTMLElement ? errorScreen : null,
     );
     failedApp.root.unmount();
     setStorageOpenerForTests(null);

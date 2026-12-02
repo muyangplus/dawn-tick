@@ -3,8 +3,6 @@
  */
 /** 备份导入入口在界面上的位置；导航或分组改名时同步这里。 */
 const BACKUP_PATH = '「设备与同步 → 备份与恢复」';
-/** 日志入口在界面上的位置。 */
-const LOGS_PATH = '「设备与同步 → 诊断与维护」';
 
 const dataDirOpened = (dir: string): string => `已打开数据目录：${dir}。备份在 backups 子目录`;
 const restartToApply = '请手动关闭并重新打开应用，恢复才会生效';
@@ -44,7 +42,7 @@ export const appRecoveryCopy = {
   fallbackFirstRun: {
     title: '数据库没能打开',
     body: '原生数据库不可用，现在只能临时只读，建不了学期',
-    next: '请先点「重试」；仍不行就重启应用，并导出日志反馈',
+    next: '请先点「重试」；仍不行就重启应用，并点「打开日志」复制或分享后反馈',
   },
 
   corruptDialog: {
@@ -64,20 +62,6 @@ export const appRecoveryCopy = {
 
   recovery: {
     retryFailed: { what: '重试失败', reason: '当前环境不能自动重启', next: '请手动关闭并重新打开应用' },
-    emptyLog: '暂无日志',
-    logFileFilter: '日志文件',
-    logSaveFailed: {
-      what: '打开日志失败',
-      reason: '日志没能写出',
-      next: `请稍后重试；仍失败请在${LOGS_PATH}打开日志目录`,
-    },
-    logReadFailed: {
-      what: '打开日志失败',
-      reason: '日志暂时读不出来',
-      next: `请稍后重试；仍失败请在${LOGS_PATH}查看`,
-    },
-    logDownloaded: '已下载日志',
-    logExported: '已导出日志',
     restoreFailed: {
       what: '恢复失败',
       reason: '没有读到可用备份',
