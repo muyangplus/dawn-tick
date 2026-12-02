@@ -323,7 +323,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   // 而后面大量断言要从周日铺满 7 个自然日，所以先核对默认值，再用界面关掉隐藏周末。
   clickByText(view.container, '设置');
   await flush(12);
-  // AI 分组只在开发版出现（FEATURES.ai）
+  // AI 分组跟随 FEATURES.ai（三个渠道均可见）
   const settingsGroupTitles = [
     '学期设置',
     '提醒设置',
@@ -1211,7 +1211,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       view.container.querySelector('[aria-label="日程侧栏"]') !== null,
     '',
   );
-  // P1-01：日程「添加」菜单与桌面工具栏、移动 FAB 同源；「AI 助手」跟随 FEATURES.ai，只在开发版出现
+  // P1-01：日程「添加」菜单与桌面工具栏、移动 FAB 同源；「AI 助手」跟随 FEATURES.ai（三个渠道均可见）
   const addMenuLabels = (): string[] =>
     [...view.container.querySelectorAll('[role="menu"][aria-label="添加"] [role="menuitem"]')].map((item) =>
       (item.textContent ?? '').trim(),
@@ -5832,7 +5832,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     );
     const importAiButton = importApp.container.querySelector<HTMLButtonElement>('[data-role="import-ai"]');
     check(
-      featureVisible('ai') ? '开发版粘贴步骤出现「用 AI 识别」，未粘贴时禁用' : '非开发版粘贴步骤不出现「用 AI 识别」',
+      featureVisible('ai') ? '粘贴步骤出现「用 AI 识别」，未粘贴时禁用' : 'AI 隐藏的渠道粘贴步骤不出现「用 AI 识别」',
       featureVisible('ai')
         ? importAiButton !== null && (importAiButton.textContent ?? '').includes('用 AI 识别') && importAiButton.disabled
         : importAiButton === null,
@@ -6205,6 +6205,23 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     todoApp.root.unmount();
   }
 
+  /** 恢复入口的「打开日志」：弹诊断日志弹窗（可看可复制），非安卓不给「分享」；断言后关掉弹窗 */
+  const checkRecoveryLogDialog = async (name: string, scope: HTMLElement | null): Promise<void> => {
+    const clicked = scope !== null && clickByText(scope, '打开日志');
+    const opened = clicked && (await waitFor(() => document.querySelector('[data-role="diagnostics-log-dialog"]') !== null, 20));
+    const dialog = document.querySelector<HTMLElement>('[data-role="diagnostics-log-dialog"]');
+    check(
+      name,
+      opened &&
+        dialog !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-copy"]') !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-text"]') !== null &&
+        dialog.querySelector('[data-role="diagnostics-log-share"]') === null,
+      !clicked ? '(没找到「打开日志」)' : dialog === null ? '(未打开弹窗)' : (dialog.textContent ?? '').trim().slice(0, 60),
+    );
+    if (dialog !== null && clickByText(dialog, '关闭')) await flush(8);
+  };
+
   // 首次使用就回退（库里没有学期）：不给建学期表单，改给原因与重试/打开日志
   {
     // 独立的空库，不动后面用例依赖的默认库
@@ -6235,6 +6252,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         firstRunApp.container.querySelector('[data-role="storage-fallback-banner"]') === null &&
         !(firstRunApp.container.textContent ?? '').includes(onboardingCopy.importFormats),
       (firstRunApp.container.textContent ?? '').slice(0, 80),
+    );
+    await checkRecoveryLogDialog(
+      '回退且无学期：「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      firstRun instanceof window.HTMLElement ? firstRun : null,
     );
     firstRunApp.root.unmount();
     setStorageOpenerForTests(null);
@@ -6293,6 +6314,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       fallbackApp.container.querySelector('[data-role="storage-fallback-first-run"]') === null &&
         fallbackApp.container.querySelector('[data-role="onboarding-scroll"]') === null,
       '',
+    );
+    await checkRecoveryLogDialog(
+      'P1-07 回退警告条「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      banner instanceof window.HTMLElement ? banner : null,
     );
 
     clickByText(fallbackApp.container, '设备与同步');
@@ -6359,6 +6384,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         errorButtons.includes('重试') &&
         errorButtons.includes('打开日志'),
       errorScreen?.textContent?.trim().slice(0, 80) ?? '(无错误页)',
+    );
+    await checkRecoveryLogDialog(
+      'P1-09 初始化失败页「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      errorScreen instanceof window.HTMLElement ? errorScreen : null,
     );
     failedApp.root.unmount();
     setStorageOpenerForTests(null);
@@ -6494,7 +6523,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     );
     const todoAiButton = document.querySelector('[data-role="todo-form"] [data-role="todo-ai"]');
     check(
-      featureVisible('ai') ? '开发版新建表单出现「用 AI 生成」' : '非开发版新建表单不出现「用 AI 生成」',
+      featureVisible('ai') ? '新建表单出现「用 AI 生成」' : 'AI 隐藏的渠道新建表单不出现「用 AI 生成」',
       featureVisible('ai') ? (todoAiButton?.textContent ?? '').includes('用 AI 生成') : todoAiButton === null,
       todoAiButton?.textContent?.trim() ?? '(无按钮)',
     );
@@ -7514,7 +7543,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const fabLabels = await openFab(entryApp);
     if (featureVisible('ai')) {
       check(
-        '开发版「＋」菜单末尾是「AI 助手」',
+        '「＋」菜单末尾是「AI 助手」',
         fabLabels.at(-1) === assistantLabel && assistantLabel === 'AI 助手',
         fabLabels.join(' / ') || '(无)',
       );
@@ -7541,7 +7570,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       );
     } else {
       check(
-        '非开发版「＋」菜单没有「AI 助手」，也不挂载助手面板',
+        'AI 隐藏的渠道「＋」菜单没有「AI 助手」，也不挂载助手面板',
         fabLabels.length > 0 && !fabLabels.includes(assistantLabel) && panel() === null,
         fabLabels.join(' / ') || '(无)',
       );

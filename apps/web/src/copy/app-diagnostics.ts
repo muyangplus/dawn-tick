@@ -17,6 +17,8 @@ export const appDiagnosticsCopy = {
   clearedToast: '已清空诊断日志',
   copiedButton: '已复制',
   copyButton: '复制全部',
+  shareButton: '分享',
+  shareFailed: '分享失败，请点「复制全部」后粘贴发送',
   refreshButton: '刷新',
   clearButton: '清空',
   closeButton: '关闭',
