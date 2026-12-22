@@ -85,7 +85,7 @@ test('识别星期表头表格', () => {
 });
 
 test('非课表页面给出提示且判为非课表', () => {
-  const result = extractTimetableFromHtml(OTHER_PAGE);
+  const result = extractTimetableFromHtml(OTHER_PAGE, { totalWeeks: 20 });
   assert.equal(result.shape, 'none');
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /未在页面中识别到课表/);
@@ -141,7 +141,7 @@ test('桌面注入脚本的诊断字段进入未识别提示', () => {
     v: BOOKMARKLET_VERSION,
     ...EXPECTED_DIAGNOSTICS,
   })}<<<END>>>${OTHER_PAGE}`;
-  const result = extractTimetableFromHtml(payload);
+  const result = extractTimetableFromHtml(payload, { totalWeeks: 20 });
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /表格 0 个/);
   assert.match(result.warnings.join('；'), /页面片段 2 段/);
@@ -205,7 +205,7 @@ test('解析某校真实课表单元格（校园+教室、教师、周次）', (
 });
 
 test('识别失败时给出页面诊断', () => {
-  const result = extractTimetableFromHtml(`<<<DAWNTICK>>>${OTHER_PAGE}<<<END>>>`);
+  const result = extractTimetableFromHtml(`<<<DAWNTICK>>>${OTHER_PAGE}<<<END>>>`, { totalWeeks: 20 });
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /表格 \d+ 个/);
   assert.match(result.warnings.join('；'), /页面片段 \d+ 段/);
@@ -255,6 +255,7 @@ test('手动映射可覆盖启发式', () => {
 
 test('映射不匹配时给出提示', () => {
   const result = extractTimetableFromHtml(OTHER_PAGE, {
+    totalWeeks: 20,
     mapping: { headerRow: 0, dayStartColumn: 1, dayCount: 5, periodColumn: 0 },
   });
   assert.equal(result.schedules.length, 0);

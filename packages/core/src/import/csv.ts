@@ -1,5 +1,6 @@
 import { MAX_PERIODS } from '../timetable.ts';
-import { parseWeeksText } from './weeks-text.ts';
+import { splitCourseCell, unreadWeeksWarning } from './course-cell.ts';
+import { normalizeImportText } from './weeks-text.ts';
 
 export interface ParsedSlot {
   dayOfWeek: number;
@@ -96,35 +97,65 @@ interface PeriodLabel {
   timeSlot: ParsedTimeSlot | null;
 }
 
-/** 解析左侧节次标签，支持「第1节」「1」「1-2」「08:00-08:45」「1-2节(08:00-09:40)」。 */
-export function parsePeriodLabel(text: string): PeriodLabel | null {
-  const source = text.replace(/\s+/g, '');
-  const timeRange = /(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})/.exec(source);
-  const timeSlot =
-    timeRange === null
-      ? null
-      : {
-          periodNo: 0,
-          startTime: `${timeRange[1]?.padStart(2, '0')}:${timeRange[2]}`,
-          endTime: `${timeRange[3]?.padStart(2, '0')}:${timeRange[4]}`,
-        };
+const CHINESE_DIGITS = '一二三四五六七八九';
 
-  const withoutTime = source.replace(/\(?\d{1,2}:\d{2}-\d{1,2}:\d{2}\)?/g, '');
-  const numbers = withoutTime.match(/\d+/g)?.map(Number) ?? [];
-  if (numbers.length === 0) return null;
-  const start = numbers[0] as number;
-  const end = numbers.length > 1 ? (numbers[1] as number) : start;
-  if (start < 1 || start > MAX_PERIODS || end < 1 || end > MAX_PERIODS) return null;
+/** 「十一」→ 11；「一二」是连写的两节，返回 "1,2"。 */
+function chineseNumbers(text: string): string {
+  return (text.match(/二?十[一二三四五六七八九]?|[一二三四五六七八九]/g) ?? [])
+    .map((token) => {
+      if (!token.includes('十')) return CHINESE_DIGITS.indexOf(token) + 1;
+      const [tens, ones] = token.split('十');
+      return (tens === '' ? 10 : 20) + (ones === undefined || ones === '' ? 0 : CHINESE_DIGITS.indexOf(ones) + 1);
+    })
+    .join(',');
+}
+
+/** 若干节次数字覆盖的范围；为空或超出上限返回 null。 */
+function periodRange(numbers: readonly number[]): { periodStart: number; periodEnd: number } | null {
+  if (numbers.length === 0 || numbers.some((value) => value < 1 || value > MAX_PERIODS)) return null;
+  return { periodStart: Math.min(...numbers), periodEnd: Math.max(...numbers) };
+}
+
+/**
+ * 紧跟在「节」前面的节次，如 `第3-4节`、`[03-04节]`、`1,2小节`；周次等其他数字不算。
+ * 同时写了大节与小节时以小节为准；「节能」「节气」不是节次。
+ */
+export function periodsBeforeMark(text: string): { periodStart: number; periodEnd: number } | null {
+  const source = normalizeImportText(text).replace(/节\s*-\s*第?(?=\d)/g, '-');
+  const matches = [...source.matchAll(/(\d{1,2}(?:\s*[-,]\s*第?\d{1,2})*)\s*([大小]?)节(?![能气奏日目点约])/g)];
+  const match = matches.find((item) => item[2] !== '大') ?? matches[0];
+  if (match === undefined) return null;
+  return periodRange((match[1] as string).match(/\d+/g)?.map(Number) ?? []);
+}
+
+/** 解析左侧节次标签，支持「第1节」「第一节」「1」「1-2」「1-2节(08:00-09:40)」以及分行写的起止时间。 */
+export function parsePeriodLabel(text: string): PeriodLabel | null {
+  const source = normalizeImportText(text);
+  const clocks = [...source.matchAll(/(\d{1,2}):(\d{2})(?::\d{2})?/g)].map(
+    (match) => `${(match[1] as string).padStart(2, '0')}:${match[2] as string}`,
+  );
+  const withoutTime = source
+    .replace(/\d{1,2}:\d{2}(?::\d{2})?/g, ' ')
+    .replace(/[一二三四五六七八九十]+(?=\s*(?:[-,]\s*第?[一二三四五六七八九十]+\s*)*[大小]?节)/g, chineseNumbers)
+    .replace(/^\s*[一二三四五六七八九十]+\s*$/, chineseNumbers);
+  const range =
+    periodsBeforeMark(withoutTime) ?? periodRange((withoutTime.match(/\d+/g) ?? []).slice(0, 2).map(Number));
+  if (range === null) return null;
+  const [startTime, endTime] = clocks;
   return {
-    periodStart: Math.min(start, end),
-    periodEnd: Math.max(start, end),
-    timeSlot: timeSlot === null ? null : { ...timeSlot, periodNo: Math.min(start, end) },
+    ...range,
+    timeSlot:
+      startTime === undefined || endTime === undefined ? null : { periodNo: range.periodStart, startTime, endTime },
   };
 }
 
+/** 斜杠只在单行单元格里当分隔符，且不拆「C/C++」这类两侧都是字母的写法。 */
 function splitCellLines(cell: string): string[] {
-  return cell
-    .split(/\r?\n|@|\/|;/)
+  const [first = '', ...rest] = cell.trim().split(/\r?\n/);
+  const slash = /(?<![A-Za-z])\/|\/(?![A-Za-z])/;
+  const lines = rest.length === 0 ? first.split(slash) : [first, ...rest.flatMap((line) => line.split(slash))];
+  return lines
+    .flatMap((line) => line.split(/[@;]/))
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 }
@@ -161,12 +192,20 @@ export function parseTimetableMatrix(
     return { slots, timeSlots: [], warnings };
   }
 
+  const firstDayColumn = Math.max(1, headerDays.findIndex((day) => day !== null));
   for (let rowIndex = headerIndex + 1; rowIndex < rows.length; rowIndex += 1) {
     const row = rows[rowIndex] ?? [];
     if (row.length === 0) continue;
-    const label = String(row[0] ?? '').trim();
-    const period = parsePeriodLabel(label);
-    if (period === null) continue;
+    // 星期列左侧由近到远找节次：首列常是「上午 / 下午」
+    const labels = row.slice(0, firstDayColumn).map((cell) => String(cell ?? '').trim());
+    const period = labels.reduceRight<PeriodLabel | null>((found, label) => found ?? parsePeriodLabel(label), null);
+    if (period === null) {
+      if (row.some((cell, column) => (headerDays[column] ?? null) !== null && String(cell ?? '').trim() !== '')) {
+        const label = labels.filter((item) => item !== '').join(' ');
+        warnings.push(`第 ${rowIndex + 1} 行的节次「${label}」无法识别，已跳过`);
+      }
+      continue;
+    }
     if (period.timeSlot !== null && !timeSlots.has(period.timeSlot.periodNo)) {
       timeSlots.set(period.timeSlot.periodNo, period.timeSlot);
     }
@@ -177,30 +216,24 @@ export function parseTimetableMatrix(
       const dayOfWeek = headerDays[column] ?? null;
       if (dayOfWeek === null) continue;
 
-      const lines = splitCellLines(raw);
-      const name = lines[0] ?? '';
-      if (name.length === 0) continue;
-
-      const weeksText = lines.find((line) => /周|单|双/.test(line)) ?? null;
-      const others = lines
-        .slice(1)
-        .filter((line) => line !== weeksText)
-        .filter((line) => !/^\d+(\.\d+)?$/.test(line));
-
-      const room = others.find((line) => looksLikeRoom(line)) ?? null;
-      const teacher = others.find((line) => line !== room) ?? null;
-
-      slots.push({
-        dayOfWeek,
-        periodStart: period.periodStart,
-        periodEnd: period.periodEnd,
-        name,
-        teacher,
-        room,
-        weeks: weeksText === null ? null : parseWeeksText(weeksText, totalWeeks),
-        weeksText,
-        raw,
-      });
+      for (const part of splitCourseCell(splitCellLines(raw), totalWeeks)) {
+        const others = part.details.filter((line) => !/^\d+(\.\d+)?$/.test(line));
+        const room = others.find((line) => looksLikeRoom(line)) ?? null;
+        const teacher = others.find((line) => line !== room) ?? null;
+        const unread = unreadWeeksWarning(part);
+        if (unread !== null) warnings.push(unread);
+        slots.push({
+          dayOfWeek,
+          periodStart: period.periodStart,
+          periodEnd: period.periodEnd,
+          name: part.name,
+          teacher,
+          room,
+          weeks: part.weeks,
+          weeksText: part.weeksText,
+          raw,
+        });
+      }
     }
   }
 

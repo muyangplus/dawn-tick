@@ -45,6 +45,7 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
   useBackHandler(visible && canGoBack(flow.step), flow.back);
   const windowSource = useWindowSource({
     storage,
+    semesterId,
     onPayloadText: paste.setText,
     onAccepted: flow.accept,
   });
