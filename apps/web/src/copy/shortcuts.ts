@@ -18,6 +18,7 @@ export const shortcutsCopy = {
   next: '下一屏或后一天',
   today: '回到今天',
   generalTitle: '通用',
+  globalTitle: '在其他程序里',
   search: '搜索',
   show: '查看快捷键',
   back: '关闭弹窗或返回上一级',

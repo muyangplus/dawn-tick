@@ -6,6 +6,7 @@ import { LAST_RUN_VERSION_META_KEY, SEEN_NOTICES_META_KEY } from '../lib/meta-ke
 import { baseVersion, bundledReleaseNotes, releaseNotesAction } from '../lib/release-notes.ts';
 import { applyLogSettings, describeError, logTrace, logWarn } from '../log.ts';
 import { applyDevFeatures } from '../dev-features.ts';
+import { applyGlobalShortcuts } from '../lib/global-shortcuts.ts';
 import { ensureStartupPermissions } from '../permissions.ts';
 import { markNotifyAsked } from '../notify.ts';
 import { isFallbackStorage } from '../db/fallback.ts';
@@ -126,6 +127,15 @@ export function useAppEffects(input: {
   useEffect(() => {
     document.documentElement.dataset.motion = settings.motion;
   }, [settings.motion]);
+
+  // Windows 全局快捷键：启动与改动后整组注册
+  useEffect(() => {
+    void applyGlobalShortcuts({
+      globalShortcuts: settings.globalShortcuts,
+      globalShortcutShow: settings.globalShortcutShow,
+      globalShortcutTodo: settings.globalShortcutTodo,
+    });
+  }, [settings.globalShortcuts, settings.globalShortcutShow, settings.globalShortcutTodo]);
 
   // 更新偏好（忽略的版本）绑定到界面上这份存储：弹窗与设备页更新区共用同一份记录
   useEffect(() => {
