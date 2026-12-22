@@ -57,7 +57,7 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
           </>
         )}
       </div>
-      <Field label={todoFormCopy.advanceLabel} hint={todoFormCopy.advanceHint(advances.length)}>
+      <Field label={todoFormCopy.advanceLabel} hint={form.advanceLoading ? todoFormCopy.advanceLoading : todoFormCopy.advanceHint(advances.length)}>
         <div
           className="flex flex-wrap gap-2"
           role="group"
@@ -72,7 +72,7 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
                 size="sm"
                 variant={on ? 'primary' : 'secondary'}
                 aria-pressed={on}
-                disabled={!on && full}
+                disabled={form.advanceLoading || (!on && full)}
                 onClick={() => update({ advances: toggleAdvance(advances, minutes), advanceTouched: true })}
               >
                 {label}

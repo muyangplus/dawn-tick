@@ -69,6 +69,7 @@ export const todoFormCopy = {
   startTimeLabel: '开始时间',
   endTimeLabel: '结束时间',
   advanceLabel: '提前提醒（可多选）',
+  advanceLoading: '读取中…',
   advanceHint: (count: number) => (count === 0 ? '不提醒' : `共提醒 ${count} 次`),
   advanceAriaExam: '考试提前提醒',
   advanceAria: '待办提前提醒',

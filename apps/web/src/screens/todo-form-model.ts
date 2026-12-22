@@ -115,6 +115,8 @@ export interface TodoFormState {
   dueTime: string;
   /** 各次提醒的提前分钟，空为不提醒 */
   advances: number[];
+  /** 编辑时正在读原提醒：读完前不能点选，免得盖掉原来的几次 */
+  advanceLoading: boolean;
   /** 用户改过提前量：编辑时没改就不动原提醒 */
   advanceTouched: boolean;
   location: string;
@@ -164,6 +166,7 @@ export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: nu
     dueDate: today,
     dueTime: '09:00',
     advances: [...DEFAULT_ADVANCES],
+    advanceLoading: false,
     advanceTouched: false,
     location: '',
     seatNo: '',
@@ -186,6 +189,7 @@ export function todoFormForCreate(kind: EventFormKind): Partial<TodoFormState> {
     ...kindDefaults(kind),
     dueTime: '09:00',
     advances: [...DEFAULT_ADVANCES],
+    advanceLoading: false,
     advanceTouched: false,
     customTime: false,
     showInTimetable: kind === 'lab',
@@ -232,6 +236,7 @@ export function todoFormFromEvent(
     dueDate: row.on_date ?? formatDate(anchor ?? context.now, context.timeZone),
     dueTime: anchor === null ? '09:00' : formatTime(anchor, context.timeZone),
     advances: [],
+    advanceLoading: true,
     advanceTouched: false,
     location: row.location ?? '',
     seatNo: row.seat_no ?? '',

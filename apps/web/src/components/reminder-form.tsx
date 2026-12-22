@@ -57,22 +57,35 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     };
   }, [storage, courseId]);
 
+  const customMinutes = Number(custom);
+  const full = advances.length >= REMINDER_LIMIT;
+  const canAdd =
+    !full &&
+    Number.isInteger(customMinutes) &&
+    customMinutes >= 1 &&
+    customMinutes <= REMINDER_ADVANCE_MAX &&
+    !advances.includes(customMinutes);
+  /** 填了分钟数没点「添加」就保存，也算进去 */
+  const effective = canAdd ? toggleAdvance(advances, customMinutes) : advances;
+
   async function save(): Promise<void> {
     await run({
       scope: 'reminder',
       label: courseReminderCopy.saving,
-      ok: courseReminderCopy.saved(advances),
+      ok: courseReminderCopy.saved(effective),
       fail: { what: courseReminderCopy.saveFailed, next: courseReminderCopy.retryNext },
       task: async () => {
         await setReminders(storage, {
           userId,
           targetType: 'course',
           targetId: courseId,
-          advances,
+          advances: effective,
           skipHolidays,
           snoozeMinutes: snooze ? 5 : null,
         });
         setSaved(true);
+        setAdvances(effective);
+        setCustom('');
         onChanged();
       },
     });
@@ -107,14 +120,6 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     if (checked && !(await remove())) setUseGlobal(false);
   }
 
-  const customMinutes = Number(custom);
-  const full = advances.length >= REMINDER_LIMIT;
-  const canAdd =
-    !full &&
-    Number.isInteger(customMinutes) &&
-    customMinutes >= 1 &&
-    customMinutes <= REMINDER_ADVANCE_MAX &&
-    !advances.includes(customMinutes);
   const choices = [...new Set([...PRESETS, ...advances])].sort((left, right) => left - right);
 
   return (
@@ -200,7 +205,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" loading={busy} disabled={advances.length === 0} onClick={() => void save()}>
+            <Button variant="primary" loading={busy} disabled={effective.length === 0} onClick={() => void save()}>
               {courseReminderCopy.saveButton}
             </Button>
             {saved && (

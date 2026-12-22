@@ -5,7 +5,7 @@
 import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
 import { createEvent, deleteEvent, deleteReminder, REMINDER_LIMIT, setReminders, updateEvent } from '../mutations/events.ts';
-import { listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
+import { listRemindersFor, listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
 import { MAX_PERIODS, parseClock } from '../timetable.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, ReminderTargetType, SemesterRow, TimeSlotRow } from '../types.ts';
@@ -730,8 +730,8 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
     {
       targetType: schema.enumOf('course 课程 / schedule 排课时段 / event 日程', ['course', 'schedule', 'event']),
       targetId: schema.string('对象 id'),
-      advanceMinutes: schema.integer('只提醒一次时提前多少分钟，默认 10', 0, REMINDER_ADVANCE_MAX),
-      advances: schema.integers(`提醒多次时各次提前的分钟数，最多 ${REMINDER_LIMIT} 个；给出时不看 advanceMinutes`),
+      advanceMinutes: schema.integer('只提醒一次时提前多少分钟；不给则沿用已有的，没有设过为 10', 0, REMINDER_ADVANCE_MAX),
+      advances: schema.integers(`提醒多次时各次提前的分钟数，最多 ${REMINDER_LIMIT} 个；给出时不看 advanceMinutes，空数组删除提醒`),
       enabled: schema.boolean('是否开启，默认开启'),
     },
     ['targetType', 'targetId'],
@@ -747,19 +747,20 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
       const course = await courseOf(context, schedule.course_id);
       name = `${course.name} ${WEEKDAY[schedule.day_of_week]} 第 ${schedule.period_start} 节`;
     } else name = (await entryOf(context, targetId)).title;
-    const several = optInts(args, 'advances', 0, REMINDER_ADVANCE_MAX) ?? [];
-    if (several.length > REMINDER_LIMIT) throw new AiArgError(`参数 advances 最多 ${REMINDER_LIMIT} 个`);
-    const single = optInt(args, 'advanceMinutes', 0, REMINDER_ADVANCE_MAX) ?? 10;
+    const several = optInts(args, 'advances', 0, REMINDER_ADVANCE_MAX);
+    if (several !== undefined && several.length > REMINDER_LIMIT) throw new AiArgError(`参数 advances 最多 ${REMINDER_LIMIT} 个`);
+    const single = optInt(args, 'advanceMinutes', 0, REMINDER_ADVANCE_MAX);
+    const existing = (await listRemindersFor(context.storage, targetType, targetId)).map((row) => Number(row['advance_minutes']));
     return {
       targetType,
       targetId,
       name,
-      advances: several.length > 0 ? several : [single],
+      advances: several ?? (single !== undefined ? [single] : existing.length > 0 ? [...new Set(existing)].sort((left, right) => left - right) : [10]),
       enabled: optBool(args, 'enabled') ?? true,
     };
   },
   preview: (input) =>
-    input.enabled ? `给「${input.name}」设提醒，提前 ${input.advances.join('、')} 分钟` : `关闭「${input.name}」的提醒`,
+    input.advances.length === 0 ? `删除「${input.name}」的提醒` : input.enabled ? `给「${input.name}」设提醒，提前 ${input.advances.join('、')} 分钟` : `关闭「${input.name}」的提醒`,
   async run(input, context) {
     await setReminders(context.storage, {
       userId: context.userId,
@@ -768,7 +769,7 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
       advances: input.advances,
       enabled: input.enabled,
     });
-    return `已设置「${input.name}」的提醒`;
+    return input.advances.length === 0 ? `已删除「${input.name}」的提醒` : `已设置「${input.name}」的提醒`;
   },
 });
 

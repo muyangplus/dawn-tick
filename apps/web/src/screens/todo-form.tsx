@@ -144,7 +144,9 @@ export function TodoForm({
     let cancelled = false;
     void loadEventAdvances(storage, editing.id).then((loaded) => {
       if (cancelled) return;
-      setForm((previous) => (previous.advanceTouched ? previous : { ...previous, advances: loaded }));
+      setForm((previous) => ({ ...previous, advances: loaded, advanceLoading: false }));
+    }).catch((cause: unknown) => {
+      logError('todo', '读取条目提醒失败', { message: errorMessage(cause), id: editing.id });
     });
     return () => {
       cancelled = true;

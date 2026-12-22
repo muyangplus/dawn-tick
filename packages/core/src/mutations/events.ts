@@ -228,7 +228,6 @@ export async function setReminders(
   options: WriteOptions = {},
 ): Promise<Row[]> {
   const advances = [...new Set(input.advances)].sort((left, right) => left - right);
-  if (advances.length > REMINDER_LIMIT) throw new RangeError(`每项最多设 ${REMINDER_LIMIT} 次提醒`);
   const ctx = context(storage, options);
   const spare = (await storage.collection<Row>('reminders').getAll()).filter(
     (row) =>
@@ -236,6 +235,8 @@ export async function setReminders(
       row['target_type'] === input.targetType &&
       row['target_id'] === input.targetId,
   );
+  // 两台设备合并后可能已经超过上限：允许保存减少后的结果，只拦新增
+  if (advances.length > Math.max(REMINDER_LIMIT, spare.length)) throw new RangeError(`每项最多设 ${REMINDER_LIMIT} 次提醒`);
   const kept = new Map<number, Row>();
   for (const minutes of advances) {
     const index = spare.findIndex((row) => row['advance_minutes'] === minutes);
