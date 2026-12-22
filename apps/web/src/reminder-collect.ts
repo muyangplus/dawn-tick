@@ -48,6 +48,9 @@ const LOOKAHEAD_DAYS = 14;
 /** 课次要多展开最长提前量，否则提前几天的提醒在课次进入窗口时已经过点 */
 const OCCURRENCE_DAYS = LOOKAHEAD_DAYS + Math.ceil(REMINDER_ADVANCE_MAX / (24 * 60));
 
+/** 库没写过时扫描复用已读出的数据；网页版另一个标签页的改动最迟这么久后生效 */
+const REUSE_MAX_AGE_MS = 5 * 60_000;
+
 export function hashKey(key: string): number {
   let hash = 0;
   for (let index = 0; index < key.length; index += 1) {
@@ -115,7 +118,9 @@ export async function collect(
 ): Promise<DeliveryItem[]> {
   const now = window.now ?? Date.now();
   const today = formatDate(now, timeZone);
-  const data = await loadReminderData(storage, semesterId, today, addDays(today, OCCURRENCE_DAYS));
+  const data = await loadReminderData(storage, semesterId, today, addDays(today, OCCURRENCE_DAYS), {
+    maxAgeMs: REUSE_MAX_AGE_MS,
+  });
   if (data === undefined) return [];
   const courseIds = new Set(data.occurrences.map((item) => item.courseId));
   const events = new Map(data.events.map((event) => [event.id, event]));

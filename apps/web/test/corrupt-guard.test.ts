@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStorage, type Collection, type Storage } from '@dawn-tick/core';
+import { MemoryStorage, readReminderRows, validatedStorage, type Collection, type Storage } from '@dawn-tick/core';
+import { countReads } from '@dawn-tick/core/testing';
 import {
   CorruptWriteBlockedError,
   DATABASE_CORRUPT_MESSAGE,
@@ -13,6 +14,7 @@ import {
   resetCorruptGuardForTests,
   subscribeCorrupt,
 } from '../src/db/corrupt-guard.ts';
+import { readOnlyStorage } from '../src/db/fallback.ts';
 import { exportConfig } from '../src/data-management.ts';
 
 /** SQLite/sqlx 的典型损坏文案。 */
@@ -144,4 +146,44 @@ test('非损坏的导出错误保持原文案', async () => {
   assert.equal(outcome.corrupt, false);
   assert.equal(outcome.error, '磁盘已满');
   assert.equal(isCorruptLocked(), false);
+});
+
+test('各层包装都把 readMetaMany 作为一次批量读转发', async () => {
+  resetCorruptGuardForTests();
+  for (const wrap of [guardStorage, corruptReadOnlyStorage, readOnlyStorage]) {
+    const calls: Array<readonly string[]> = [];
+    const base: Storage = Object.assign(new MemoryStorage(), {
+      readMetaMany: async (keys: readonly string[]) => {
+        calls.push(keys);
+        return keys.map((key) => (key === 'a' ? '1' : undefined));
+      },
+    });
+    assert.deepEqual(await wrap(base).readMetaMany?.(['missing', 'a']), [undefined, '1'], wrap.name);
+    assert.deepEqual(calls, [['missing', 'a']], wrap.name);
+  }
+});
+
+test('批量读元数据时遇到损坏也会锁定', async () => {
+  resetCorruptGuardForTests();
+  const broken: Storage = Object.assign(new MemoryStorage(), {
+    readMetaMany: async () => {
+      throw corruptError();
+    },
+  });
+  await assert.rejects(async () => guardStorage(broken).readMetaMany?.(['a']));
+  assert.equal(isCorruptLocked(), true);
+  resetCorruptGuardForTests();
+});
+
+test('openStorage 的包装顺序（损坏守卫在最外层）下，读过的数据仍能复用', async () => {
+  resetCorruptGuardForTests();
+  const { storage: raw, reads } = countReads(new MemoryStorage());
+  const storage = guardStorage(validatedStorage(raw));
+  await readReminderRows(storage);
+  reads.length = 0;
+  await readReminderRows(storage);
+  assert.deepEqual(reads, [], '没写过不应重读');
+  await storage.collection('reminders').delete('r-1');
+  await readReminderRows(storage);
+  assert.deepEqual(reads, ['reminders'], '写过之后重读');
 });

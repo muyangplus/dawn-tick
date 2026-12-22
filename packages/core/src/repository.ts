@@ -1,6 +1,7 @@
 import { DEFAULT_COURSE_COLOR } from './colors.ts';
 import { builtinHolidays, builtinWorkdays } from './holidays.ts';
 import { hasWeek } from './weeks.ts';
+import { cachedRead, type ReuseOptions } from './read-cache.ts';
 import type { Storage } from './storage.ts';
 import { expand, holidaySourceRank, type ExpandCourse, type ExpandDayKind, type ExpandInput, type ExpandReschedule, type ExpandSchedule, type ExpandSemester, type ExpandTimeSlot, type Occurrence } from './expand.ts';
 import type {
@@ -205,6 +206,15 @@ export async function loadSemesterSnapshot(storage: Storage, semesterId: string)
   return { semester, slots, courses, schedules, events };
 }
 
+/** 学期快照；返回值可能被多处共用，只读。 */
+export async function readSemesterSnapshot(
+  storage: Storage,
+  semesterId: string,
+  options: ReuseOptions = {},
+): Promise<SemesterSnapshot | undefined> {
+  return cachedRead(storage, `semester:${semesterId}`, () => loadSemesterSnapshot(storage, semesterId), options);
+}
+
 /** 由学期快照得到 [from, to] 窗口的展开输入：含内置节假日与跨窗口调课。 */
 export function expandInputOf(snapshot: SemesterSnapshot, from: string, to: string): ExpandInput {
   const { semester } = snapshot;
@@ -309,9 +319,20 @@ export async function listRemindersFor(storage: Storage, targetType: string, tar
   );
 }
 
+/** 未删除的提醒规则；返回值可能被多处共用，只读。 */
+export async function readReminderRows(storage: Storage, options: ReuseOptions = {}): Promise<readonly ReminderRow[]> {
+  return cachedRead(
+    storage,
+    'reminders',
+    async () =>
+      (await storage.collection<ReminderRow>('reminders').getAll()).filter((row) => row.deleted_at === null),
+    options,
+  );
+}
+
 export interface ReminderData {
   occurrences: Occurrence[];
-  reminders: ReminderRow[];
+  reminders: readonly ReminderRow[];
   events: EventRow[];
   dayKinds: ExpandDayKind[];
   timeZone: string;
@@ -325,16 +346,14 @@ export async function loadReminderData(
   semesterId: string,
   from: string,
   to: string,
+  options: ReuseOptions = { reuse: false },
 ): Promise<ReminderData | undefined> {
-  const input = await loadExpandInput(storage, semesterId, from, to);
-  if (input === undefined) return undefined;
+  const snapshot = await readSemesterSnapshot(storage, semesterId, options);
+  if (snapshot === undefined) return undefined;
+  const input = expandInputOf(snapshot, from, to);
 
-  const reminders = (await storage.collection<ReminderRow>('reminders').getAll()).filter(
-    (row) => row.deleted_at === null,
-  );
-  const events = (await storage.collection<EventRow>('events').getAll()).filter(
-    (row) => row.deleted_at === null && row.semester_id === semesterId,
-  );
+  const reminders = await readReminderRows(storage, options);
+  const events = snapshot.events.filter((row) => row.semester_id === semesterId);
 
   return {
     occurrences: expand(input),
