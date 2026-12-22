@@ -12,6 +12,7 @@ import {
   weekOfDate,
   weekStart,
   type AppSettings,
+  type DateLookup,
   type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
@@ -22,14 +23,35 @@ export function weekDateOf(semester: SemesterRow, week: number, dayOfWeek: numbe
   return addDays(weekStart(semester.start_date), (week - 1) * 7 + (dayOfWeek - 1));
 }
 
-/** 没指定窗口起点时的默认起点：今天为第一天，或本周周一；跳过周末时顺延到下一个工作日。 */
-export function defaultWindowStart(today: string, settings: AppSettings): string {
-  return resolveWindowStart(settings.weekStartsToday ? today : weekStart(today), settings);
+/**
+ * 从 start 起取 `days` 天。隐藏周末时跳过周六日；其中的补课日另占一列，不挤掉工作日，
+ * 所以翻页步长不受影响。
+ */
+export function windowDatesFrom(
+  start: string,
+  options: { days: number; hideWeekends: boolean; makeupDays?: DateLookup },
+): string[] {
+  const dates: string[] = [];
+  let counted = 0;
+  for (let date = start; ; date = addDays(date, 1)) {
+    if (options.hideWeekends && isWeekend(date)) {
+      if (options.makeupDays?.has(date) === true) dates.push(date);
+      continue;
+    }
+    if (counted >= options.days) return dates;
+    dates.push(date);
+    counted += 1;
+  }
 }
 
-/** 窗口起点落到周末时顺延到下一个工作日；没开「不显示周末」时原样返回。 */
-export function resolveWindowStart(date: string, settings: AppSettings): string {
-  return settings.hideWeekends ? nextWorkday(date) : date;
+/** 没指定窗口起点时的默认起点：今天为第一天，或本周周一；跳过周末时顺延到下一个工作日。 */
+export function defaultWindowStart(today: string, settings: AppSettings, makeupDays: DateLookup | undefined): string {
+  return resolveWindowStart(settings.weekStartsToday ? today : weekStart(today), settings, makeupDays);
+}
+
+/** 窗口起点落到周末时顺延到下一个工作日，补课日除外；没开「不显示周末」时原样返回。 */
+export function resolveWindowStart(date: string, settings: AppSettings, makeupDays?: DateLookup): string {
+  return settings.hideWeekends ? nextWorkday(date, makeupDays) : date;
 }
 
 /** 排课落在哪些周次：没有位图时只有 fallback 那一周。 */
@@ -63,26 +85,27 @@ export function loadSemesterContext(input: {
   semester: SemesterRow;
   today: string;
   settings: AppSettings;
+  /** 补课日：隐藏周末时仍要显示 */
+  makeupDays?: DateLookup;
   options?: { viewWeek?: number; windowStart?: string | null };
 }): SemesterContext {
-  const { semester, today, settings } = input;
+  const { semester, today, settings, makeupDays } = input;
   const options = input.options ?? {};
   const currentWeek = Math.max(1, weekOfDate(today, semester.start_date));
   const windowStart = clampWindowStart(
     resolveWindowStart(
       options.windowStart ??
-        (options.viewWeek === undefined ? defaultWindowStart(today, settings) : weekDateOf(semester, options.viewWeek, 1)),
+        (options.viewWeek === undefined ? defaultWindowStart(today, settings, makeupDays) : weekDateOf(semester, options.viewWeek, 1)),
       settings,
+      makeupDays,
     ),
     dayRangeOf(semester),
   );
-  const viewDays = Math.max(1, settings.viewDays);
-  const windowDates: string[] = [];
-  for (let offset = 0; windowDates.length < viewDays && offset < viewDays * 3 + 7; offset += 1) {
-    const date = addDays(windowStart, offset);
-    if (settings.hideWeekends && isWeekend(date)) continue;
-    windowDates.push(date);
-  }
+  const windowDates = windowDatesFrom(windowStart, {
+    days: Math.max(1, settings.viewDays),
+    hideWeekends: settings.hideWeekends,
+    ...(makeupDays === undefined ? {} : { makeupDays }),
+  });
   const weekOfDay = windowDates.map((date) => weekOfDate(date, semester.start_date));
   const viewWeek = Math.min(Math.max(1, weekOfDay[0] ?? currentWeek), semester.total_weeks);
   return {
@@ -104,20 +127,37 @@ export interface HolidayContext {
   holidayDates: Set<string>;
   /** 调休上班日，升序 */
   workdays: string[];
+  /** 补课日 → 按星期几的课表上课 */
+  makeupDays: Map<string, number>;
+  /** 内置表里的调休上班日，用户还没决定补不补课，升序 */
+  undecidedWorkdays: string[];
 }
 
 export function loadHolidays(events: readonly EventRow[]): HolidayContext {
   const holidayLabels = new Map<string, string>();
   for (const date of builtinHolidays()) holidayLabels.set(date, builtinHolidayName(date) ?? formatCopy.holidayFallback);
   const workdays = new Set(builtinWorkdays().filter((date) => builtinWorkdayName(date) !== null));
+  const makeupDays = new Map<string, number>();
+  const decided = new Set<string>();
   for (const row of events) {
     const date = row.on_date;
     if (typeof date !== 'string') continue;
+    if (row.type === 'holiday' || row.type === 'workday' || row.type === 'makeup') decided.add(date);
     if (row.type === 'holiday') holidayLabels.set(date, row.title);
     if (row.type === 'workday') {
       holidayLabels.delete(date);
       workdays.add(date);
     }
+    if (row.type === 'makeup' && row.as_day_of_week !== null) {
+      holidayLabels.delete(date);
+      makeupDays.set(date, row.as_day_of_week);
+    }
   }
-  return { holidayLabels, holidayDates: new Set(holidayLabels.keys()), workdays: [...workdays].sort() };
+  return {
+    holidayLabels,
+    holidayDates: new Set(holidayLabels.keys()),
+    workdays: [...workdays].sort(),
+    makeupDays,
+    undecidedWorkdays: builtinWorkdays().filter((date) => !decided.has(date)),
+  };
 }

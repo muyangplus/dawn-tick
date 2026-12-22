@@ -534,6 +534,50 @@ test('create_semester：不设为当前学期时原当前学期不变', async ()
   assert.deepEqual([created?.total_weeks, created?.is_active], [18, 0]);
 });
 
+test('create_semester：沿用已有学期的节次表', async () => {
+  const context = await seeded();
+  const slotsOf = async (semesterId: string): Promise<unknown[]> =>
+    (await alive<TimeSlotRow>(context.storage, 'time_slots'))
+      .filter((slot) => slot.semester_id === semesterId)
+      .sort((left, right) => left.period_no - right.period_no)
+      .map((slot) => [slot.period_no, slot.start_time, slot.end_time, slot.section, slot.label]);
+  const first = await row<TimeSlotRow>(context.storage, 'time_slots', 'ts-1');
+  await context.storage
+    .collection<TimeSlotRow>('time_slots')
+    .put({ ...first, start_time: '08:10', section: 'am', label: '早一' });
+  const source = await slotsOf(SEMESTER_ID);
+  assert.equal(source.length, 6);
+
+  const args = { name: '2027 春', startDate: '2027-02-22', slotsFrom: SEMESTER_ID };
+  const { preview } = await call(context, 'create_semester', args);
+  assert.equal(preview, '新建学期「2027 春」，2027-02-22 开学，共 20 周，沿用「2026-2027 第一学期」的节次，设为当前学期');
+  const created = (await alive<SemesterRow>(context.storage, 'semesters')).find((item) => item.name === '2027 春');
+  assert.ok(created !== undefined);
+  assert.deepEqual(await slotsOf(created.id), source);
+  assert.deepEqual(await slotsOf(SEMESTER_ID), source);
+
+  // 不设为当前学期时预览只写沿用；空字符串等同没填
+  assert.equal(
+    await previewOf(context, 'create_semester', { ...args, active: false }),
+    '新建学期「2027 春」，2027-02-22 开学，共 20 周，沿用「2026-2027 第一学期」的节次',
+  );
+  assert.equal(
+    await previewOf(context, 'create_semester', { ...args, slotsFrom: '', active: false }),
+    '新建学期「2027 春」，2027-02-22 开学，共 20 周',
+  );
+});
+
+test('create_semester：沿用的学期不存在、已删除或属于别人时拒绝', async () => {
+  const context = await seeded();
+  await addOtherUser(context.storage);
+  await context.storage
+    .collection<SemesterRow>('semesters')
+    .put(semesterRow({ id: 'sem-del', name: '已删学期', is_active: 0, deleted_at: NOW }));
+  for (const slotsFrom of ['sem-missing', 'sem-del', 'sem-u2']) {
+    await rejectsArg(context, 'create_semester', { name: 'x', startDate: '2027-02-22', slotsFrom }, `找不到学期 ${slotsFrom}`);
+  }
+});
+
 test('create_semester：参数校验', async () => {
   const context = await seeded();
   await rejectsArg(context, 'create_semester', { startDate: '2027-02-22' }, '缺少参数 name');

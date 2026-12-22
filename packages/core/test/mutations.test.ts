@@ -81,6 +81,83 @@ test('新建学期会把旧学期取消当前状态', async () => {
   assert.equal(rows.find((row) => row['id'] === second['id'])?.['is_active'], 1);
 });
 
+/** 某学期节次表里要沿用的字段。 */
+async function periodFieldsOf(storage: Storage, semesterId: unknown): Promise<unknown[]> {
+  return (await listTimeSlots(storage, String(semesterId))).map((row) => [
+    row.period_no,
+    row.start_time,
+    row.end_time,
+    row.section,
+    row.label,
+  ]);
+}
+
+const DEFAULT_PERIOD_FIELDS = DEFAULT_PERIODS.map((item) => [item.periodNo, item.startTime, item.endTime, item.section, null]);
+
+test('新建学期沿用节次表：节次、起止时间、分段与显示名都复制，来源不变', async () => {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const source = await createSemester(storage, { userId: USER_ID, name: '第一学期', startDate: START_DATE }, options);
+  const sourceId = String(source['id']);
+  await replaceTimeSlots(
+    storage,
+    sourceId,
+    [
+      { periodNo: 1, startTime: '08:20', endTime: '09:05', section: 'am', label: '早一' },
+      { periodNo: 2, startTime: '13:30', endTime: '14:15', section: 'pm' },
+      { periodNo: 3, startTime: '18:40', endTime: '19:25', section: 'night', label: '晚课' },
+    ],
+    options,
+  );
+  const before = await listTimeSlots(storage, sourceId);
+
+  const created = await createSemester(
+    storage,
+    { userId: USER_ID, name: '第二学期', startDate: '2027-02-22', timeSlotsFrom: sourceId },
+    options,
+  );
+  assert.deepEqual(await periodFieldsOf(storage, created['id']), [
+    [1, '08:20', '09:05', 'am', '早一'],
+    [2, '13:30', '14:15', 'pm', null],
+    [3, '18:40', '19:25', 'night', '晚课'],
+  ]);
+  assert.deepEqual(await listTimeSlots(storage, sourceId), before);
+
+  // 复制出来的是独立的行：改新学期不影响来源
+  const [first] = await listTimeSlots(storage, String(created['id']));
+  assert.ok(first !== undefined);
+  await updateTimeSlot(storage, first.id, { startTime: '08:00', label: '改名' }, options);
+  assert.deepEqual(await listTimeSlots(storage, sourceId), before);
+});
+
+test('新建学期沿用节次表：来源没有节次、已删除或不存在时用默认节次', async () => {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const bare = await createSemester(
+    storage,
+    { userId: USER_ID, name: '空节次', startDate: START_DATE, withDefaultTimeSlots: false },
+    options,
+  );
+  const removed = await createSemester(storage, { userId: USER_ID, name: '已删', startDate: START_DATE }, options);
+  await replaceTimeSlots(
+    storage,
+    String(removed['id']),
+    [{ periodNo: 1, startTime: '09:00', endTime: '09:45', section: 'am' }],
+    options,
+  );
+  await deleteSemesterDeep(storage, String(removed['id']), options);
+  assert.deepEqual(await periodFieldsOf(storage, bare['id']), []);
+
+  for (const timeSlotsFrom of [String(bare['id']), String(removed['id']), 'sem-missing']) {
+    const created = await createSemester(
+      storage,
+      { userId: USER_ID, name: '新学期', startDate: '2027-02-22', timeSlotsFrom },
+      options,
+    );
+    assert.deepEqual(await periodFieldsOf(storage, created['id']), DEFAULT_PERIOD_FIELDS, timeSlotsFrom);
+  }
+});
+
 test('新建学期后可立即用于周视图', async () => {
   const storage = createStorage();
   const options = { now: fixedClock(), id: FIXED };

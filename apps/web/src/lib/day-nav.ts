@@ -1,4 +1,4 @@
-import { addDays, diffDays, nextWorkday, previousWorkday, weekStart, type SemesterRow } from '@dawn-tick/core';
+import { addDays, diffDays, nextWorkday, previousWorkday, weekStart, type DateLookup, type SemesterRow } from '@dawn-tick/core';
 
 /** 日模式能翻的日期范围：学期第一周周一至最后一周周日。 */
 export interface DayRange {
@@ -11,9 +11,9 @@ export function dayRangeOf(semester: Pick<SemesterRow, 'start_date' | 'total_wee
   return { first, last: addDays(first, semester.total_weeks * 7 - 1) };
 }
 
-/** 日模式的默认日期：开了「不显示周末」时周末顺延到下一个工作日。 */
-export function defaultDayDate(today: string, hideWeekends: boolean): string {
-  return hideWeekends ? nextWorkday(today) : today;
+/** 日模式的默认日期：开了「不显示周末」时周末顺延到下一个工作日，补课日除外。 */
+export function defaultDayDate(today: string, hideWeekends: boolean, makeupDays?: DateLookup): string {
+  return hideWeekends ? nextWorkday(today, makeupDays) : today;
 }
 
 /** 把日期夹到学期范围内。 */
@@ -31,17 +31,17 @@ export function canStep(candidate: string | null, range: DayRange): boolean {
   return candidate !== null && candidate >= range.first && candidate <= range.last;
 }
 
-/** 前后翻一天：跳过周末、停在学期边界；翻不动时返回 null。 */
+/** 前后翻一天：跳过周末（补课日除外）、停在学期边界；翻不动时返回 null。 */
 export function stepDay(
   date: string,
   delta: -1 | 1,
-  options: { hideWeekends: boolean; range: DayRange },
+  options: { hideWeekends: boolean; range: DayRange; makeupDays?: DateLookup },
 ): string | null {
   const neighbor = addDays(date, delta);
   const candidate = options.hideWeekends
     ? delta > 0
-      ? nextWorkday(neighbor)
-      : previousWorkday(neighbor)
+      ? nextWorkday(neighbor, options.makeupDays)
+      : previousWorkday(neighbor, options.makeupDays)
     : neighbor;
   if (!canStep(candidate, options.range)) return null;
   return candidate;

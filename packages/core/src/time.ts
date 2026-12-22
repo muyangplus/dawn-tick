@@ -182,19 +182,24 @@ export function isWeekend(date: string): boolean {
   return dayOfWeek(date) >= 6;
 }
 
-/** 下一个工作日：周末顺延到周一，工作日原样返回。 */
-export function nextWorkday(date: string): string {
+/** 按日期判断是否在集合里；Set 与 Map 都可直接传入。 */
+export interface DateLookup {
+  has(date: string): boolean;
+}
+
+/** 下一个工作日：周末顺延到周一，工作日原样返回；`keep` 里的周末（补课日）不跳过。 */
+export function nextWorkday(date: string, keep?: DateLookup): string {
   let cursor = date;
-  for (let step = 0; step < 7 && isWeekend(cursor); step += 1) {
+  for (let step = 0; step < 7 && isWeekend(cursor) && keep?.has(cursor) !== true; step += 1) {
     cursor = addDays(cursor, 1);
   }
   return cursor;
 }
 
-/** 上一个工作日：周末回退到周五，工作日原样返回。 */
-export function previousWorkday(date: string): string {
+/** 上一个工作日：周末回退到周五，工作日原样返回；`keep` 同上。 */
+export function previousWorkday(date: string, keep?: DateLookup): string {
   let cursor = date;
-  for (let step = 0; step < 7 && isWeekend(cursor); step += 1) {
+  for (let step = 0; step < 7 && isWeekend(cursor) && keep?.has(cursor) !== true; step += 1) {
     cursor = addDays(cursor, -1);
   }
   return cursor;

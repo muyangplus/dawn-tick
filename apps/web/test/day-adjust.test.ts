@@ -131,3 +131,37 @@ test('C6 连续假期盖过已有判定：每天一条，原假日名保留，�
   assert.deepEqual(await summary(), expected);
   assert.equal((await liveEvents(storage)).filter((row) => row.type === 'todo').length, 1, '当天的日程不受影响');
 });
+
+test('补课：新建、重复写与改写已有判定都只留一条，标题与星期跟着换', async () => {
+  const { storage, semesterId } = await seed();
+  const base = { userId: 'u1', semesterId } as const;
+  const sat = '2026-03-14';
+  const makeup = (dates: string[], asDayOfWeek: number, title: string): Promise<void> =>
+    writeDayKind(storage, { semesterId, dates, type: 'makeup', title, asDayOfWeek });
+  const summary = async (): Promise<unknown[]> =>
+    (await liveEvents(storage))
+      .map((row) => [row.on_date, row.type, row.title, row.as_day_of_week, row.user_id])
+      .sort((left, right) => String(left[0]).localeCompare(String(right[0])));
+
+  await makeup([sat], 1, '按周一的课表补课');
+  assert.deepEqual(await summary(), [[sat, 'makeup', '按周一的课表补课', 1, 'u1']]);
+  assert.deepEqual((await lessonsOf(storage, semesterId)).map((item) => item.date), [MON, sat]);
+  await makeup([sat], 1, '按周一的课表补课');
+  assert.deepEqual(await summary(), [[sat, 'makeup', '按周一的课表补课', 1, 'u1']]);
+  // 换一天补：标题不沿用旧的
+  await makeup([sat], 3, '按周三的课表补课');
+  assert.deepEqual(await summary(), [[sat, 'makeup', '按周三的课表补课', 3, 'u1']]);
+
+  await createEvent(storage, { ...base, type: 'holiday', title: '校庆', onDate: TUE });
+  await createEvent(storage, { ...base, type: 'workday', title: '上课日', onDate: WED });
+  await makeup([TUE, WED], 1, '按周一的课表补课');
+  assert.deepEqual(await summary(), [
+    [TUE, 'makeup', '按周一的课表补课', 1, 'u1'],
+    [WED, 'makeup', '按周一的课表补课', 1, 'u1'],
+    [sat, 'makeup', '按周三的课表补课', 3, 'u1'],
+  ]);
+
+  // 改成不补课：顶替的星期清空
+  await writeDayKind(storage, { semesterId, dates: [sat], type: 'workday', title: '不补课' });
+  assert.deepEqual((await summary()).at(-1), [sat, 'workday', '不补课', null, 'u1']);
+});

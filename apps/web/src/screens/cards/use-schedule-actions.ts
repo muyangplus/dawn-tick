@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+  WEEKDAY_LABELS,
   addDays,
   dateRange,
   deleteEvent,
@@ -25,6 +26,8 @@ export interface ScheduleActions {
   setHoliday(date: string): Promise<boolean>;
   /** 把某天设为非假日（记一条 workday，扣掉内置假日） */
   setWorkday(date: string): Promise<boolean>;
+  /** 调休上班日按星期几的课表补课；null 表示不补课 */
+  setMakeup(date: string, dayOfWeek: number | null): Promise<boolean>;
   /** 把一段连续日期设为假日：超出 60 天或日期为空时提示并返回 false */
   setHolidayRange(from: string, to: string): Promise<boolean>;
   /** 把某天的课全部停掉 */
@@ -98,6 +101,26 @@ export function useScheduleActions(input: {
           fail: { what: scheduleCopy.workdayFailed, next: scheduleCopy.retry },
           task: async () => {
             await writeDayKind(storage, { semesterId, dates: [date], type: 'workday', title: scheduleCopy.workdayTitle });
+            onChanged();
+          },
+        }).then((result) => result.ok);
+      },
+
+      async setMakeup(date, asDayOfWeek) {
+        if (semesterId === null) return false;
+        const weekday = asDayOfWeek === null ? '' : (WEEKDAY_LABELS[asDayOfWeek - 1] ?? '');
+        return run({
+          scope: 'timetable',
+          label: scheduleCopy.settingMakeup,
+          ok: asDayOfWeek === null ? scheduleCopy.makeupSkipped : scheduleCopy.makeupSet(date, weekday),
+          fail: { what: scheduleCopy.makeupFailed, next: scheduleCopy.retry },
+          task: async () => {
+            await writeDayKind(
+              storage,
+              asDayOfWeek === null
+                ? { semesterId, dates: [date], type: 'workday', title: scheduleCopy.makeupSkipTitle }
+                : { semesterId, dates: [date], type: 'makeup', title: scheduleCopy.makeupTitle(weekday), asDayOfWeek },
+            );
             onChanged();
           },
         }).then((result) => result.ok);
