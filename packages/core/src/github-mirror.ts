@@ -22,4 +22,4 @@ export function checkGithubMirror(value: string): string | null {
 }
 
 /** 设置里可直接选的国内镜像，顺序即显示顺序。收录条件见 `docs/release/distribution.md`。 */
-export const GITHUB_MIRRORS: readonly string[] = ['https://gh-proxy.com'];
+export const GITHUB_MIRRORS: readonly string[] = ['https://gh-proxy.com', 'https://xsadwsd.kdns.fr'];
