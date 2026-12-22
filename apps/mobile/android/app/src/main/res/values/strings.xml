@@ -61,6 +61,11 @@
     <string name="reminder_missing_schedule_fields">缺少 id / at / title</string>
     <string name="reminder_missing_id">缺少 id</string>
 
+    <!-- 上课自动静音与进度通知 -->
+    <string name="session_channel_name">上课进度</string>
+    <string name="session_channel_description">上课时显示剩余时间与下一节教室</string>
+    <string name="session_missing_sessions">缺少 sessions</string>
+
     <!-- 文件分享与安装 -->
     <string name="share_chooser_title">分享</string>
     <string name="share_no_app">没有可分享该文件的应用</string>

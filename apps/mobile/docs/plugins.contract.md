@@ -312,7 +312,27 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 
 静态快捷方式由系统带 `CLEAR_TASK` 启动，因此先到 `ShortcutActivity`，再唤起 `MainActivity`；直接指向 `MainActivity` 会重建页面。
 
-## 12. 变更检查清单
+## 12. ClassSession
+
+上课自动静音与进度通知。前端给出正在上的和未来 14 天的课次（`apps/web/src/class-sessions.ts`），原生侧存下来，在每个上下课时刻重算状态。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `ClassSession` |
+| TS 接口 | `ClassSessionPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `session/ClassSessionPlugin.kt`（开关勿扰与闹钟在 `session/ClassSessionController.kt`，通知在 `session/ClassSessionNotifier.kt`） |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `sync` | `sessions: { start: number; end: number; title: string; body: string; mute: boolean; notify: boolean }[]` | 无（resolve 空） | 整体替换；时刻是 epoch 毫秒。空数组表示关闭，正在静音时立即恢复 |
+| `policyAccess` | 无 | `granted?: boolean` | 是否有勿扰权限；已授权时顺带重算一次，正在上的课立即静音 |
+| `openPolicySettings` | 无 | `opened?: boolean` | 打开系统的勿扰权限页 |
+
+- 安卓 15 起，系统给每个应用单独的勿扰规则，下课只关闭晓刻自己的。更早的系统只有一个开关：上课时用户已开着勿扰就不接管，也不会在下课时关掉。
+- 用户在上课中途关掉勿扰后，同一次课不再打开；划掉进度通知后，内容没变就不再弹出。
+- 开机、应用更新和修改系统时间后由 `ClassSessionReceiver` 重算。
+
+## 13. 变更检查清单
 
 改插件契约时按顺序过一遍：
 

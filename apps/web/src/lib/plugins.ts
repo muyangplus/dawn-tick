@@ -32,6 +32,7 @@ export const PLUGIN_NAMES = {
   secretStore: 'SecretStore',
   aiStream: 'AiStream',
   quickActions: 'QuickActions',
+  classSession: 'ClassSession',
 } as const;
 
 /** 插件名联合类型。 */
@@ -66,6 +67,7 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.secretStore]: ['encrypt', 'decrypt', 'isAvailable'],
   [PLUGIN_NAMES.aiStream]: ['start', 'cancel'],
   [PLUGIN_NAMES.quickActions]: ['take'],
+  [PLUGIN_NAMES.classSession]: ['sync', 'policyAccess', 'openPolicySettings'],
 } as const satisfies Record<PluginName, readonly string[]>;
 
 /** 安卓侧的原生系统动作插件（打开链接、电池优化白名单、通知状态）。 */
@@ -314,6 +316,26 @@ export interface QuickActionsPlugin {
   take(): Promise<{ action?: string }>;
   /** 应用已打开时又点了快捷入口；事件不带内容，收到后调用 `take`。 */
   addListener(eventName: 'quickAction', listener: () => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 一次上课：时刻为 epoch 毫秒；`mute` 到点开启勿扰，`notify` 显示进度通知。 */
+export interface ClassSessionPayload {
+  start: number;
+  end: number;
+  title: string;
+  body: string;
+  mute: boolean;
+  notify: boolean;
+}
+
+/** 上课自动静音与进度通知（Android）：原生侧到点执行，应用关闭后仍有效。 */
+export interface ClassSessionPlugin {
+  /** 整体替换已排的课次；空数组表示关闭，正在静音时立即恢复。 */
+  sync(options: { sessions: ClassSessionPayload[] }): Promise<void>;
+  /** 是否有系统的勿扰权限；刚授权时正在上的课立即静音。 */
+  policyAccess(): Promise<{ granted?: boolean }>;
+  /** 打开系统的勿扰权限页。 */
+  openPolicySettings(): Promise<{ opened?: boolean }>;
 }
 
 /**

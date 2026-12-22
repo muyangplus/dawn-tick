@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDateTime, type AppSettings } from '@dawn-tick/core';
-import { isAndroidApp, isDesktopApp, supportsNightlyPreview } from '../../lib/capabilities.ts';
+import { hasClassMode, isAndroidApp, isDesktopApp, supportsNightlyPreview } from '../../lib/capabilities.ts';
 import {
   isIgnoringBatteryOptimizations,
   requestIgnoreBatteryOptimizations,
@@ -16,6 +16,7 @@ import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import type { NotifyPermissionApi } from './use-notify-permission.ts';
+import { ClassModeSection } from './class-mode-section.tsx';
 import { QuietHoursField } from './quiet-hours-field.tsx';
 
 export interface RemindersCardProps {
@@ -195,6 +196,7 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
           )}
         </span>
       </SettingsSection>
+      {hasClassMode() && <ClassModeSection settings={settings} onPatch={onPatch} />}
       {supportsNightlyPreview() && (
         <SettingsSection title={remindersCopy.nightlyLabel}>
           <SwitchField

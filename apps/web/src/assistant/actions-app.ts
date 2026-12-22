@@ -71,6 +71,8 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   },
   nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
   nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
+  classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
+  classProgress: bool('上课时显示进度通知（安卓）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
   semesterCountdown: bool('显示开学倒计时'),
   holidayCountdown: bool('显示下一个假期倒计时'),

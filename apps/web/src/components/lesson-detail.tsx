@@ -9,6 +9,7 @@ import { logWarn } from '../log.ts';
 import { adjustmentSummary } from '../screens/timetable/lesson-adjustment.ts';
 import { formatPeriodRange } from '../lib/format.ts';
 import { ReminderForm } from './reminder-form.tsx';
+import { CourseMuteField } from './course-mute-field.tsx';
 import { toast } from './ui/toaster.tsx';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
 
@@ -27,6 +28,8 @@ export interface LessonDetailProps {
   adjustment?: EventRow | null;
   /** 「修改调整」：带着原记录打开调课弹窗；缺省时只能删除 */
   onEditAdjust?: (event: EventRow) => void;
+  /** 上课自动静音的课程开关；没有开启这项功能时不给 */
+  mute?: { excluded: readonly string[]; onChange: (excluded: string[]) => Promise<void> } | undefined;
 }
 
 export function LessonDetail({
@@ -40,6 +43,7 @@ export function LessonDetail({
   onAdjust,
   adjustment = null,
   onEditAdjust,
+  mute,
 }: LessonDetailProps) {
   async function removeAdjustment(event: EventRow): Promise<void> {
     const ok = await confirmAction({
@@ -198,6 +202,9 @@ export function LessonDetail({
 
       {detail.course !== undefined && (
         <ReminderForm storage={storage} userId={userId} courseId={detail.course.id} onChanged={onChanged} />
+      )}
+      {detail.course !== undefined && mute !== undefined && (
+        <CourseMuteField courseId={detail.course.id} {...mute} />
       )}
 
       {(detail.course?.note ?? '') !== '' && (

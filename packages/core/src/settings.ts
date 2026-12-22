@@ -84,6 +84,12 @@ export interface AppSettings {
   nightlyPreview: boolean;
   /** 每晚预告的时间（HH:MM，按显示时区） */
   nightlyPreviewTime: string;
+  /** 上课自动静音：上课开启系统勿扰，下课恢复（安卓） */
+  classMute: boolean;
+  /** 不自动静音的课程 id */
+  classMuteExcluded: readonly string[];
+  /** 上课时显示进度通知（安卓） */
+  classProgress: boolean;
   /** 某天没有日程时提示明日预告 */
   tomorrowPreview: boolean;
   /** 显示开学倒计时 */
@@ -164,6 +170,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quietHours: DEFAULT_QUIET_HOURS,
   nightlyPreview: false,
   nightlyPreviewTime: '21:00',
+  classMute: false,
+  classMuteExcluded: [],
+  classProgress: false,
   tomorrowPreview: true,
   semesterCountdown: true,
   holidayCountdown: true,
@@ -252,6 +261,22 @@ function text(key: string, trim: boolean): SettingField<string> {
   };
 }
 
+/** id 列表，存为 JSON 数组；去重，坏数据按默认值。 */
+function idList(key: string): SettingField<readonly string[]> {
+  return {
+    key,
+    parse: (raw, fallback) => {
+      try {
+        const value: unknown = raw === undefined ? null : JSON.parse(raw);
+        return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string'))] : fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    encode: (value) => JSON.stringify([...new Set(value)]),
+  };
+}
+
 const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function clock(key: string, label: string): SettingField<string> {
@@ -293,6 +318,9 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   quietHours: { key: 'quiet_hours', parse: parseQuietHours, encode: encodeQuietHours, check: checkQuietHours },
   nightlyPreview: flag('nightly_preview'),
   nightlyPreviewTime: clock('nightly_preview_time', '每晚预告时间'),
+  classMute: flag('class_mute'),
+  classMuteExcluded: idList('class_mute_excluded'),
+  classProgress: flag('class_progress'),
   tomorrowPreview: flag('tomorrow_preview'),
   semesterCountdown: flag('semester_countdown'),
   holidayCountdown: flag('holiday_countdown'),

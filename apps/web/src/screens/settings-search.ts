@@ -18,12 +18,13 @@ import { widgetCopy } from '../copy/settings-widget.ts';
 import { devicesCopy } from '../copy/sync-devices.ts';
 import { lanSyncPanelCopy } from '../copy/sync-lan-panel.ts';
 import { webdavCopy } from '../copy/sync-webdav.ts';
+import { classSessionCopy } from '../copy/class-session.ts';
 import { courseManagerCopy } from '../copy/timetable-course-manager.ts';
 import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 import { updateSettingsCopy } from '../copy/update-settings.ts';
 import { canConfigureStorage } from '../storage-config.ts';
-import { canUseWidget, hasMobileWidgets, isAutoStartSupported, supportsNightlyPreview } from '../lib/capabilities.ts';
+import { canUseWidget, hasClassMode, hasMobileWidgets, isAutoStartSupported, supportsNightlyPreview } from '../lib/capabilities.ts';
 
 /** 要打开的一项设置：页面、分组，以及分组内的名称（滚动定位用）。 */
 export interface SettingTarget {
@@ -56,6 +57,7 @@ function settingsIndex(): GroupIndex[] {
       remindersCopy.permissionTitle,
       remindersCopy.classReminderLabel,
       remindersCopy.leadLabel,
+      ...(hasClassMode() ? [classSessionCopy.muteLabel, classSessionCopy.progressLabel] : []),
       ...(supportsNightlyPreview() ? [remindersCopy.nightlySwitch] : []),
       quietHoursCopy.label,
     ]),
