@@ -2,8 +2,8 @@ import type { LessonCell } from '../../data.ts';
 import { CourseCard } from '../../components/course-card.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatPeriodRange } from '../../lib/format.ts';
-import { minuteOf, minuteToY, type GridMetrics, type GridSlot } from '../../lib/grid-metrics.ts';
 import { LESSON_TOUCH_ACTION, lessonDraggable } from './drag-session.ts';
+import type { Lane, LessonBox } from './lesson-layout.ts';
 import type { DragState } from './use-lesson-drag.ts';
 import { weekCopy } from '../../copy/timetable-week.ts';
 
@@ -14,10 +14,9 @@ export interface LessonBlockProps {
   week: number | null;
   holidayFirstDay: boolean;
   holidayName: string | undefined;
-  slots: GridSlot[];
-  metrics: GridMetrics;
-  rowHeight: number;
-  gridHeight: number;
+  box: LessonBox;
+  /** 与别的卡片重叠时的分栏 */
+  lane: Lane;
   /** 正被拖动的课次半透明显示 */
   dimmed: boolean;
   onPointerDown: (event: React.PointerEvent<HTMLDivElement>, lesson: LessonCell) => void;
@@ -34,10 +33,8 @@ export function LessonBlock({
   week,
   holidayFirstDay,
   holidayName,
-  slots,
-  metrics,
-  rowHeight,
-  gridHeight,
+  box,
+  lane: { lane, lanes },
   dimmed,
   onPointerDown,
   onPointerMove,
@@ -45,32 +42,25 @@ export function LessonBlock({
   onPointerCancel,
   onClick,
 }: LessonBlockProps) {
-  // 自定义时间的条目按真实时间定位：分钟直接映射到网格（含头部补白）
-  const startMinute = minuteOf(lesson.customStart);
-  const endMinute = minuteOf(lesson.customEnd);
-  const custom = startMinute !== null && endMinute !== null;
-  const customTop = custom ? minuteToY(startMinute, slots, rowHeight, metrics) : 0;
-  const customBottom = custom ? minuteToY(endMinute, slots, rowHeight, metrics) : 0;
-  const rawTop = custom ? customTop + 2 : metrics.padTop + (lesson.periodStart - 1) * rowHeight + 2;
-  const rawHeight = custom
-    ? Math.max(24, customBottom - customTop - 4)
-    : (lesson.periodEnd - lesson.periodStart + 1) * rowHeight - 4;
-  // 补白已按分钟展开，这里只兜底：极端值仍保证卡片落在网格内可见
-  const height = Math.min(rawHeight, gridHeight);
-  const top = Math.max(0, Math.min(rawTop, gridHeight - height));
+  const { top, height, custom } = box;
   // 读屏播报：星期 + 节次 + 课程名 + 周次 + 地点（有则加）
   const ariaParts = [weekday, formatPeriodRange(lesson.periodStart, lesson.periodEnd), lesson.name];
   if (week !== null) ariaParts.push(weekCopy.weekAria(week));
   if (lesson.room !== null && lesson.room !== '') ariaParts.push(lesson.room);
   return (
     <div
-      className={cn('absolute inset-x-1 min-w-0', dimmed && 'opacity-40')}
+      className={cn('absolute min-w-0', lanes === 1 && 'inset-x-1', dimmed && 'opacity-40')}
       data-role="lesson-cell"
       data-span={Math.max(1, lesson.periodEnd - lesson.periodStart + 1)}
       data-custom-time={custom ? 'true' : undefined}
+      data-lanes={lanes > 1 ? lanes : undefined}
       style={{
         top: `${top}px`,
         height: `${height}px`,
+        // 重叠的卡片等分列宽，左右各留 1px
+        ...(lanes === 1
+          ? {}
+          : { left: `calc(${(lane * 100) / lanes}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }),
         // 留纵向滚动；拖起来后由 section 上的 touchmove 监听拦下滚动
         touchAction: LESSON_TOUCH_ACTION,
       }}
