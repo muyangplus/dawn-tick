@@ -5,8 +5,11 @@
 
 ## [未发布]
 
+## [0.10.0] - 2026-12-22
+
 ### 新增
 
+- 正式版开放 AI 功能：设置 → AI、导入课表「用 AI 识别」、新建日程「用 AI 生成」与「＋」菜单的 AI 助手
 - 提醒最长可提前 7 天，「提前三天」「提前一周」可以保存
 - 一格多门课的课表分开导入；认不出的周次给出提示
 - AI 助手可接入外部服务（开发版）：设置 → AI 添加远程 MCP 服务，Windows 还可添加本机程序；每次调用前显示要发送的内容并询问
@@ -502,8 +505,9 @@
 - 课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗与桌面小组件、按渠道检查更新
 - 用正式密钥签名的 Android 安装包与 Windows 安装包 / 便携包 / Web 静态包
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.9.2...dev
-[0.9.2]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.10.0...dev
+[0.10.0]: https://github.com/muyangplus/dawn-tick/compare/v0.9.2-beta.1...v0.10.0
+[0.9.2]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2-beta.1
 [0.9.1]: https://github.com/muyangplus/dawn-tick/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/muyangplus/dawn-tick/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muyangplus/dawn-tick/compare/v0.7.0...v0.8.0
