@@ -37,6 +37,7 @@ import {
   newStep,
   showsSteps,
   syncEventReminder,
+  sharedTextFields,
   todoFormOnCreate,
   todoFormFromEvent,
   type EventFormKind,
@@ -81,6 +82,8 @@ export interface TodoFormProps {
   editingSteps?: readonly EventRow[];
   /** 课表与已有安排：给出后考试可以安排复习 */
   planData?: AppData | null;
+  /** 从其他应用分享来的文字：新建时填进标题与备注，开放 AI 时一并打开「用 AI 生成」 */
+  sharedText?: string | null;
   onCreated: () => void;
   /** 容器形态由挂载处按断点决定：移动端底部 Sheet，桌面端居中 Dialog */
   container?: FormContainer;
@@ -108,12 +111,13 @@ export function TodoForm({
   editing = null,
   editingSteps = [],
   planData = null,
+  sharedText = null,
   onCreated,
   container = 'dialog',
 }: TodoFormProps) {
   const totalWeeks = semester?.total_weeks ?? null;
   const [form, setForm] = useState(() => blankTodoForm(kind, formatDate(Date.now(), timeZone), totalWeeks));
-  /** 上一次打开是编辑：再新建时不能带着那一条的内容 */
+  /** 上一次打开是编辑或分享来的内容：再新建时不能带着那一条的内容 */
   const afterEdit = useRef(false);
   /** 新建草稿的默认日期；跨天后据此认出没改过的日期 */
   const defaultDate = useRef(form.dueDate);
@@ -159,19 +163,22 @@ export function TodoForm({
         kind,
         today,
         defaultDate: defaultDate.current,
-        afterEdit: afterEdit.current,
+        afterEdit: afterEdit.current || sharedText !== null,
         totalWeeks,
         courseId: presetCourseId,
       };
       const carried = lastPreset.current;
       lastPreset.current = presetCourseId;
-      setForm((previous) =>
-        todoFormOnCreate(
+      setForm((previous) => ({
+        ...todoFormOnCreate(
           carried !== null && previous.courseId === carried ? { ...previous, courseId: '' } : previous,
           context,
         ),
-      );
-      afterEdit.current = false;
+        ...(sharedText === null ? {} : sharedTextFields(sharedText)),
+      }));
+      setAiOpen(sharedText !== null && featureVisible('ai'));
+      // 分享来的内容不当草稿留给下一次新建
+      afterEdit.current = sharedText !== null;
       defaultDate.current = today;
       return;
     }
@@ -427,6 +434,7 @@ export function TodoForm({
           <AiEventDialog
             open={aiOpen}
             onOpenChange={setAiOpen}
+            initialText={sharedText}
             storage={storage}
             userId={userId}
             semesterId={semesterId}

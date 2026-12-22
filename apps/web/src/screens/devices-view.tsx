@@ -50,6 +50,9 @@ export interface DevicesViewProps {
   /** 通用扫一扫交来的配对请求：进入本页时自动展开「局域网同步」并配对一次 */
   pendingPair?: ScannedPairRequest | null;
   onPendingPairHandled?: () => void;
+  /** 从其他应用分享来的备份或课表分享文件 */
+  incomingFile?: File | null;
+  onIncomingFileHandled?: () => void;
   /** 外部请求打开某个分组（帮助页「去设置」直达），与内部扫码请求共用同一套开组机制 */
   openRequest?: GroupOpenRequest | null;
   /** 设置搜索选中一项：可能在另一页 */
@@ -87,6 +90,8 @@ export function DevicesView({
   onSettingsReplaced,
   pendingPair = null,
   onPendingPairHandled,
+  incomingFile = null,
+  onIncomingFileHandled,
   openRequest = null,
   onOpenSetting,
   onOpenHelp,
@@ -221,7 +226,14 @@ export function DevicesView({
 
       <ExportDialog open={exportOpen} onOpenChange={setExportOpen} storage={storage} />
       <IcsExportDialog open={icsOpen} onOpenChange={setIcsOpen} storage={storage} />
-      <ImportDialog open={importOpen} onOpenChange={setImportOpen} storage={storage} onChanged={onChanged} />
+      <ImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        storage={storage}
+        onChanged={onChanged}
+        incoming={incomingFile}
+        onIncomingHandled={onIncomingFileHandled}
+      />
     </div>
   );
 }

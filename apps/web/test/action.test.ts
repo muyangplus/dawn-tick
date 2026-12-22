@@ -227,3 +227,49 @@ test('useAction：失败日志默认记 error，logLevel: warn 降为 warn，log
 
   await unmount();
 });
+
+test('useAction：timeoutMs 到时以超时结束并中止 signal；不给时用默认时限', async (t) => {
+  const { BUSY_TIMEOUT_MS, busySnapshot } = await import('../src/lib/busy.ts');
+  const { run, unmount } = await mountUseAction();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  /** 跑一个永不结束的动作，返回它在哪个时刻超时。 */
+  const timesOutAt = async (timeoutMs: number | undefined, probes: readonly number[]): Promise<number | null> => {
+    let signal: AbortSignal | undefined;
+    let settled: Awaited<ReturnType<typeof run>> | null = null;
+    const pending = run({
+      scope: 'import',
+      label: '正在识别…',
+      log: false,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      task: (given) => {
+        signal = given;
+        return new Promise<never>(() => undefined);
+      },
+    }).then((result) => (settled = result));
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    await settle();
+    let now = 0;
+    for (const probe of probes) {
+      t.mock.timers.tick(probe - now);
+      now = probe;
+      await settle();
+      if (signal?.aborted !== true) continue;
+      await pending;
+      const result = settled as Awaited<ReturnType<typeof run>> | null;
+      assert.equal(result?.ok, false);
+      assert.match(result?.error ?? '', /正在识别/);
+      assert.equal(result?.cancelled, undefined, '超时不算用户取消');
+      assert.equal(busySnapshot(), null, '蒙版收起');
+      return probe;
+    }
+    return null;
+  };
+
+  assert.equal(await timesOutAt(undefined, [BUSY_TIMEOUT_MS - 1, BUSY_TIMEOUT_MS]), BUSY_TIMEOUT_MS);
+  const longer = BUSY_TIMEOUT_MS * 3;
+  assert.equal(await timesOutAt(longer, [BUSY_TIMEOUT_MS, longer - 1, longer]), longer, '放宽后默认时限不再生效');
+  assert.equal(await timesOutAt(50, [49, 50]), 50);
+  t.mock.timers.reset();
+  await unmount();
+});

@@ -1,6 +1,7 @@
 import { featureVisible } from '../channel.ts';
 import { diagnosticsInfoCopy } from '../copy/diagnostics-info.ts';
 import { snapshotsCopy } from '../copy/backup-snapshots.ts';
+import { freeTimeCopy } from '../copy/free-time.ts';
 import { maintenanceCopy } from '../copy/backup-maintenance.ts';
 import { storageCopy } from '../copy/backup-storage.ts';
 import { transferCopy } from '../copy/backup-transfer.ts';
@@ -52,7 +53,7 @@ function settingsIndex(): GroupIndex[] {
   const page = (group: string, title: string, settings: readonly string[]): GroupIndex => ({ page: 'settings', group, title, settings });
   const device = (group: string, title: string, settings: readonly string[]): GroupIndex => ({ page: 'devices', group, title, settings });
   return [
-    page('semesters', groups.semesters, [courseManagerCopy.importTitle, courseManagerCopy.title]),
+    page('semesters', groups.semesters, [courseManagerCopy.importTitle, courseManagerCopy.title, freeTimeCopy.open]),
     page('reminders', groups.reminders, [
       remindersCopy.permissionTitle,
       remindersCopy.classReminderLabel,
@@ -99,6 +100,8 @@ function settingsIndex(): GroupIndex[] {
       transferCopy.exportBackup,
       transferCopy.importBackup,
       transferCopy.exportIcs,
+      transferCopy.exportSemesterImageButton,
+      transferCopy.exportSemesterPdfButton,
     ]),
     device('backup', devicesCopy.groupBackup, [snapshotsCopy.snapshotOnStart, snapshotsCopy.snapshotDaily, snapshotsCopy.keepLabel]),
     device('update', devicesCopy.groupUpdate, [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),

@@ -11,6 +11,7 @@ import { lessonCellOf, type DetailState } from './lesson-cell.ts';
 import type { AppSession } from './use-app-session.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
+import type { ImportFileSeed } from '../screens/import/import-flow-model.ts';
 import { adjustmentEditTarget, adjustTargetOf } from '../screens/timetable/lesson-adjustment.ts';
 
 /** 事件表单打开时的种类：待办 / 作业 / 考试 */
@@ -43,6 +44,9 @@ export interface TimetableActions {
   eventFormKind: EventFormKind;
   /** 从课程详情新建条目时预选的课程 */
   eventFormCourseId: string | null;
+  /** 从其他应用分享来的文字：新建日程时填进表单；普通打开为 null */
+  todoFormText: string | null;
+  openTodoWithText: (text: string) => void;
   /** 课表空态点「导入课表」时递增：设置页收到后自动打开导入抽屉 */
   settingsImportSignal: number;
   /** 切到设置页并让设置页打开导入抽屉 */
@@ -50,6 +54,9 @@ export interface TimetableActions {
   /** 助手送来的课表原文：打开导入抽屉时填进粘贴框；普通打开为 null */
   settingsImportText: string | null;
   openImportWithText: (text: string) => void;
+  /** 从其他应用分享来的课表文件或截图：打开导入抽屉时直接读取；普通打开为 null */
+  settingsImportFile: ImportFileSeed | null;
+  openImportWithFile: (seed: ImportFileSeed) => void;
   /** 设置页已打开导入抽屉：清掉请求，设置页重新挂载时不再自动打开 */
   consumeImportRequest: () => void;
   assistantOpen: boolean;
@@ -120,18 +127,38 @@ export function useTimetableActions(input: {
     if (!open) {
       setEditingEvent(null);
       setEventFormCourseId(null);
+      setTodoFormText(null);
     }
+  }, []);
+  const [todoFormText, setTodoFormText] = useState<string | null>(null);
+  const openTodoWithText = useCallback((text: string) => {
+    setEditingEvent(null);
+    setEventFormKind('todo');
+    setTodoFormText(text);
+    setTodoFormOpenState(true);
   }, []);
 
   const [settingsImportText, setSettingsImportText] = useState<string | null>(null);
+  const [settingsImportFile, setSettingsImportFile] = useState<ImportFileSeed | null>(null);
   const openImport = useCallback(() => {
     setSettingsImportText(null);
+    setSettingsImportFile(null);
     onNavigate('settings');
     setSettingsImportSignal((value) => value + 1);
   }, [onNavigate]);
   const openImportWithText = useCallback(
     (text: string) => {
       setSettingsImportText(text);
+      setSettingsImportFile(null);
+      onNavigate('settings');
+      setSettingsImportSignal((value) => value + 1);
+    },
+    [onNavigate],
+  );
+  const openImportWithFile = useCallback(
+    (seed: ImportFileSeed) => {
+      setSettingsImportText(null);
+      setSettingsImportFile(seed);
       onNavigate('settings');
       setSettingsImportSignal((value) => value + 1);
     },
@@ -391,12 +418,17 @@ export function useTimetableActions(input: {
     editingEvent,
     eventFormKind,
     eventFormCourseId,
+    todoFormText,
+    openTodoWithText,
     settingsImportSignal,
     openImport,
     settingsImportText,
     openImportWithText,
+    settingsImportFile,
+    openImportWithFile,
     consumeImportRequest: () => {
       setSettingsImportText(null);
+      setSettingsImportFile(null);
       setSettingsImportSignal(0);
     },
     assistantOpen,

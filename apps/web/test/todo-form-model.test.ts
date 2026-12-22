@@ -17,6 +17,7 @@ import {
   todoFormFromEvent,
   todoFormOnCreate,
   loadEventAdvance,
+  sharedTextFields,
   syncEventReminder,
 } from '../src/screens/todo-form-model.ts';
 import { eventRowOf } from './kit/app-data.ts';
@@ -269,4 +270,25 @@ test('新建作业时步骤写失败：条目一起撤掉，重试后只有一�
   const rows = await live();
   assert.equal(rows.length, 3);
   assert.deepEqual(groupSteps(rows).get(second.id)?.map((row) => row.title), ['查资料', '写初稿']);
+});
+
+test('分享文字：一行放得下只填标题，多行时全文留在备注', () => {
+  assert.deepEqual(sharedTextFields('  周五交作业 \n'), { title: '周五交作业', note: '' });
+  assert.deepEqual(sharedTextFields('\r\n讲座\r\n周三 19:00\r\n'), { title: '讲座', note: '讲座\r\n周三 19:00' });
+  assert.deepEqual(sharedTextFields('讲座  \n\n报告厅'), { title: '讲座', note: '讲座  \n\n报告厅' });
+  assert.deepEqual(sharedTextFields(' \n '), { title: '', note: '' });
+});
+
+test('分享文字：首行超过 60 字时截断标题，备注留全文；表情不截成半个字符', () => {
+  const exact = '课'.repeat(60);
+  assert.deepEqual(sharedTextFields(exact), { title: exact, note: '' });
+  assert.deepEqual(sharedTextFields(`${exact}表`), { title: exact, note: `${exact}表` });
+
+  const emoji = '📚'.repeat(60);
+  assert.deepEqual(sharedTextFields(emoji), { title: emoji, note: '' });
+  const long = `${'a'.repeat(59)}📚📚`;
+  const fields = sharedTextFields(long);
+  assert.equal(fields.title, `${'a'.repeat(59)}📚`);
+  assert.doesNotMatch(fields.title, /\p{Surrogate}/u);
+  assert.equal(fields.note, long);
 });

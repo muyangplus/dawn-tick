@@ -260,6 +260,17 @@ export function todoFormOnCreate(
   };
 }
 
+/** 分享文字当标题时的长度上限；超出的部分在备注里 */
+const SHARED_TITLE_MAX = 60;
+
+/** 从其他应用分享来的文字：第一行作标题，全文留在备注里（只有一行且放得下时不重复）。 */
+export function sharedTextFields(text: string): Pick<TodoFormState, 'title' | 'note'> {
+  const trimmed = text.trim();
+  const first = (trimmed.split(/\r?\n/, 1)[0] ?? '').trim();
+  const title = [...first].slice(0, SHARED_TITLE_MAX).join('');
+  return { title, note: title === trimmed ? '' : trimmed };
+}
+
 export function kindOfEvent(row: EventRow): EventFormKind {
   return row.type === 'exam' ? 'exam' : row.type === 'lab' ? 'lab' : row.type === 'homework' ? 'homework' : 'todo';
 }

@@ -2,6 +2,7 @@
  * 课表图片与 PDF 导出文案：画布上的标题、状态角标与编码错误。
  */
 import { appShellCopy } from './app-shell.ts';
+import { COUNT } from './common.ts';
 
 export const exportImageCopy = {
   fallbackTitle: '课表',
@@ -23,6 +24,17 @@ export const exportImageCopy = {
   },
   canvasUnsupported: '当前环境不支持 Canvas，无法导出图片',
   canvas2dUnsupported: '当前环境不支持 Canvas 2D，无法导出图片',
+
+  semester: {
+    subtitle: (startDate: string, weeks: number, courses: number) =>
+      `整学期课表 · ${startDate} 开学 · 共 ${weeks} 周 · 课程 ${COUNT('course', courses)}`,
+    periods: (from: number, to: number) => (from === to ? `第 ${from} 节` : `第 ${from}–${to} 节`),
+    when: (weeks: string, periods: string) => `${weeks} ${periods}`,
+    unscheduled: (names: readonly string[]) => `未排时间：${names.join('、')}`,
+    footer: `${appShellCopy.appName} · 不含单次调课、停课与放假`,
+    empty: '这个学期没有排课',
+    fileNameSuffix: '整学期',
+  },
 
   png: {
     badSize: (width: number, height: number) => `PNG 尺寸无效：${width}×${height}`,

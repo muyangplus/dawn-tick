@@ -53,6 +53,7 @@ import { timelineCopy } from '../src/copy/home-timeline.ts';
 import { onboardingCopy } from '../src/copy/onboarding.ts';
 import { transferCopy } from '../src/copy/backup-transfer.ts';
 import { helpCopy } from '../src/copy/help.ts';
+import { importImageCopy } from '../src/copy/import-image.ts';
 import { HELP_CATEGORIES, HELP_ENTRY_COUNT, findHelpEntry } from '../src/help/help-content.ts';
 import { appRecoveryCopy } from '../src/copy/app-recovery.ts';
 import { lanSyncCopy } from '../src/copy/sync-lan.ts';
@@ -182,6 +183,8 @@ import { runRegressions } from './regressions.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
+import { runFreeTimeCases } from './free-time.tsx';
+import { runShareTargetCases } from './share-target.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -5226,6 +5229,26 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         pdfToast !== undefined,
       `入口=${pdfEntry === null ? '无' : '有'} 文件名=${pdfPath || '(无)'} Base64=${pdfWrite?.base64.length ?? 0} 字符`,
     );
+
+    // 整学期课表：同一组里的另外两个入口，文件名带「整学期」
+    const semesterDone: string[] = [];
+    for (const [format, head, done] of [
+      ['png', 'iVBORw0KGgo', '已导出整学期课表图片'],
+      ['pdf', 'JVBERi0xLjQ', '已导出整学期课表 PDF'],
+    ] as const) {
+      const before = binaryWrites.length;
+      view.container.querySelector<HTMLElement>(`[data-role="export-semester-${format}"]`)?.click();
+      await waitFor(() => binaryWrites.length > before, 80);
+      await flush(8);
+      const name = saveDefaultPaths.at(-1) ?? '';
+      const toasted = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].some((item) =>
+        (item.textContent ?? '').includes(done),
+      );
+      const written = binaryWrites[before]?.base64.startsWith(head) === true;
+      const named = new RegExp(`^DawnTick-2026-2027 第一学期-整学期-\\d{4}-\\d{2}-\\d{2}\\.${format}$`).test(name);
+      semesterDone.push(`${format}:${written && named && toasted ? 'ok' : `写入=${written} 提示=${toasted} 文件名=${name || '(无)'}`}`);
+    }
+    check('整学期课表导出图片与 PDF，文件名与周课表区分', semesterDone.join() === 'png:ok,pdf:ok', semesterDone.join('；'));
   } finally {
     restoreCanvas();
   }
@@ -6248,6 +6271,28 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         fileBox.accept.includes('.xlsx') &&
         fileBox.accept.includes('.ics'),
       fileBox?.accept ?? '(无)',
+    );
+    const imageTabOpened = clickByText(importApp.container, importImageCopy.tab);
+    if (imageTabOpened) await flush(8);
+    const imageInput = importApp.container.querySelector<HTMLInputElement>('[data-role="import-image-file"]');
+    if (imageInput !== null) {
+      Object.defineProperty(imageInput, 'files', {
+        value: [new window.File(['课程'], '课表.txt', { type: 'text/plain' })],
+        configurable: true,
+      });
+      imageInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+      await flush(6);
+    }
+    const imageError = importApp.container.querySelector('[data-role="import-image-error"]')?.textContent?.trim() ?? '';
+    check(
+      featureVisible('ai') ? '截图识别页签：选了非图片文件就地报错，不出现预览与识别按钮' : 'AI 隐藏的渠道不出现截图识别页签',
+      featureVisible('ai')
+        ? imageInput !== null &&
+            imageError.includes(importImageCopy.notImage) &&
+            imageError.includes(importImageCopy.readNext) &&
+            importApp.container.querySelector('[data-role="import-image-preview"], [data-role="import-image-recognize"]') === null
+        : !imageTabOpened,
+      `页签=${imageTabOpened} 报错=${imageError || '(无)'}`,
     );
     if (clickByText(importApp.container, '粘贴网页课表')) await flush(8);
     const importPaste = importApp.container.querySelector<HTMLTextAreaElement>(
@@ -8864,6 +8909,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runCourseEventCases(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);
+  await runFreeTimeCases(check);
+  await runShareTargetCases(check);
 
   return results;
 }

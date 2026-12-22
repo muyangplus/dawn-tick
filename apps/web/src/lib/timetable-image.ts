@@ -1,7 +1,6 @@
 import { WEEKDAY_LABELS, dayOfWeek, weekOfDate, type AppSettings } from '@dawn-tick/core';
 import { lessonShown, windowDatesFrom, type AppData, type LessonCell } from '../data.ts';
 import {
-  FONT_FAMILY,
   PRESETS,
   courseTextOn,
   courseTint,
@@ -10,7 +9,7 @@ import {
 } from '../design/tokens.ts';
 import { mix } from '../design/contrast.ts';
 import { formatMonthDayRange } from './dates.ts';
-import { encodePngRgb } from './png.ts';
+import { rect, renderPng, safeColor, text, type TimetableCanvasFactory } from './canvas-draw.ts';
 import { exportImageCopy } from '../copy/export-image.ts';
 
 /**
@@ -21,6 +20,8 @@ import { exportImageCopy } from '../copy/export-image.ts';
  * - 始终按浅色主题渲染（便于打印与分享），深色主题下也输出浅色；
  * - PNG 编码在 `lib/png.ts`（RGB、filter 0、zlib/Flate + CRC32），浏览器与 Node 同一份实现。
  */
+
+export type { TimetableCanvas, TimetableCanvasFactory } from './canvas-draw.ts';
 
 export const TIMETABLE_IMAGE_SCALE = 2;
 export const TIMETABLE_IMAGE_WIDTH = 1200;
@@ -77,11 +78,6 @@ export interface TimetableImageModel {
   cards: TimetableImageCard[];
   layout: TimetableImageLayout;
   tokens: ColorTokens;
-}
-
-/** 非法的课程色值退回主题主色，避免导入数据里的脏色值让整页绘制失败。 */
-function safeColor(color: string, fallback: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim().toUpperCase() : fallback;
 }
 
 function statusOf(lesson: LessonCell): string {
@@ -205,54 +201,6 @@ export function buildTimetableImageModel(input: {
   };
 }
 
-/** 可注入的 canvas：Node 测试用它断言绘制调用与 2x 像素尺寸。 */
-export interface TimetableCanvas {
-  width: number;
-  height: number;
-  getContext(contextId: '2d'): CanvasRenderingContext2D | null;
-}
-
-export type TimetableCanvasFactory = (pixelWidth: number, pixelHeight: number) => TimetableCanvas | null;
-
-function defaultCanvasFactory(pixelWidth: number, pixelHeight: number): TimetableCanvas | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = pixelWidth;
-  canvas.height = pixelHeight;
-  return canvas;
-}
-
-function fitText(ctx: CanvasRenderingContext2D, value: string, maxWidth: number): string {
-  if (maxWidth <= 0) return '';
-  if (ctx.measureText(value).width <= maxWidth) return value;
-  let out = value;
-  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) out = out.slice(0, -1);
-  return `${out}…`;
-}
-
-function rect(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, width: number, height: number): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, width, height);
-}
-
-/** 统一文字入口：基线固定 middle，减少绘制分支。 */
-function text(
-  ctx: CanvasRenderingContext2D,
-  value: string,
-  x: number,
-  y: number,
-  size: number,
-  color: string,
-  align: CanvasTextAlign = 'left',
-  bold = false,
-  maxWidth?: number,
-): void {
-  ctx.fillStyle = color;
-  ctx.font = `${bold ? 600 : 400} ${size}px ${FONT_FAMILY}`;
-  ctx.textAlign = align;
-  ctx.fillText(maxWidth === undefined ? value : fitText(ctx, value, maxWidth), x, y);
-}
-
 function drawTimetable(ctx: CanvasRenderingContext2D, model: TimetableImageModel): void {
   const { tokens, layout, width } = model;
   const left = layout.padding;
@@ -364,24 +312,25 @@ export async function renderTimetablePng(
   model: TimetableImageModel,
   options: { canvasFactory?: TimetableCanvasFactory } = {},
 ): Promise<Uint8Array> {
-  const canvas = (options.canvasFactory ?? defaultCanvasFactory)(model.pixelWidth, model.pixelHeight);
-  if (canvas === null) throw new Error(exportImageCopy.canvasUnsupported);
-  const ctx = canvas.getContext('2d');
-  if (ctx === null) throw new Error(exportImageCopy.canvas2dUnsupported);
-  ctx.scale(model.scale, model.scale);
-  drawTimetable(ctx, model);
-  const image = ctx.getImageData(0, 0, model.pixelWidth, model.pixelHeight);
-  return encodePngRgb(image.data, model.pixelWidth, model.pixelHeight);
+  return renderPng(model, (ctx) => drawTimetable(ctx, model), options.canvasFactory);
 }
 
-
-/** 文件名：DawnTick-<学期名>-<UTC 日期>.<扩展名>，学期名去掉文件系统保留字符。 */
-export function timetableFileName(semesterName: string | null, extension: 'png' | 'pdf', stamp: number): string {
+/**
+ * 文件名：DawnTick-<学期名>-<UTC 日期>.<扩展名>，学期名去掉文件系统保留字符；
+ * 整学期课表在学期名后加标记，与同一天导出的周课表区分。
+ */
+export function timetableFileName(
+  semesterName: string | null,
+  extension: 'png' | 'pdf',
+  stamp: number,
+  scope: 'week' | 'semester' = 'week',
+): string {
   const safe = (semesterName ?? '')
     .replace(/[\\/:*?"<>|]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 60);
   const day = new Date(stamp).toISOString().slice(0, 10);
-  return `DawnTick-${safe.length === 0 ? exportImageCopy.fileNameFallback : safe}-${day}.${extension}`;
+  const suffix = scope === 'semester' ? `-${exportImageCopy.semester.fileNameSuffix}` : '';
+  return `DawnTick-${safe.length === 0 ? exportImageCopy.fileNameFallback : safe}${suffix}-${day}.${extension}`;
 }
