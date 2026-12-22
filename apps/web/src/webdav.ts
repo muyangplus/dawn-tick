@@ -117,16 +117,29 @@ export interface DavStatus {
 }
 
 function statusOf(response: Response): DavStatus {
-  const modified = response.headers.get('last-modified');
   const length = response.headers.get('content-length');
   return {
-    ok: response.status < 400,
+    ok: response.status < 400 || response.status === 404,
     exists: response.ok,
     status: response.status,
-    lastModified: modified === null ? null : Date.parse(modified) || null,
+    lastModified: modifiedAtOf(response),
     size: length === null ? null : Number(length),
-    error: null,
+    error: statusError(response.status),
   };
+}
+
+/** 只有 404 表示「远端还没有备份」；其它 4xx / 5xx 都说明不了远端有没有文件，按错误处理。 */
+function statusError(status: number): string | null {
+  if (status < 400 || status === 404) return null;
+  return status === 401 || status === 403 ? webdavCopy.authFailed : webdavCopy.serverStatus(status);
+}
+
+/** 响应头里的修改时间；没有或解析不了返回 null。 */
+function modifiedAtOf(response: Response): number | null {
+  const raw = response.headers.get('last-modified');
+  if (raw === null) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /** 探测远端固定名备份：先 HEAD，服务器不支持就退回带 Range 的 GET。 */
@@ -155,18 +168,7 @@ export async function testConnection(settings: DavSettings): Promise<DavStatus> 
   if (!davConfigured(settings)) {
     return { ok: false, exists: false, status: 0, lastModified: null, size: null, error: webdavCopy.urlRequired };
   }
-  const status = await remoteStatus(settings);
-  if (status.error !== null) return status;
-  if (status.status === 401 || status.status === 403) {
-    return { ...status, ok: false, error: webdavCopy.authFailed };
-  }
-  if (status.status === 404) {
-    return { ...status, ok: true, error: null };
-  }
-  if (status.status >= 400) {
-    return { ...status, ok: false, error: webdavCopy.serverStatus(status.status) };
-  }
-  return status;
+  return remoteStatus(settings);
 }
 
 export interface PackageResult {
@@ -192,17 +194,14 @@ export async function buildPackage(
 }
 
 /** 刚上传文件在服务器上的修改时间：优先取 PUT 响应头，没有就 HEAD 一次；都拿不到时返回 null。 */
-async function uploadedModifiedAt(settings: DavSettings, name: string, put: Response): Promise<number | null> {
-  const fromPut = put.headers.get('last-modified');
-  if (fromPut !== null) {
-    const parsed = Date.parse(fromPut);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  if (name !== FIXED_NAME) return null;
+async function uploadedModifiedAt(settings: DavSettings, put: Response): Promise<number | null> {
+  const fromPut = modifiedAtOf(put);
+  if (fromPut !== null) return fromPut;
   const status = await remoteStatus(settings);
   return status.exists ? status.lastModified : null;
 }
 
+/** 上传整包：固定名始终更新，恢复与「远端更新」判断都读它；保留历史时另存一份带时间戳的。 */
 export async function uploadPackage(
   storage: Storage,
   settings: DavSettings,
@@ -214,20 +213,22 @@ export async function uploadPackage(
   }
   try {
     const { bytes } = await buildPackage(storage, now);
-    const response = await davFetch(remoteUrl(settings, name), {
-      method: 'PUT',
-      headers: {
-        Authorization: await davAuthorization(settings),
-        'Content-Type': 'application/zip',
-      },
-      body: new Uint8Array(bytes) as unknown as BodyInit,
-    }, davUploadTimeoutMs(bytes.length));
+    const authorization = await davAuthorization(settings);
+    const put = (target: string): Promise<Response> =>
+      davFetch(remoteUrl(settings, target), {
+        method: 'PUT',
+        headers: { Authorization: authorization, 'Content-Type': 'application/zip' },
+        body: new Uint8Array(bytes) as unknown as BodyInit,
+      }, davUploadTimeoutMs(bytes.length));
+    // 先存历史份：固定名最后更新，历史份失败时远端的固定名仍是上一版
+    let response = await put(name);
+    if (response.ok && name !== FIXED_NAME) response = await put(FIXED_NAME);
     if (!response.ok) {
       return { ok: false, name, bytes: bytes.length, error: webdavCopy.serverStatus(response.status) };
     }
     // 记服务器上的修改时间而非本机时刻：上传耗时与两端时钟偏差都会让本机时刻早于服务器记录，
     // 之后自己的上传会被误判为「远端更新」并从此不再上传
-    const serverModified = await uploadedModifiedAt(settings, name, response);
+    const serverModified = await uploadedModifiedAt(settings, response);
     await storage.writeMeta(LAST_UPLOAD_KEY, String(serverModified ?? Date.now()));
     logInfo('sync', '同步包已上传', { name, bytes: bytes.length, serverModified });
     return { ok: true, name, bytes: bytes.length, error: null };
@@ -242,6 +243,8 @@ export interface DownloadResult {
   ok: boolean;
   name: string;
   bytes: Uint8Array | null;
+  /** 服务器上的修改时间；响应头没给时为 null */
+  lastModified: number | null;
   error: string | null;
 }
 
@@ -251,7 +254,7 @@ export async function downloadPackage(
   name = FIXED_NAME,
 ): Promise<DownloadResult> {
   if (!davConfigured(settings)) {
-    return { ok: false, name, bytes: null, error: webdavCopy.urlRequired };
+    return { ok: false, name, bytes: null, lastModified: null, error: webdavCopy.urlRequired };
   }
   try {
     const response = await davFetch(
@@ -260,15 +263,15 @@ export async function downloadPackage(
       DAV_DOWNLOAD_TIMEOUT_MS,
     );
     if (!response.ok) {
-      return { ok: false, name, bytes: null, error: webdavCopy.serverStatus(response.status) };
+      return { ok: false, name, bytes: null, lastModified: null, error: webdavCopy.serverStatus(response.status) };
     }
     const buffer = await response.arrayBuffer();
     logDebug('sync', '同步包已下载', { name, bytes: buffer.byteLength });
-    return { ok: true, name, bytes: new Uint8Array(buffer), error: null };
+    return { ok: true, name, bytes: new Uint8Array(buffer), lastModified: modifiedAtOf(response), error: null };
   } catch (cause: unknown) {
     const error = errorMessage(cause);
     logError('sync', '同步包下载失败', { name, error: textForLog(error) });
-    return { ok: false, name, bytes: null, error };
+    return { ok: false, name, bytes: null, lastModified: null, error };
   }
 }
 
@@ -344,6 +347,10 @@ export async function downloadAndApply(
     return { ok: false, error: download.error ?? webdavCopy.downloadFailed, outcome: null };
   }
   const outcome = await applyPackage(storage, download.bytes, mode);
+  // 整库恢复后本机与远端一致：记下这一版的时间，否则每次启动都还提示「远端更新」且不再上传
+  if (outcome.ok && mode === 'all' && name === FIXED_NAME && download.lastModified !== null) {
+    await storage.writeMeta(LAST_UPLOAD_KEY, String(download.lastModified));
+  }
   return { ok: outcome.ok, error: outcome.error, outcome };
 }
 
@@ -389,8 +396,8 @@ export async function maybeAutoSync(
     return { action: 'remote-newer', name: FIXED_NAME, detail: webdavCopy.remoteNewer };
   }
   const uploaded = await uploadPackage(storage, dav, now);
+  // 失败不算当天已同步：下次检查再试
+  if (!uploaded.ok) return { action: 'error', name: uploaded.name, detail: uploaded.error };
   await storage.writeMeta(LAST_SYNC_KEY, today);
-  return uploaded.ok
-    ? { action: 'uploaded', name: uploaded.name, detail: null }
-    : { action: 'error', name: uploaded.name, detail: uploaded.error };
+  return { action: 'uploaded', name: uploaded.name, detail: null };
 }
