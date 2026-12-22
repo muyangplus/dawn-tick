@@ -50,6 +50,7 @@
 | `db/` | 各平台存储驱动、自检与恢复 |
 | `lib/native.ts`、`lib/plugins.ts` | 调用 Rust 命令与安卓插件的唯一入口 |
 | `lan-sync*.ts`、`lan-pair*.ts` | 局域网同步 |
+| `assistant/`、`mcp/` | AI 助手的动作与对话；外部服务的配置与连接 |
 | `mini/` | 悬浮窗页面 |
 
 构建入口有三个：`index.html`、悬浮窗的 `mini.html`，以及教务窗口回传用的 `import-submit.html`。

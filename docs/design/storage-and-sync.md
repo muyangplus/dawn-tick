@@ -97,6 +97,7 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 - WebDAV 密码与 AI 密钥；
 - 外部服务（MCP）的配置、访问令牌与环境变量；
 - AI 助手的对话；
+- 局域网配对信息；
 - 设备标识、同步游标与 `schema_version`；
 - 日志模式、开机自启、启动时隐藏等本机设置。
 
