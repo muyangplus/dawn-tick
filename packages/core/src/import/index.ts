@@ -1,4 +1,5 @@
 export * from './weeks-text.ts';
+export * from './course-cell.ts';
 export * from './csv.ts';
 export * from './ics.ts';
 export * from './apply.ts';
