@@ -4999,8 +4999,40 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   // 节次时间表在「作息与选校」卡里：先展开它
   await openSettingsGroup(view.container, '作息与选校');
   const beforePeriods = startInputs(view.container).length;
+  const clockInput = (period: number, field: '开始' | '结束'): HTMLInputElement | null => {
+    const found = view.container.querySelector(`input[aria-label="第 ${period} 节${field}时间"]`);
+    return found instanceof window.HTMLInputElement ? found : null;
+  };
+  const storedThird = async (): Promise<string> => {
+    const storage = validatedStorage(await openIndexedDbStorage());
+    const semester = await activeSemester(storage, USER_ID);
+    const row = (await listTimeSlots(storage, semester?.id ?? '')).find((item) => item.period_no === 3);
+    return `${row?.start_time ?? '?'}–${row?.end_time ?? '?'}`;
+  };
+  const shownThird = (): string => `${clockInput(3, '开始')?.value ?? '?'}–${clockInput(3, '结束')?.value ?? '?'}`;
+  const clockWarned = (): boolean =>
+    [...view.container.querySelectorAll('[role="alert"]')].some(
+      (item) => item.textContent === '结束时间要晚于开始时间，改好后自动保存',
+    );
+  const editThird = async (field: '开始' | '结束', value: string): Promise<void> => {
+    const input = clockInput(3, field);
+    if (input !== null) setInputValue(input, value);
+    await flush(10);
+  };
+
+  // 先留一份先后颠倒、没写库的草稿，再重新生成：草稿作废，输入框显示新写入的时间
+  const thirdBeforeGenerate = await storedThird();
+  await editThird('开始', '23:30');
+  const draftShown = shownThird();
+  const draftHeld = clockWarned() && draftShown.startsWith('23:30–') && (await storedThird()) === thirdBeforeGenerate;
   if (clickByText(view.container, '自动生成节次')) await flush(26);
   const generated = startInputs(view.container);
+  const thirdGenerated = await storedThird();
+  check(
+    '重新生成节次后未保存的起止时间作废，显示新写入的时间',
+    draftHeld && !clockWarned() && thirdGenerated === '09:50–10:35' && shownThird() === thirdGenerated,
+    `草稿=${draftShown}（库 ${thirdBeforeGenerate}）→ 界面=${shownThird()} 库=${thirdGenerated} 提示=${clockWarned()}`,
+  );
   check(
     '自动生成节次按固定时长重算',
     generated.length >= 10 && generated[2]?.value === '09:50',
@@ -5017,10 +5049,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     document.querySelector<HTMLElement>('[data-role="scope-dialog"]');
   const scopeDialogCount = (): number => document.querySelectorAll('[data-role="scope-dialog"]').length;
   const scopeText = (): string => (scopeDialog()?.textContent ?? '').trim();
-  const clockInput = (period: number, field: '开始' | '结束'): HTMLInputElement | null => {
-    const found = view.container.querySelector(`input[aria-label="第 ${period} 节${field}时间"]`);
-    return found instanceof window.HTMLInputElement ? found : null;
-  };
 
   // 场景一：改第 1 节开始时间 → 输入过程中只有落库，没有对话框；失焦才弹一个
   const firstStart = clockInput(1, '开始');
@@ -5155,22 +5183,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
 
   // —— 把上午的一节挪到晚上：先改开始时先后颠倒，留住草稿不写库，改好结束后两端一起写 ——
-  const storedThird = async (): Promise<string> => {
-    const storage = validatedStorage(await openIndexedDbStorage());
-    const semester = await activeSemester(storage, USER_ID);
-    const row = (await listTimeSlots(storage, semester?.id ?? '')).find((item) => item.period_no === 3);
-    return `${row?.start_time ?? '?'}–${row?.end_time ?? '?'}`;
-  };
-  const shownThird = (): string => `${clockInput(3, '开始')?.value ?? '?'}–${clockInput(3, '结束')?.value ?? '?'}`;
-  const clockWarned = (): boolean =>
-    [...view.container.querySelectorAll('[role="alert"]')].some(
-      (item) => item.textContent === '结束时间要晚于开始时间，改好后自动保存',
-    );
-  const editThird = async (field: '开始' | '结束', value: string): Promise<void> => {
-    const input = clockInput(3, field);
-    if (input !== null) setInputValue(input, value);
-    await flush(10);
-  };
   const blurThird = async (): Promise<void> => {
     const input = clockInput(3, '结束');
     if (input !== null) blurInput(input);

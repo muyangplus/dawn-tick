@@ -12,6 +12,8 @@ const LEGACY_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03
 
 export const MCP_LIST_TIMEOUT_MS = 30_000;
 export const MCP_CALL_TIMEOUT_MS = 60_000;
+/** 本机程序的版本探测等多久；不作声的按旧版握手 */
+export const MCP_PROBE_TIMEOUT_MS = 5_000;
 /** 单个响应的字符数上限 */
 export const MCP_RESPONSE_LIMIT = 4_000_000;
 /** tools/list 最多翻几页 */
@@ -56,6 +58,14 @@ export class McpError extends Error {
     this.name = 'McpError';
     this.code = code;
     this.data = data;
+  }
+}
+
+/** 等待超时：与服务明确返回的错误区分开。 */
+class McpTimeoutError extends McpError {
+  constructor(ms: number) {
+    super(`外部服务 ${Math.round(ms / 1000)} 秒内没有响应`);
+    this.name = 'McpTimeoutError';
   }
 }
 
@@ -308,6 +318,8 @@ async function readRpcResponse(response: AiFetchResponse, id: number): Promise<J
 
 /** 发一条请求并等响应；`legacy` 为空表示按新版协议发。 */
 interface McpWire {
+  /** 先用 `server/discover` 探测版本；为 false 时直接拿首个 tools/list 试探 */
+  discovers: boolean;
   request(method: string, params: Json, options: WireOptions): Promise<unknown>;
   notify(method: string, options: WireOptions): Promise<void>;
   /** 首次请求的失败是否说明对方只会旧版握手 */
@@ -335,7 +347,7 @@ async function withTimeout<T>(ms: number, outer: AbortSignal | undefined, task: 
     // 底层请求可能不认 signal，超时与取消都在这里直接结束等待
     const stopped = new Promise<never>((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-      timer = setTimeout(() => controller.abort(new McpError(`外部服务 ${Math.round(ms / 1000)} 秒内没有响应`)), ms);
+      timer = setTimeout(() => controller.abort(new McpTimeoutError(ms)), ms);
     });
     return await Promise.race([task(controller.signal), stopped]);
   } finally {
@@ -370,7 +382,30 @@ function createClient(wire: McpWire, info: McpClientInfo): McpClient {
     return version;
   };
 
+  /**
+   * 探测对方讲新版还是旧版。旧版程序在握手前可能报错、不作声，或按旧版语义处理普通请求，
+   * 所以只有 `server/discover` 有结果才算新版。
+   */
+  const discover = async (signal: AbortSignal): Promise<string> => {
+    try {
+      await withTimeout(MCP_PROBE_TIMEOUT_MS, signal, (inner) =>
+        wire.request('server/discover', modernParams({}), { legacy: null, signal: inner }),
+      );
+      return '';
+    } catch (error) {
+      if (signal.aborted || !(error instanceof McpTimeoutError || wire.isLegacySignal(error))) throw error;
+    }
+    try {
+      return await handshake(signal);
+    } catch (error) {
+      // 只会新版的程序启动慢时也会错过探测，它会明确拒绝握手
+      if (error instanceof McpError && error.code !== null) return '';
+      throw error;
+    }
+  };
+
   const send = async (method: string, params: Json, headers: Record<string, string>, signal: AbortSignal): Promise<unknown> => {
+    if (agreed === null && wire.discovers) agreed = await discover(signal);
     if (agreed === '') return wire.request(method, modernParams(params), { legacy: null, headers, signal });
     if (agreed !== null) {
       try {
@@ -495,6 +530,7 @@ export function createHttpMcpClient(config: McpHttpConfig, fetchImpl: AiFetch, i
 
   return createClient(
     {
+      discovers: false,
       async request(method, params, { legacy, headers, signal }) {
         sequence += 1;
         const id = sequence;
@@ -546,6 +582,7 @@ export function createStdioMcpClient(channel: McpStdioChannel, info: McpClientIn
   let sequence = 0;
   return createClient(
     {
+      discovers: true,
       async request(method, params, { signal }) {
         sequence += 1;
         const id = sequence;

@@ -5,6 +5,7 @@ import {
   MCP_LEGACY_VERSION,
   MCP_LIST_TIMEOUT_MS,
   MCP_MODERN_VERSION,
+  MCP_PROBE_TIMEOUT_MS,
   MCP_RESPONSE_LIMIT,
   McpError,
   createHttpMcpClient,
@@ -629,14 +630,18 @@ function fakeChannel(reply: (rpc: Rpc) => string | null | Promise<string | null>
   };
 }
 
+/** 探测失败后按旧版握手的完整顺序：握手前不出现 tools/list */
+const PROBED_LEGACY = ['server/discover', 'initialize', 'notifications/initialized', 'tools/list'];
+
 const line = (rpc: Rpc, body: Record<string, unknown>): string => JSON.stringify({ jsonrpc: '2.0', id: rpc.id, ...body });
 
-test('stdio 新版：带 _meta，按方法给超时，close 关通道', async () => {
+test('stdio 新版：先探测一次，带 _meta，按方法给超时，close 关通道', async () => {
   const fake = fakeChannel((rpc) => line(rpc, { result: rpc.method === 'tools/list' ? LIST : CALLED }));
   const client = createStdioMcpClient(fake.channel, INFO);
   assert.deepEqual(await client.listTools(), [TOOL]);
   assert.equal((await client.callTool(TOOL, { q: '多\n行' })).text, '三本');
   assert.deepEqual(fake.lines.map((item) => [item.rpc.method, item.timeoutMs]), [
+    ['server/discover', MCP_LIST_TIMEOUT_MS],
     ['tools/list', MCP_LIST_TIMEOUT_MS],
     ['tools/call', MCP_CALL_TIMEOUT_MS],
   ]);
@@ -645,7 +650,7 @@ test('stdio 新版：带 _meta，按方法给超时，close 关通道', async ()
   assert.equal(fake.state.closed, 1);
 });
 
-test('stdio 旧版：未握手的错误触发 initialize，通知不等响应', async () => {
+test('stdio 旧版：探测报错后先握手再列工具，通知不等响应', async () => {
   let ready = false;
   const fake = fakeChannel((rpc) => {
     if (rpc.method === 'initialize') {
@@ -657,7 +662,7 @@ test('stdio 旧版：未握手的错误触发 initialize，通知不等响应', 
   });
   const client = createStdioMcpClient(fake.channel, INFO);
   assert.deepEqual(await client.listTools(), [TOOL]);
-  assert.deepEqual(fake.lines.map((item) => item.rpc.method), ['tools/list', 'initialize', 'notifications/initialized', 'tools/list']);
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), PROBED_LEGACY);
   assert.equal(fake.lines[2]!.id, null);
   assert.equal(fake.lines[3]!.rpc.params?.['_meta'], undefined);
 });
@@ -671,7 +676,98 @@ test('stdio：程序退出或响应不是 JSON 时报错，调用不重发', asy
   await assert.rejects(createStdioMcpClient(fakeChannel(() => 'x').channel, INFO).listTools(), /格式不正确/);
   await assert.rejects(createStdioMcpClient(fakeChannel(() => null).channel, INFO).listTools(), /格式不正确/);
 
-  const failing = fakeChannel((rpc) => (rpc.method === 'tools/list' ? line(rpc, { result: LIST }) : line(rpc, { error: { code: -32601, message: '没有' } })));
+  const failing = fakeChannel((rpc) => (rpc.method === 'tools/call' ? line(rpc, { error: { code: -32601, message: '没有' } }) : line(rpc, { result: LIST })));
   await assert.rejects(createStdioMcpClient(failing.channel, INFO).callTool(TOOL, {}), /没有/);
   assert.equal(failing.lines.filter((item) => item.rpc.method === 'tools/call').length, 1);
+});
+
+test('stdio 旧版：握手前不作声，探测超时后按旧版握手', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let ready = false;
+  const fake = fakeChannel((rpc) => {
+    if (rpc.method === 'initialize') {
+      ready = true;
+      return line(rpc, { result: { protocolVersion: '2025-06-18' } });
+    }
+    if (!ready) return new Promise<string>(() => undefined);
+    return line(rpc, { result: rpc.method === 'tools/list' ? LIST : CALLED });
+  });
+  const client = createStdioMcpClient(fake.channel, INFO);
+  const pending = client.listTools();
+  await settle();
+  t.mock.timers.tick(MCP_PROBE_TIMEOUT_MS - 1);
+  await settle();
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), ['server/discover'], '没到时间先等着');
+  t.mock.timers.tick(1);
+  assert.deepEqual(await pending, [TOOL]);
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), PROBED_LEGACY);
+  assert.equal(fake.lines[3]!.rpc.params?.['_meta'], undefined);
+  await client.callTool(TOOL, {});
+  assert.deepEqual(fake.lines.slice(4).map((item) => item.rpc.method), ['tools/call'], '谈妥后不再探测');
+});
+
+for (const code of [-32601, -32602, -32000]) {
+  test(`stdio 旧版：探测得到 ${code}，握手前不发 tools/list`, async () => {
+    // 未握手也照样回答 tools/list 的旧版程序，不能被当成新版
+    const fake = fakeChannel((rpc) => {
+      if (rpc.method === 'server/discover') return line(rpc, { error: { code, message: '不认识' } });
+      if (rpc.method === 'initialize') return line(rpc, { result: { protocolVersion: '2025-06-18' } });
+      return line(rpc, { result: LIST });
+    });
+    assert.deepEqual(await createStdioMcpClient(fake.channel, INFO).listTools(), [TOOL]);
+    assert.deepEqual(fake.lines.map((item) => item.rpc.method), PROBED_LEGACY);
+    assert.equal(fake.lines[3]!.rpc.params?.['_meta'], undefined);
+  });
+}
+
+test('stdio 新版：没有 server/discover 又拒绝握手，仍按新版列工具', async () => {
+  const fake = fakeChannel((rpc) =>
+    rpc.method === 'tools/list' ? line(rpc, { result: LIST }) : line(rpc, { error: { code: -32601, message: '没有这个方法' } }),
+  );
+  assert.deepEqual(await createStdioMcpClient(fake.channel, INFO).listTools(), [TOOL]);
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), ['server/discover', 'initialize', 'tools/list']);
+  const meta = fake.lines[2]!.rpc.params?.['_meta'] as Record<string, unknown> | undefined;
+  assert.equal(meta?.['io.modelcontextprotocol/protocolVersion'], MCP_MODERN_VERSION);
+});
+
+test('stdio：-32022 且没有认识的版本时报错，不握手', async () => {
+  const fake = fakeChannel((rpc) => line(rpc, { error: { code: -32022, message: '版本不支持', data: { supported: ['2027-01-01'] } } }));
+  await assert.rejects(
+    createStdioMcpClient(fake.channel, INFO).listTools(),
+    (error) => error instanceof McpError && error.code === -32022 && /版本不支持/.test(error.message),
+  );
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), ['server/discover']);
+});
+
+test('stdio：探测时取消立即结束，不再握手', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = fakeChannel(() => new Promise<string>(() => undefined));
+  const controller = new AbortController();
+  const reason = new Error('用户停止');
+  let ended = false;
+  const pending = assert
+    .rejects(createStdioMcpClient(fake.channel, INFO).listTools(controller.signal), (error) => error === reason)
+    .then(() => {
+      ended = true;
+    });
+  await settle();
+  controller.abort(reason);
+  await settle();
+  assert.equal(ended, true, '不等探测超时');
+  await pending;
+  t.mock.timers.tick(MCP_LIST_TIMEOUT_MS);
+  await settle();
+  assert.deepEqual(fake.lines.map((item) => item.rpc.method), ['server/discover']);
+});
+
+test('HTTP：新版与旧版服务都不发 server/discover', async () => {
+  const modern = fakeServer((sent) => ok(sent, sent.rpc.method === 'tools/list' ? LIST : CALLED));
+  const legacy = legacyServer(() => ({ status: 400 }));
+  for (const server of [modern, legacy]) {
+    const client = httpClient(server.fetch);
+    await client.listTools();
+    await client.callTool(TOOL, {});
+    assert.equal(server.methods()[0], 'tools/list');
+    assert.equal(count(server.methods(), 'server/discover'), 0);
+  }
 });

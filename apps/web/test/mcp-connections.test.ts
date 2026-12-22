@@ -89,7 +89,8 @@ test('桌面端本机程序：经原生命令启动、收发、停止，环境�
       if (command === 'mcp_stdio_start') return 7;
       if (command !== 'mcp_stdio_send') return undefined;
       const rpc = JSON.parse(String(args['line'])) as { id: number; method: string };
-      const result = rpc.method === 'tools/list' ? { tools: [mcpTool()] } : { content: [{ type: 'text', text: '好' }] };
+      const results: Record<string, unknown> = { 'server/discover': {}, 'tools/list': { tools: [mcpTool()] } };
+      const result = results[rpc.method] ?? { content: [{ type: 'text', text: '好' }] };
       return JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result });
     }),
   );
@@ -98,10 +99,10 @@ test('桌面端本机程序：经原生命令启动、收发、停止，环境�
   assert.deepEqual(await listServerTools(local), [mcpTool()]);
   assert.equal((await callServerTool(local, mcpTool(), { q: '高数' })).text, '好');
   await disconnect('loc1');
-  assert.deepEqual(invoked.map((item) => item.command), ['mcp_stdio_start', 'mcp_stdio_send', 'mcp_stdio_send', 'mcp_stdio_stop']);
+  assert.deepEqual(invoked.map((item) => item.command), ['mcp_stdio_start', 'mcp_stdio_send', 'mcp_stdio_send', 'mcp_stdio_send', 'mcp_stdio_stop']);
   assert.deepEqual(invoked[0]!.args, { program: 'npx', args: ['-y', 'x'], env: { TOKEN: 's' } });
   assert.deepEqual([invoked[1]!.args['session'], invoked[1]!.args['id'], invoked[1]!.args['timeoutMs']], [7, 1, 30_000]);
-  assert.deepEqual(invoked[3]!.args, { session: 7 });
+  assert.deepEqual(invoked[4]!.args, { session: 7 });
 });
 
 test('桌面端本机程序：调用中取消会通知程序并结束它', async (t) => {
@@ -113,6 +114,7 @@ test('桌面端本机程序：调用中取消会通知程序并结束它', async
       if (command === 'mcp_stdio_start') return 7;
       if (command !== 'mcp_stdio_send') return undefined;
       const rpc = JSON.parse(String(args['line'])) as { id?: number; method: string };
+      if (rpc.method === 'server/discover') return JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: {} });
       if (rpc.method === 'tools/list') return JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools: [] } });
       if (rpc.method !== 'tools/call') return null;
       setImmediate(() => controller.abort(new Error('用户停止')));
