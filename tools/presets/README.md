@@ -38,7 +38,7 @@ version.json                                                           { version
 
 ## 1.1 快照里两类 `path` 的语义（重要）
 
-快照的 `sources` 字段结构没变，但合并之后两类 `path` 都不再是「照着读就有内容」的路径：
+快照的 `sources` 条目由 id、path、sha256 与正文组成；合并之后两类 `path` 都不再是「照着读就有内容」的路径：
 
 | 条目 | `path` | 能不能按它读文件 |
 | --- | --- | --- |
@@ -107,15 +107,15 @@ hash = "sha256:" + sha256( canonicalJson( 去掉 hash 字段后的快照对象 )
 
 ## 4. 版本与 schemaVersion 的语义
 
-- **`version`（内容版本）**：预设仓库的版本线，形如 `0.1.0`（SemVer）。每发布一版内容即递增；
+- **`version`（内容版本）**：预设仓库的版本线，形如 `0.2.0`（SemVer）。每发布一版内容即递增；
   App 的「检查预设更新」按该版本比较，只接受**更高**的版本。内置值即 `BUILTIN_PRESET_VERSION`。
 - **`schemaVersion`（结构版本）**：快照字段形状的版本，当前为 `1`。只在快照字段增删或改语义时 +1；
   App 见到比自己能消费的 `schemaVersion` 更高的快照会**拒收**（而不是猜着解析）。
 - 两者独立：可以只发内容（`version` 变、`schemaVersion` 不变）；结构一变，旧 App 必须拒收。
 - 快照文件里没有 `schemaVersion` 时按 `1` 处理（1.0.0 时期的形状）。
 
-> 版本线现状：预设仓库从 `1.0.0` 调整为 `0.1.0`，主仓库内置版本随之变为 `0.1.0`。
-> 比较逻辑不变（SemVer 逐段比大小）；「更旧」的测试数据须取 0.x 中小于 0.1.0 的版本，
+> 版本线现状：预设仓库从 `1.0.0` 调整为 `0.1.0`，0.2.0 起快照的 `sources` 条目带正文。
+> 比较逻辑不变（SemVer 逐段比大小）；「更旧」的测试数据须取 0.x 中小于内置版本的版本，
 > 例如 `0.0.9`；`0.9.0` 大于内置版本。
 
 ## 5. 规矩（重要）
@@ -150,7 +150,7 @@ node tools/presets/sync-snapshot.mjs --from "E:/work/dsh/dawn-tick-presets"
   - `packages/core/test/preset-snapshot.test.ts`（已挂进 `pnpm -C packages/core test`）：哈希复算、
     篡改检测、内置一致性、同步脚本成功写入 / `--check` 只读 / 哈希不符非 0 退出 /
     `--from` 目录不存在非 0 退出 / `--out` 非法非 0 退出。其中「逐字段与预设仓库一致」用的是
-    **手抄的外部基准**（预设仓库生成器真实产出的快照原文，含 `index`），不是自己算出来再自证；
+    **夹具里的外部基准**（预设仓库生成器真实产出的快照原文，含 `index`），不是自己算出来再自证；
     预设仓库在场时还会按**真实新文件**核对：作息读 `schools/<校目录>/school.json` 并把内嵌
     `timetable` 逐字节还原后复算哈希，同时断言旧的 `timetable.json` 与 `presets/index.json` 都不存在；
     教务系统读**快照的 `index` 字段**（那个 `system.json` 文件虽然存在，但记录的是 legacy 编译产物哈希）。

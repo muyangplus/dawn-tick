@@ -94,14 +94,15 @@ const ORIGINAL_VERSION_SHA256 = sha256OfFile(VERSION_TARGET);
 const ORIGINAL_DIGEST = builtinPresetSourcesDigest();
 
 /**
- * 预设仓库 `dawn-tick-presets` 当前版本（0.1.0）快照的**原文**，手抄在此作「外部基准」。
+ * 预设仓库 `dawn-tick-presets` 当前版本（0.2.0）快照的**原文**，存为夹具作「外部基准」。
  *
  * 里面的 `path`、单条 `sha256`、整份 `hash` 与新增的 `index` 全部是预设仓库
- * `scripts/snapshot.mjs` 在 0.1.0 上真实产出的值（可从 `<预设仓库>/snapshot/presets-0.1.0.json`
- * 逐字核对；文件自身的 sha256 是 `05d3196eaa23d9795399339e4665b53ccf2011728d11d2ea8afa2938239561dc`）。
+ * `scripts/snapshot.mjs` 在 0.2.0 上真实产出的值（可从 `<预设仓库>/snapshot/presets-0.2.0.json`
+ * 逐字核对；文件自身的 sha256 是 `3c659cc600fbb456f6ac3409e861b869103e38f22b910fb281f956011500d39c`）。
  * 用自己的实现去签自己的数据是循环论证，只有这份**别人算出来的 hash** 才能证明口径对齐。
  *
- * 2026 结构合并后的要点：
+ * 要点：
+ * - 0.2.0 起 `sources` 的条目带正文（作息的 `periods`、系统的 `detect` 等），在线更新直接取用；
  * - 顶层多了 `index`（原 `presets/index.json` 的全部信息），它也**参与内容哈希**；
  * - 学校目录合并成 `schools/<校目录>/school.json`，所以 `sources.timetables[].path`
  *   与索引里的 `configPath` / `timetablePath` 语义**不一样**：前者仍是历史契约里的符号路径
@@ -111,162 +112,18 @@ const ORIGINAL_DIGEST = builtinPresetSourcesDigest();
  *   但条目 `sha256` 覆盖的是它被编译成旧扁平结构后的文本（所以不能按文件复算哈希），
  *   索引的 `metaPath` / `loginPath` 才是指向文件本身的真实路径。
  */
-const PRESET_REPO_SNAPSHOT_0_1_0: PresetSnapshot = {
-  version: '0.1.0',
-  schemaVersion: 1,
-  generatedAt: '2026-01-01T00:00:00.000Z',
-  sources: {
-    timetables: [
-      {
-        id: 'default',
-        path: 'presets/schools/_default/timetable.json',
-        sha256: 'sha256:1dea538e8d0113060d63dee0c2ebd4068e515b7d77dce6e9446200343f3564b3',
-      },
-      {
-        id: 'usts',
-        path: 'presets/schools/usts/timetable.json',
-        sha256: 'sha256:7f60536005ef6bce600b4beff8bed52fe32f223f72cb8eb2ba3b1d90a80c58b0',
-      },
-    ],
-    systems: [
-      {
-        id: 'jwglxt',
-        path: 'presets/systems/jwglxt/system.json',
-        sha256: 'sha256:1941bb2ba38310ddd806761b73bb8b6b8dbb88873588fdfa91459214d4b302f6',
-      },
-      {
-        id: 'other',
-        path: 'presets/systems/other/system.json',
-        sha256: 'sha256:5267d69d0c21271af940fb68d84b011a0808154294fae2b9e92a3efe065e8669',
-      },
-      {
-        id: 'qzdatasource',
-        path: 'presets/systems/qzdatasource/system.json',
-        sha256: 'sha256:4bcd4571220c4be38f4ae319b4eae3d641d1ea1bf655a82d8d65814d330b23e1',
-      },
-      {
-        id: 'urp',
-        path: 'presets/systems/urp/system.json',
-        sha256: 'sha256:9e7c5f59be36d1bbf6909e8f27cd881c4beff0662732e2fd6881b8c2190cb961',
-      },
-    ],
-    adapters: {
-      'jwglxt.js': 'sha256:070522737bf3d60b4f2fff8dd246c2664acef7ce9189e862a8934c40068fa4b0',
-    },
-  },
-  index: {
-    _generated: true,
-    version: '0.1.0',
-    schemaVersion: 1,
-    generatedAt: '2026-01-01T00:00:00.000Z',
-    schools: [
-      {
-        id: 'default',
-        name: '通用作息',
-        type: 'generic',
-        system: null,
-        aliases: ['默认作息'],
-        generic: true,
-        default: true,
-        configPath: 'presets/schools/_default/school.json',
-        timetablePath: 'presets/schools/_default/school.json',
-      },
-      {
-        id: 'usts',
-        name: '苏州科技大学',
-        region: '江苏',
-        type: 'university',
-        system: 'jwglxt',
-        aliases: ['苏州科技大学', '苏科大', 'USTS'],
-        generic: false,
-        default: false,
-        configPath: 'presets/schools/usts/school.json',
-        timetablePath: 'presets/schools/usts/school.json',
-      },
-    ],
-    systems: [
-      {
-        id: 'jwglxt',
-        name: '正方教务',
-        version: '1.0.0',
-        aliases: ['jwglxt', '正方教务'],
-        hasParser: true,
-        parserPath: 'presets/systems/jwglxt/parse.js',
-        metaPath: 'presets/systems/jwglxt/system.json',
-        loginPath: 'presets/systems/jwglxt/system.json',
-        detect: {
-          markers: ['jwglxt', 'xskb_list', 'timetable_con', 'kbgrid_table'],
-          timetableTableIds: ['kbtable'],
-          timetableTableClasses: ['kb', 'timetable', 'schedule', 'skb'],
-          gridCellIdPatterns: ['\\d{1,2}[-_]\\d{1,2}'],
-        },
-        entryPath: '/jwglxt/xtgl/login_slogin.html',
-        hint: '个人课表查询在「信息查询 → 学生课表查询」',
-      },
-      {
-        id: 'other',
-        name: '其他教务',
-        version: '1.0.0',
-        aliases: ['other', '其他教务'],
-        hasParser: false,
-        metaPath: 'presets/systems/other/system.json',
-        loginPath: 'presets/systems/other/system.json',
-        detect: {
-          markers: [],
-          timetableTableIds: [],
-          timetableTableClasses: [],
-          gridCellIdPatterns: [],
-        },
-        entryPath: '/',
-        hint: '自行登录后打开课表页',
-      },
-      {
-        id: 'qzdatasource',
-        name: '强智教务',
-        version: '1.0.0',
-        aliases: ['qzdatasource', '强智教务'],
-        hasParser: false,
-        metaPath: 'presets/systems/qzdatasource/system.json',
-        loginPath: 'presets/systems/qzdatasource/system.json',
-        detect: {
-          markers: ['qzdatasource', '强智', 'qzjw'],
-          timetableTableIds: [],
-          timetableTableClasses: [],
-          gridCellIdPatterns: [],
-        },
-        entryPath: '/jsxsd/',
-        hint: '课表在「培养管理 → 我的课表」',
-      },
-      {
-        id: 'urp',
-        name: 'URP 教务',
-        version: '1.0.0',
-        aliases: ['urp', 'URP 教务'],
-        hasParser: false,
-        metaPath: 'presets/systems/urp/system.json',
-        loginPath: 'presets/systems/urp/system.json',
-        detect: {
-          markers: ['urp', '教学信息服务平台', 'jwgl\\.urp'],
-          timetableTableIds: [],
-          timetableTableClasses: [],
-          gridCellIdPatterns: [],
-        },
-        entryPath: '/',
-        hint: '综合教务系统，课表在「课表查询」',
-      },
-    ],
-  },
-  hash: 'sha256:b035466f88fa0b8f3ccbffe3f20cd0bff9fe0977291d3cfb08728db758bc5bbd',
-};
+const PRESET_REPO_SNAPSHOT = JSON.parse(
+  readText(fileURLToPath(new URL('./fixtures/presets-0.2.0.json', import.meta.url))),
+) as PresetSnapshot;
 
 /**
- * 内置快照是否还是预设仓库 0.1.0 的原文（为假说明工作区被假数据污染了，见 before 钩子）。
+ * 内置快照是否还是预设仓库 0.2.0 的原文（为假说明工作区被假数据污染了，见 before 钩子）。
  * 判据用外部基准的 hash 写进原文里的那一行（快照是 `JSON.stringify(_, null, 2)` 写的）——
  * 它同时把 `index` 的有无管住了：只加上 index、忘了改 hash 的话这里立刻为假。
  */
 const SNAPSHOT_IS_REAL =
-  ORIGINAL_SNAPSHOT_TEXT.includes(`"hash": "${PRESET_REPO_SNAPSHOT_0_1_0.hash}"`) &&
-  ORIGINAL_SNAPSHOT_TEXT.includes(`"version": "${PRESET_REPO_SNAPSHOT_0_1_0.version}"`) &&
+  ORIGINAL_SNAPSHOT_TEXT.includes(`"hash": "${PRESET_REPO_SNAPSHOT.hash}"`) &&
+  ORIGINAL_SNAPSHOT_TEXT.includes(`"version": "${PRESET_REPO_SNAPSHOT.version}"`) &&
   ORIGINAL_SNAPSHOT_TEXT.includes('"_generated": true');
 
 before(() => {
@@ -296,7 +153,7 @@ test('前置：内置快照是真实快照（工作区没被假数据污染）',
   assert.equal(
     SNAPSHOT_IS_REAL,
     true,
-    '内置快照不是预设仓库 0.1.0 的原文，说明工作区里留着测试注入的假数据；' +
+    '内置快照不是预设仓库 0.2.0 的原文，说明工作区里留着测试注入的假数据；' +
       '请重跑 node tools/presets/sync-snapshot.mjs --from <预设仓库> 恢复',
   );
 });
@@ -307,9 +164,9 @@ test('内置快照：verifyBuiltinPresetSnapshot() 通过', () => {
   assert.equal(result.reason, undefined);
 });
 
-test('内置快照：逐字段与预设仓库 0.1.0 的真快照一致（含 hash 与 generatedAt）', () => {
-  // 期望值就是上面那份「外部基准」——由预设仓库的生成器算出来、手抄进来的真快照。
-  assert.deepEqual(BUILTIN_PRESET_SNAPSHOT, PRESET_REPO_SNAPSHOT_0_1_0);
+test('内置快照：逐字段与预设仓库 0.2.0 的真快照一致（含 hash 与 generatedAt）', () => {
+  // 期望值就是上面那份「外部基准」——由预设仓库的生成器算出来、存为夹具的真快照。
+  assert.deepEqual(BUILTIN_PRESET_SNAPSHOT, PRESET_REPO_SNAPSHOT);
   // 版本文件与快照必须同一版本线
   assert.equal(BUILTIN_PRESET_VERSION, BUILTIN_PRESET_SNAPSHOT.version);
   assert.equal(BUILTIN_PRESET_SCHEMA_VERSION, BUILTIN_PRESET_SNAPSHOT.schemaVersion);

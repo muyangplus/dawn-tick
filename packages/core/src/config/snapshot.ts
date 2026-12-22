@@ -7,10 +7,16 @@ import {
   BUILTIN_SYSTEMS,
   BUILTIN_TIMETABLES,
 } from './builtin.ts';
-import { validateSystems, validateTimetables } from './validate.ts';
+import { validateSystems, validateTimetables, type SystemConfig, type TimetablePreset } from './validate.ts';
 
-/** 快照里的一个源文件条目：id 是源 id，sha256 是该源内容的哈希。 */
-export interface PresetSnapshotSourceFile {
+/**
+ * 快照里的一个源文件条目：id 是源 id，sha256 是该源内容的哈希。
+ * 0.2.0 起条目同时带正文，在线更新经 `validateTimetables` / `validateSystems` 校验后直接缓存；
+ * 0.1.0 的条目只有 id、path、sha256，所以正文字段都可缺省。
+ */
+export interface PresetSnapshotSourceFile
+  extends Partial<Omit<TimetablePreset, 'id'>>,
+    Partial<Omit<SystemConfig, 'id'>> {
   id: string;
   /**
    * 相对预设仓库根目录的**历史契约路径**（见 `tools/presets/README.md`）。
