@@ -114,6 +114,7 @@ function appData(overrides: Partial<AppData> = {}, cells: readonly LessonCell[] 
     labs: [],
     countdowns: [],
     steps: new Map(),
+    repeats: new Map(),
     reschedules: [],
     ...overrides,
   };

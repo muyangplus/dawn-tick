@@ -1,6 +1,7 @@
 import { addDays, dateWallClockToEpoch, formatDate, formatTime, type EventRow } from '@dawn-tick/core';
 import type { AppData } from '../data.ts';
 import { formatDayCountdown } from './format.ts';
+import { currentRepeats } from './repeats.ts';
 
 /** 课程详情里的一条作业或考试。 */
 export interface CourseEventItem {
@@ -28,13 +29,13 @@ function endOf(row: EventRow, timeZone: string): number | null {
   return dateWallClockToEpoch(addDays(row.on_date, 1), '00:00', timeZone);
 }
 
-/** 关联到这门课且未完成的作业与考试，按时间升序，没有排期的在最后。 */
+/** 关联到这门课且未完成的作业与考试，按时间升序，没有排期的在最后；重复的作业不列后面几周。 */
 export function courseEventsOf(
   data: Pick<AppData, 'exams' | 'todos' | 'timeZone'>,
   courseId: string,
   now: number,
 ): CourseEventItem[] {
-  return [...data.exams, ...data.todos]
+  return [...data.exams, ...currentRepeats(data.todos, now)]
     .filter((row) => (row.type === 'homework' || row.type === 'exam') && row.subject === courseId && row.done !== 1)
     .filter((row) => {
       const end = endOf(row, data.timeZone);

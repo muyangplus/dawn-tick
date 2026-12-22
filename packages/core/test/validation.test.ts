@@ -52,6 +52,8 @@ const badCases: BadCase[] = [
   { name: '子任务指向自身', store: 'events', row: asRow(eventRow('x-self', 'todo', { parent_id: 'x-self' })), rule: 'parent_id', sqlite: true },
   { name: '优先级越界', store: 'events', row: asRow(eventRow('x-prio4', 'todo', { priority: 4 })), rule: 'priority', sqlite: true },
   { name: '类型非法', store: 'events', row: asRow(eventRow('x-type', 'temp', { type: 'unknown' as never })), rule: 'type', sqlite: true },
+  { name: '待办带重复周次', store: 'events', row: asRow(eventRow('x-weeks', 'todo', { weeks_mask: 3 })), rule: 'weeks_mask', sqlite: true },
+  { name: '完成周次为负', store: 'events', row: asRow(eventRow('x-done', 'homework', { weeks_mask: 3, done_mask: -1 })), rule: 'done_mask', sqlite: true },
   { name: '颜色格式错误', store: 'courses', row: asRow(courseRow('c-bad', '坏色', { color: 'red' })), rule: 'color', sqlite: false },
   { name: '日期格式错误', store: 'semesters', row: asRow(semesterRow({ start_date: '2026/09/07' })), rule: 'start_date', sqlite: false },
 ];

@@ -1206,6 +1206,48 @@ test('set_event_done：默认标为已完成，也可改回未完成', async () 
   await rejectsArg(context, 'set_event_done', { id: 'e-1', done: 'yes' }, '参数 done 应为 true 或 false');
 });
 
+/** 每周四 20:00 截止的作业，第 1-3 周，第 1 周已完成。 */
+async function weeklyFixture(): Promise<AiCoreContext> {
+  const context = await seeded();
+  const due = Date.UTC(2026, 8, 10, 12, 0);
+  await context.storage.collection<EventRow>('events').put(
+    eventRow('hw', 'homework', { title: '周报', on_date: '2026-09-10', start_at: due, due_at: due, weeks_mask: weeksToMask([1, 2, 3]), as_day_of_week: 4, done_mask: weeksToMask([1]) }),
+  );
+  return context;
+}
+
+test('list_events：给了日期时重复条目按周各列一次，不给时只列一条并带周次', async () => {
+  const context = await weeklyFixture();
+  const list = async (args: AiArgs) =>
+    ((await call(context, 'list_events', args)).result as { items: Array<Record<string, unknown>> }).items;
+  const [whole, ...rest] = await list({});
+  assert.equal(rest.length, 0);
+  assert.deepEqual([whole?.['id'], whole?.['date'], whole?.['done']], ['hw', '2026-09-10', false]);
+  assert.equal(whole?.['repeatWeeks'], describeWeeks(weeksToMask([1, 2, 3])));
+  assert.equal(whole?.['doneWeeks'], describeWeeks(weeksToMask([1])));
+
+  const pick = (items: Array<Record<string, unknown>>) => items.map((item) => [item['id'], item['date'], item['done']]);
+  assert.deepEqual(pick(await list({ from: '2026-09-07' })), [['hw', '2026-09-17', false], ['hw', '2026-09-24', false]]);
+  assert.deepEqual(pick(await list({ from: '2026-09-07', to: '2026-09-20', includeDone: true })), [['hw', '2026-09-10', true], ['hw', '2026-09-17', false]]);
+  assert.deepEqual(await list({ from: '2026-09-28' }), []);
+});
+
+test('set_event_done：重复条目必须给有安排的日期，只标这一次', async () => {
+  const context = await weeklyFixture();
+  await rejectsArg(context, 'set_event_done', { id: 'hw' }, '「周报」每周重复，要给出 date');
+  await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-09-18' }, '「周报」在 2026-09-18 没有安排');
+  await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-10-01' }, '「周报」在 2026-10-01 没有安排');
+  const { preview } = await call(context, 'set_event_done', { id: 'hw', date: '2026-09-17' });
+  assert.equal(preview, '「周报」2026-09-17 这一次标为已完成');
+  const state = async () => {
+    const saved = await row<EventRow>(context.storage, 'events', 'hw');
+    return [saved.done, saved.done_mask];
+  };
+  assert.deepEqual(await state(), [0, weeksToMask([1, 2])]);
+  await call(context, 'set_event_done', { id: 'hw', date: '2026-09-10', done: false });
+  assert.deepEqual(await state(), [0, weeksToMask([2])]);
+});
+
 // ---- 提醒 ----
 
 test('set_reminder：同一对象再设覆盖原提醒', async () => {

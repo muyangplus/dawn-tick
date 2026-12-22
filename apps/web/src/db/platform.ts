@@ -17,6 +17,7 @@ import timetableEntriesSql from '@dawn-tick/core/schema/004_timetable_entries.sq
 import dueAtAnySql from '@dawn-tick/core/schema/005_due_at_any.sql?raw';
 import schemaVersionSql from '@dawn-tick/core/schema/006_schema_version.sql?raw';
 import reminderAdvanceSql from '@dawn-tick/core/schema/007_reminder_advance.sql?raw';
+import weeklyDoneSql from '@dawn-tick/core/schema/008_weekly_done.sql?raw';
 import { detectPlatform, type Platform } from '../platform-detect.ts';
 import { pathForLog } from '../lib/log-redact.ts';
 import { logDebug, logError, logInfo, logWarn } from '../log.ts';
@@ -41,6 +42,7 @@ export const MIGRATIONS: Migration[] = [
   { id: '005_due_at_any', sql: dueAtAnySql },
   { id: '006_schema_version', sql: schemaVersionSql },
   { id: '007_reminder_advance', sql: reminderAdvanceSql },
+  { id: '008_weekly_done', sql: weeklyDoneSql },
 ];
 
 /** 数据目录与恢复入口：旧库提示要告诉用户去哪儿找数据、怎么恢复。 */

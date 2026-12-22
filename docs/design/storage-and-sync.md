@@ -87,7 +87,7 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 
 | 格式 | 内容 |
 |---|---|
-| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 为 1 |
+| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 为 2 |
 | Base64 文本 | 同一份 JSON 的编码，可直接粘贴 |
 | zip | `backup.json`，可附带预设与日志 |
 

@@ -19,6 +19,7 @@ import { applyTheme } from '../theme.ts';
 import { installWebviewGuards } from '../webview-guard.ts';
 import { describeError, installLogHandlers, logDebug, logError, logWarn } from '../log.ts';
 import { fail } from '../lib/fail.ts';
+import { currentRepeats } from '../lib/repeats.ts';
 import { nextRefreshAt } from '../lib/clock-boundary.ts';
 import { formatCountdown, formatRemaining } from '../lib/format.ts';
 import { WIDGET_DATA_CHANGED_EVENT } from '../widget-snapshot.ts';
@@ -211,7 +212,7 @@ function Mini() {
   })();
   // 实际渲染的列表：today 用当天/预告课程，combo 用未完成且带截止时间的待办（最多 3 条）
   const todayShown = showTomorrow ? tomorrowPreviewLessons(previewLessons).slice(0, 3) : todayLessons;
-  const comboTasks = (data?.todos ?? [])
+  const comboTasks = currentRepeats(data?.todos ?? [], now)
     .filter((row) => row.done === 0 && row.due_at !== null && row.due_at !== undefined)
     .sort((left, right) => (left.due_at ?? 0) - (right.due_at ?? 0))
     .slice(0, 3);

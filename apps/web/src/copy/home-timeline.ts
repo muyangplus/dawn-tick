@@ -40,6 +40,7 @@ export const timelineCopy = {
   deleteAdjustTitle: '删除调课记录',
   deleteAdjustDescription: DELETE('这次调课记录'),
   deleteEventTitle: '删除待办',
-  deleteEventDescription: (title: string) => DELETE(title, ['关联提醒']),
+  deleteEventDescription: (title: string, repeating: boolean) =>
+    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
 } as const;

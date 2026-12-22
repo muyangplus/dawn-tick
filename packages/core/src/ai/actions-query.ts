@@ -12,6 +12,7 @@ import {
   loadExpandInput,
   loadSemester,
 } from '../repository.ts';
+import { doneMaskOf, expandRepeats, isRepeating } from '../event-repeats.ts';
 import { isStepRow } from '../event-steps.ts';
 import { builtinHolidayName, builtinWorkdayName } from '../holidays.ts';
 import { searchAll } from '../search.ts';
@@ -105,6 +106,9 @@ export function entryInfo(row: EventRow, timeZone: string): Record<string, unkno
     courseId: row.subject,
     done: row.done === 1,
     countdown: row.countdown === 1,
+    ...(isRepeating(row)
+      ? { repeatWeeks: describeWeeks(row.weeks_mask ?? 0), doneWeeks: describeWeeks(doneMaskOf(row)) }
+      : {}),
   };
 }
 
@@ -263,7 +267,7 @@ interface EventQuery {
 
 export const listEventsAction = defineAction<AiCoreContext, EventQuery>({
   name: 'list_events',
-  description: `列出日程、待办、作业、考试与实验（含 id），可按日期与类型筛选，最多 ${AI_EVENT_LIST_LIMIT} 条`,
+  description: `列出日程、待办、作业、考试与实验（含 id），可按日期与类型筛选，最多 ${AI_EVENT_LIST_LIMIT} 条；给了日期时每周重复的条目按周各列一次`,
   parameters: objectSchema({
     from: schema.date('开始日期'),
     to: schema.date('结束日期'),
@@ -279,14 +283,20 @@ export const listEventsAction = defineAction<AiCoreContext, EventQuery>({
   },
   preview: () => '',
   async run(query, context) {
+    const ranged = query.from !== undefined || query.to !== undefined;
+    const semesters = new Map((await listSemesters(context.storage, context.userId)).map((row) => [row.id, row]));
     const rows = (await liveEvents(context.storage))
       .filter((row) => row.user_id === context.userId && (AI_ENTRY_TYPES as readonly string[]).includes(row.type))
       .filter((row) => query.type === undefined || row.type === query.type)
+      .flatMap((row) => {
+        const semester = ranged ? semesters.get(row.semester_id ?? '') : undefined;
+        return semester === undefined ? [row] : expandRepeats([row], semester, context.timeZone);
+      })
       .filter((row) => query.includeDone || row.done !== 1)
       .map((row) => entryInfo(row, context.timeZone))
       .filter((info) => {
         const date = info['date'] as string | null;
-        if (query.from === undefined && query.to === undefined) return true;
+        if (!ranged) return true;
         if (date === null) return false;
         return (query.from === undefined || date >= query.from) && (query.to === undefined || date <= query.to);
       })

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateWallClockToEpoch, type EventRow } from '@dawn-tick/core';
+import { dateWallClockToEpoch, expandRepeats, weeksToMask, type EventRow } from '@dawn-tick/core';
+import { semesterRow } from '@dawn-tick/core/testing';
 import { courseEventsOf } from '../src/lib/course-events.ts';
 import { appDataOf, eventRowOf } from './kit/app-data.ts';
 import { FIXED_NOW } from './kit/clock.ts';
@@ -68,4 +69,19 @@ test('只有日期的考试与作业：过完当天不再列出，当天仍在',
   const at = (date: string, time: string) => dateWallClockToEpoch(date, time, 'Asia/Shanghai');
   assert.equal(courseEventsOf(data, 'c-1', at('2026-10-13', '23:59')).length, 2);
   assert.equal(courseEventsOf(data, 'c-1', at('2026-10-14', '00:00')).length, 0);
+});
+
+test('课程详情：重复作业列过期未完成的各次与最近一次，不列后面几周', () => {
+  // 每周四 20:00，第 4-8 周；现在是第 6 周周二，第 4 周已完成
+  const due = dateWallClockToEpoch('2026-10-01', '20:00', 'Asia/Shanghai');
+  const row = homework('周报', {
+    on_date: '2026-10-01', start_at: due, due_at: due, weeks_mask: weeksToMask([4, 5, 6, 7, 8]), as_day_of_week: 4, done_mask: weeksToMask([4]),
+  });
+  const dates = (overrides: Partial<EventRow> = {}) =>
+    listOf({ todos: expandRepeats([{ ...row, ...overrides }], semesterRow({ start_date: '2026-09-07' }), 'Asia/Shanghai') })
+      .map((item) => [item.event.on_date, item.overdue]);
+  assert.deepEqual(dates(), [['2026-10-08', true], ['2026-10-15', false]]);
+  assert.deepEqual(dates({ manual_done: 0 }), [['2026-10-15', false]], '自动完成的不列过期');
+  assert.deepEqual(dates({ done_mask: weeksToMask([4, 5, 6]) }), [['2026-10-22', false]]);
+  assert.deepEqual(dates({ done: 1 }), []);
 });
