@@ -239,6 +239,16 @@ test('AI 密钥不进导出，地址与模型不随局域网同步', () => {
   assert.ok(LAN_EXCLUDED_KEYS.includes('ai_model'));
 });
 
+test('自动下载更新默认开，关闭后持久化', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).autoDownloadUpdate, true);
+  await writeSettings(storage, { autoDownloadUpdate: false });
+  assert.equal(await storage.readMeta('auto_download_update'), '0');
+  const settings = await readSettings(storage);
+  assert.equal(settings.autoDownloadUpdate, false);
+  assert.equal(settings.autoCheckUpdate, true);
+});
+
 test('读设置只批量读一次；存储不支持批量时逐个读，结果相同', async () => {
   const plain = new MemoryStorage();
   await writeSettings(plain, { viewDays: 3, theme: 'dark' });

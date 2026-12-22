@@ -50,13 +50,16 @@ function baseNameFromUrl(url: string): string {
   return (pathname.split('/').pop() ?? '').split('?')[0] ?? '';
 }
 
+/** Android 安装包在缓存目录里的固定文件名。 */
+export const ANDROID_PACKAGE_NAME = 'DawnTick-update.apk';
+
 /** 固定落盘名：从资产名（优先）或地址取出安装包扩展名，非安装包（如便携 zip）返回 null。 */
 /** Gitee 的下载地址可能是 `…/download/v0.2.0/asset-1` 这类不带扩展名的 id，必须按发布里的原始文件名判断。 */
 export function installerFileName(platform: 'windows' | 'android', url: string, name?: string): string | null {
   const lower = (name ?? baseNameFromUrl(url)).toLowerCase();
   const suffix = INSTALLER_SUFFIXES[platform].find((item) => lower.endsWith(item));
   if (suffix === undefined) return null;
-  return platform === 'windows' ? `DawnTick-update${suffix}` : 'DawnTick-update.apk';
+  return platform === 'windows' ? `DawnTick-update${suffix}` : ANDROID_PACKAGE_NAME;
 }
 
 /** 便携包固定落盘名：只认 `.zip`，重复下载覆盖旧包。 */

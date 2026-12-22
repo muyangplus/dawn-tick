@@ -155,6 +155,8 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `installApk` | `path: string` | `opened: boolean`、`needsPermission?: boolean` | `path` 只接受应用缓存 / 外部私有下载目录内的绝对路径或 `file://` URI，且扩展名必须是 `.apk`；未授权「安装未知应用」时跳本应用设置页并返回 `opened: false`、`needsPermission: true`，用户授权后重试一次 |
+| `verifyApk` | `path: string`、`sha256: string` | `valid: boolean` | 重启后复核已下载的 APK；文件不在、读不出或摘要不符时 `valid: false`，不 reject |
+| `downloadNetwork` | 无 | `wifi: boolean` | 默认网络走 Wi-Fi 或有线且不经移动数据时为 `true`；读不到时为 `false` |
 
 ## 6. FileShare
 

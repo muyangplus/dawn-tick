@@ -9,7 +9,7 @@ import {
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { canRollbackToStable } from '../../lib/update-preferences.ts';
-import { updatePlatform } from '../../lib/update-install.ts';
+import { updatePlatform, useDetectedWindowsInstallKind } from '../../lib/update-install.ts';
 import { resolveReceiveBeta } from '../../update.ts';
 import { useIgnoredUpdateVersion, unignoreUpdateVersion } from '../../components/update-prompt.ts';
 import { UpdateInstallKindLine } from '../../components/update/update-install-kind.tsx';
@@ -54,6 +54,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
   const [betaWarningOpen, setBetaWarningOpen] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const platform = updatePlatform();
+  const installKind = useDetectedWindowsInstallKind(platform);
   const current = appVersion();
   /** 回滚复用安装链路：Web 只能刷新页面，不提供回滚入口 */
   const rollbackVisible =
@@ -131,6 +132,23 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           onCheckedChange={(checked) => void onPatch({ autoCheckUpdate: checked })}
           ariaLabel={updateSettingsCopy.autoCheckLabel}
         />
+        {platform !== 'web' && installKind !== 'portable' && (
+          <SwitchField
+            label={platform === 'android' ? updateSettingsCopy.autoDownloadWifiLabel : updateSettingsCopy.autoDownloadLabel}
+            description={
+              !settings.autoCheckUpdate
+                ? updateSettingsCopy.autoDownloadNeedsCheck
+                : platform === 'android'
+                  ? updateSettingsCopy.autoDownloadWifiDescription
+                  : updateSettingsCopy.autoDownloadDescription
+            }
+            checked={settings.autoDownloadUpdate}
+            disabled={!settings.autoCheckUpdate}
+            onCheckedChange={(checked) => void onPatch({ autoDownloadUpdate: checked })}
+            ariaLabel={updateSettingsCopy.autoDownloadLabel}
+            dataRole="auto-download-update"
+          />
+        )}
         <SwitchField
           label={updateSettingsCopy.releaseNotesLabel}
           description={updateSettingsCopy.releaseNotesDescription}

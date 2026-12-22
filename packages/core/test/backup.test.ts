@@ -223,6 +223,7 @@ test('设置清单覆盖全部设置键', async () => {
   const { storage } = await seedStorage();
   await writeSettings(storage, {
     autoCheckUpdate: false,
+    autoDownloadUpdate: false,
     todoSort: 'type',
     devFeatures: false,
     logEnabled: false,
@@ -231,6 +232,7 @@ test('设置清单覆盖全部设置键', async () => {
   });
   const payload = await exportBackup(storage, { modules: ['settings'] });
   assert.equal(payload.meta['auto_check_update'], '0');
+  assert.equal(payload.meta['auto_download_update'], '0');
   assert.equal(payload.meta['todo_sort'], 'type');
   assert.equal(payload.meta['dev_features'], '0');
   assert.equal(payload.meta['log_enabled'], '0');
@@ -242,6 +244,7 @@ test('设置清单覆盖全部设置键', async () => {
   await importBackup(target, payload, { modules: ['settings'], mode: 'overwrite' });
   const settings = await import('../src/settings.ts').then((module) => module.readSettings(target));
   assert.equal(settings.todoSort, 'type');
+  assert.equal(settings.autoDownloadUpdate, false);
   assert.equal(settings.devFeatures, false);
 });
 

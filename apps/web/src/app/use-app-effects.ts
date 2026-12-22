@@ -4,21 +4,18 @@ import { invokeNative } from '../lib/native.ts';
 import { readMetaJson, writeMetaJson } from '../lib/meta.ts';
 import { LAST_RUN_VERSION_META_KEY, SEEN_NOTICES_META_KEY } from '../lib/meta-keys.ts';
 import { bundledReleaseNotes, releaseNotesAction } from '../lib/release-notes.ts';
-import { applyLogSettings, describeError, logDebug, logTrace, logWarn } from '../log.ts';
+import { applyLogSettings, describeError, logTrace, logWarn } from '../log.ts';
 import { applyDevFeatures } from '../dev-features.ts';
 import { ensureStartupPermissions } from '../permissions.ts';
 import { markNotifyAsked } from '../notify.ts';
 import { isFallbackStorage } from '../db/fallback.ts';
-import { checkForUpdate, resolveFeed, resolveReceiveBeta } from '../update.ts';
-import { resolveDownloadSource } from '../lib/download-selection.ts';
-import { updateFetch } from '../lib/update-fetch.ts';
 import { CHANNEL, appVersion } from '../channel.ts';
 import type { AppData } from '../data.ts';
 import type { NoticeDismissOptions } from '../components/app-dialogs.tsx';
 import { NOTICE_BETA, NOTICE_DEV, RELEASES_URL } from '../components/app-dialogs.tsx';
-import { closeUpdatePrompt, requestUpdatePrompt, useUpdatePrompt, bindUpdatePromptStorage } from '../components/update-prompt.ts';
+import { closeUpdatePrompt, useUpdatePrompt, bindUpdatePromptStorage } from '../components/update-prompt.ts';
 import type { UpdatePrompt } from '../components/update-prompt.ts';
-import { readIgnoredVersion, shouldPrompt } from '../lib/update-preferences.ts';
+import { useAutoUpdate } from './use-auto-update.ts';
 import { openExternalUrl } from '../system-actions.ts';
 
 function parseSeenNotices(value: unknown): string[] | null {
@@ -76,8 +73,6 @@ export function useAppEffects(input: {
   const [checkTick, setCheckTick] = useState(0);
   /** 启动权限只申请一次，设置变化不再重复弹系统弹窗 */
   const startupPermissionsDone = useRef(false);
-  /** 启动时按设置检查一次更新，只提示不下载 */
-  const autoChecked = useRef(false);
   /** 升级后的新版本内容：每次启动只判定一次 */
   const [releaseNotes, setReleaseNotes] = useState<{ version: string; source: string } | null>(null);
   const releaseNotesChecked = useRef(false);
@@ -160,58 +155,7 @@ export function useAppEffects(input: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screenStorage]);
 
-  // 启动时按设置检查一次更新，只提示不下载；「自动检查版本更新」关闭时跳过
-  useEffect(() => {
-    // 等存储与设置都就绪：否则用的是默认设置（测试版开关、下载源）且读不到「忽略此版本」
-    if (screenStorage === null) return;
-    if (!settings.autoCheckUpdate) return;
-    if (autoChecked.current && checkTick === 0) return;
-    autoChecked.current = true;
-    let cancelled = false;
-    let finished = false;
-    void (async () => {
-      // 与手动检查共用下载源解析：自动模式探测一次（会话缓存），手动指定直接用它
-      // 探测与取源都走原生 HTTP（桌面 Tauri / Android CapacitorHttp）：Gitee raw 无 CORS
-      const doFetch = updateFetch();
-      const resolved =
-        typeof doFetch === 'function'
-          ? await resolveDownloadSource(settings.downloadSource, doFetch, {
-              feed: resolveFeed(CHANNEL, resolveReceiveBeta(settings.receiveBeta, CHANNEL)),
-              mirror: settings.githubMirror,
-            })
-          : null;
-      if (cancelled) return;
-      const status = await checkForUpdate({
-        channel: CHANNEL,
-        receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
-        currentVersion: appVersion(),
-        fetchImpl: doFetch,
-        mirror: settings.githubMirror,
-        ...(resolved === null ? {} : { source: resolved.source }),
-        // 选中的源失败时回退另一个源：Gitee 镜像还没同步时也能拿到更新
-        fallback: true,
-      });
-      if (cancelled || !status.available) return;
-      // 忽略只针对那一个版本：远端出了更高版本仍要自动提示
-      const ignored = screenStorage === null ? null : await readIgnoredVersion(screenStorage);
-      if (cancelled) return;
-      if (!shouldPrompt({ remote: status.latest, current: appVersion(), ignored })) {
-        logDebug('update', '该版本已忽略，不弹更新提示', { version: status.latest });
-        return;
-      }
-      // 检查到严格更高的新版本：交给统一的更新弹窗（版本、渠道、当前版本与发布说明）
-      requestUpdatePrompt(status);
-    })().finally(() => {
-      finished = true;
-    });
-    return () => {
-      cancelled = true;
-      // 没跑完就被卸载（开发模式双挂载、存储切换）：允许下次挂载重新检查
-      if (!finished) autoChecked.current = false;
-    };
-    // 设置就绪后只检查一次；切到测试版会递增 checkTick 再查一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.autoCheckUpdate, checkTick, screenStorage]);
+  useAutoUpdate({ storage: screenStorage, writable: screenStorage === storage, settings, checkTick });
 
   // 窗口改尺寸后记录一次视口与滚动区高度：滑不动时日志里能看出是哪一层算错
   useEffect(() => {
@@ -295,7 +239,6 @@ export function useAppEffects(input: {
       if (options.openReleases === true) openExternalUrl(RELEASES_URL);
       // 从测试版提示回来时自动检查一次更新（按钮路径不查，与原来一致）
       if (id === NOTICE_BETA && options.recheck === true && settings.autoCheckUpdate) {
-        autoChecked.current = false;
         setCheckTick((tick) => tick + 1);
       }
       setNotice(null);
@@ -305,7 +248,6 @@ export function useAppEffects(input: {
 
   const closeUpdate = useCallback(() => closeUpdatePrompt(), []);
   const recheckUpdate = useCallback(() => {
-    autoChecked.current = false;
     setCheckTick((tick) => tick + 1);
   }, []);
 

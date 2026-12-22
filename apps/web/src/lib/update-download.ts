@@ -74,8 +74,12 @@ export interface UpdateDownloadHost {
    * 只有 Windows 桌面提供；Android/Web 不实现。
    */
   installPortable?: (zipPath: string) => Promise<string>;
-  /** 便携版：退出应用让替换脚本接手（不能先重启，否则旧二进制会重新占用 exe）。 */
+  /** Windows：退出应用，让安装程序或便携替换脚本接手。 */
   exitForUpdate?: () => Promise<void>;
+  /** 核对上次留下的安装包；文件不在或内容变了返回 false */
+  checkStaged?: (path: string, sha256: string) => Promise<boolean>;
+  /** 删除留下的安装包；没有文件时什么都不做 */
+  clearStaged?: () => Promise<void>;
   /** 读发布里的 `SHA256SUMS.txt`；没有该资产时返回 null */
   readChecksum: (url: string, signal?: AbortSignal) => Promise<string | null>;
 }
@@ -170,6 +174,7 @@ async function runUpdateFlow(
   // 资产探测与下载都走注入的 fetch（桌面为 Tauri plugin-http、Android 为 CapacitorHttp）：
   // Gitee raw 不带 CORS 头，WebView 的 fetch 会被浏览器拦掉
   const fetchImpl = options.fetchImpl ?? host.fetchImpl;
+  let verifiedDigest = '';
   try {
     const fetchVerified = async (url: string, trustedDigest: string | null): Promise<Uint8Array> => {
       const bytes = await downloadBytes({
@@ -189,15 +194,19 @@ async function runUpdateFlow(
       if (!digestMatches(actual, expected)) {
         throw new Error(updateTaskCopy.checksumMismatch(shortened(expected), shortened(actual)));
       }
+      verifiedDigest = actual;
       return bytes;
     };
     const bytes = await downloadWithMirror(plan.target, host, signal, fetchVerified, () => emit({ type: 'restart' }));
     emit({ type: 'install' });
     const path = await host.write(plan.target.fileName, bytes);
+    // 写盘不可中断：期间取消的，写完也不算就绪
+    if (isCancelled(signal)) return emit({ type: 'cancel' });
     if (mode === 'prepare') {
       return emit({
         type: 'done',
         path,
+        digest: verifiedDigest,
         message:
           plan.target.kind === 'portable' ? updateTaskCopy.portableReady : updateTaskCopy.installerReady,
       });
