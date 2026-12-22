@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.Bundle;
 
 import com.dawntick.app.ai.AiStreamPlugin;
+import com.dawntick.app.calendar.SystemCalendarPlugin;
 import com.dawntick.app.diag.NativeLog;
 import com.dawntick.app.install.ApkInstallerPlugin;
 import com.dawntick.app.lan.LanSyncPlugin;
@@ -37,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         "AiStream",
         "QuickActions",
         "ShareTarget",
+        "SystemCalendar",
     };
 
     @Override
@@ -60,6 +62,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(QuickActionsPlugin.class);
         // 从其他应用分享来的文件与文字
         registerPlugin(ShareTargetPlugin.class);
+        // 课程与考试写进系统日历里的「晓刻」日历
+        registerPlugin(SystemCalendarPlugin.class);
         // 进程被回收后重建时，系统会带回最初的 Intent：快捷入口与分享都已处理过，去掉
         if (savedInstanceState != null) {
             getIntent().removeExtra(QuickActions.EXTRA_ACTION);

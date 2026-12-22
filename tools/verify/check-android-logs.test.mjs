@@ -421,7 +421,7 @@ test('checkAndroidLogs：缺失区域、未记日志、委托核对与失效登�
     { file: 'share/FileSharePlugin.kt', site: 'shareFile#reject(R.string.gone)', delegate: null, reason: '' },
   ];
   const result = checkAndroidLogs({ root, areas: AREAS, delegated });
-  assert.deepEqual(result.missingAreas, ['secret/', 'install/ApkInstallerPlugin.kt', 'share/ShareTargetPlugin.kt', 'ai/']);
+  assert.deepEqual(result.missingAreas, ['secret/', 'install/ApkInstallerPlugin.kt', 'share/ShareTargetPlugin.kt', 'ai/', 'calendar/']);
   assert.deepEqual(result.files, ['reminder/A.kt', 'share/FileSharePlugin.kt']);
   assert.deepEqual(
     result.unlogged.map((item) => [item.file, item.site]),
@@ -460,5 +460,6 @@ test('仓库内提醒、密钥库、安装、分享四块的失败分支日志�
   assert.deepEqual(problems, []);
   assert.ok(result.files.length >= 10);
   assert.ok(result.files.includes('share/ShareTargetPlugin.kt'));
+  assert.ok(result.files.includes('calendar/SystemCalendarPlugin.kt'));
   assert.ok(result.sites > 0 && result.calls > 0);
 });

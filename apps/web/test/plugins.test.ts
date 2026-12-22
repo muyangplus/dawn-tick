@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { systemCalendarCopy } from '../src/copy/system-calendar.ts';
 import { PLUGIN_METHODS, PLUGIN_NAMES } from '../src/lib/plugins.ts';
 
 /**
@@ -25,6 +26,7 @@ const SOURCES = [
   { name: PLUGIN_NAMES.aiStream, file: 'ai/AiStreamPlugin.kt' },
   { name: PLUGIN_NAMES.quickActions, file: 'quick/QuickActionsPlugin.kt' },
   { name: PLUGIN_NAMES.shareTarget, file: 'share/ShareTargetPlugin.kt' },
+  { name: PLUGIN_NAMES.systemCalendar, file: 'calendar/SystemCalendarPlugin.kt' },
 ] as const;
 
 function readAndroid(file: string): string {
@@ -37,7 +39,8 @@ test('Capacitor 插件方法名与 Android 实现、契约文档一致', () => {
     const source = readAndroid(item.file);
     assert.match(
       source,
-      new RegExp(`@CapacitorPlugin\\(name = "${item.name}"\\)`),
+      // name 固定写在第一项：后面可以跟 permissions，注解可以跨行
+      new RegExp(`@CapacitorPlugin\\(\\s*name = "${item.name}"\\s*[,)]`),
       `${item.file} 的插件名与 PLUGIN_NAMES.${item.name} 不一致`,
     );
     assert.ok(doc.includes(item.name), `契约文档缺少插件 ${item.name}`);
@@ -69,10 +72,34 @@ test('插件名与加载入口集中在 lib/plugins.ts', () => {
     'SecretStore',
     'ShareTarget',
     'SystemActions',
+    'SystemCalendar',
     'WidgetRefresh',
   ]);
   // 每个插件名都要有方法清单，避免只登记插件名不登记方法
   assert.deepEqual(Object.keys(PLUGIN_METHODS).toSorted(), Object.values(PLUGIN_NAMES).toSorted());
+});
+
+test('SystemCalendar 声明的权限与 AndroidManifest 一致，插件已在 MainActivity 注册', () => {
+  const source = readAndroid('calendar/SystemCalendarPlugin.kt');
+  const manifest = readFileSync(fileURLToPath(new URL('../../mobile/android/app/src/main/AndroidManifest.xml', import.meta.url)), 'utf8');
+  for (const permission of ['READ_CALENDAR', 'WRITE_CALENDAR']) {
+    assert.ok(source.includes(`Manifest.permission.${permission}`), permission);
+    assert.ok(manifest.includes(`<uses-permission android:name="android.permission.${permission}" />`), permission);
+  }
+  // 授权回调按名字查找，改名后系统授权框关掉也不会有回音
+  const callback = /requestPermissionForAlias\(\w+, call, "(\w+)"\)/.exec(source)?.[1];
+  assert.match(source, new RegExp(`@PermissionCallback\\s+(?:private )?fun ${callback}\\(call: PluginCall\\)`));
+  const activity = readAndroid('MainActivity.java');
+  assert.match(activity, /registerPlugin\(SystemCalendarPlugin\.class\)/);
+  assert.match(activity, /"SystemCalendar"/);
+});
+
+test('SystemCalendar 原生侧读取的字段与 SystemCalendarEvent 一致，文案与 Web 一致', () => {
+  const source = readAndroid('calendar/SystemCalendarPlugin.kt');
+  const read = [...source.matchAll(/item\.(?:get|opt)\w+\("(\w+)"\)/g)].map((match) => match[1]).toSorted();
+  assert.deepEqual(read, ['allDay', 'description', 'end', 'key', 'location', 'start', 'timeZone', 'title']);
+  const strings = readFileSync(fileURLToPath(STRINGS_XML), 'utf8');
+  assert.ok(strings.includes(`<string name="calendar_no_access">${systemCalendarCopy.noAccess}</string>`));
 });
 
 test('AiStream 的 status 事件带小写键的响应头，不含 Set-Cookie', () => {
