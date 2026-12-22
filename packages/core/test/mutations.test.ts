@@ -23,6 +23,7 @@ import {
   updateTimeSlot,
   uuidv7,
 } from '../src/mutations.ts';
+import { addMinutes } from '../src/timetable.ts';
 import { listTimeSlots } from '../src/repository.ts';
 import { backfillWeeksRaw } from '../src/backfill.ts';
 import { describeWeeks, weeksToMask } from '../src/weeks.ts';
@@ -713,8 +714,15 @@ test('节次上限统一为 40', async () => {
   const options = { now: fixedClock(), id: FIXED };
   const semester = await createSemester(storage, { userId: USER_ID, name: '第一学期', startDate: START_DATE }, options);
   const semesterId = String(semester['id']);
-  const before = (await listTimeSlots(storage, semesterId)).length;
-  for (let index = before; index < 40; index += 1) await appendTimeSlot(storage, semesterId, 10, 0, options);
+  // 从 08:00 起每 10 分钟一节：默认作息末节是 20:40，往后排不下 40 节
+  const clock = (index: number): string => addMinutes('08:00', index * 10);
+  await replaceTimeSlots(
+    storage,
+    semesterId,
+    Array.from({ length: 10 }, (_, index) => ({ periodNo: index + 1, startTime: clock(index), endTime: clock(index + 1), section: 'am' as const })),
+    options,
+  );
+  for (let index = 10; index < 40; index += 1) await appendTimeSlot(storage, semesterId, 10, 0, options);
   assert.equal((await listTimeSlots(storage, semesterId)).length, 40);
   await assert.rejects(appendTimeSlot(storage, semesterId, 10, 0, options), /40 节/);
 });
