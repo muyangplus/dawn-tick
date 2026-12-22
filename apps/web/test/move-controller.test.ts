@@ -280,7 +280,7 @@ test('applyMove：每周改排课本身，其余记一条调课', async () => {
   assert.equal(schedules[0]?.['period_start'], 5);
   assert.equal(schedules[0]?.['period_end'], 6);
 
-  const sourceDate = weekDateOf(semester, 2, 1);
+  const sourceDate = weekDateOf(semester, 2, 3);
   const dated = planMove({
     semester,
     schedule: { ...schedule, dayOfWeek: 3, periodStart: 5, periodEnd: 6 },
