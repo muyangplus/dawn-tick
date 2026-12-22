@@ -396,6 +396,26 @@ export function planCancelBatch(input: {
   return { ok: true, entries, truncations, endWeek };
 }
 
+/** 截掉的周次上的停课与调课记录：原课次没有了，调到别的日子的那次也不再上。 */
+async function reschedulesAfter(
+  storage: Storage,
+  semester: SemesterRow,
+  truncation: CancelTruncation,
+): Promise<string[]> {
+  const last = Math.max(0, ...truncation.keepWeeks);
+  const events = await storage.collection<EventRow>('events').getAll();
+  return events
+    .filter(
+      (row) =>
+        row.deleted_at === null &&
+        row.type === 'reschedule' &&
+        row.ref_schedule_id === truncation.scheduleId &&
+        row.on_date !== null &&
+        weekOfDate(row.on_date, semester.start_date) > last,
+    )
+    .map((row) => row.id);
+}
+
 /** 落库：逐条写停课记录，结课时再截短排课。返回写入的停课条数。 */
 export async function applyCancelBatch(
   storage: Storage,
@@ -412,8 +432,14 @@ export async function applyCancelBatch(
       title: adjustCopy.cancelRecordTitle(input.courseName),
     });
   }
+  const semester = await storage.collection<SemesterRow>('semesters').get(input.semesterId);
   for (const truncation of plan.truncations ?? []) {
-    await truncateScheduleWeeks(storage, { ...truncation, totalWeeks: input.totalWeeks });
+    const orphans = semester === undefined ? [] : await reschedulesAfter(storage, semester, truncation);
+    await truncateScheduleWeeks(storage, {
+      ...truncation,
+      dropEventIds: [...new Set([...truncation.dropEventIds, ...orphans])],
+      totalWeeks: input.totalWeeks,
+    });
   }
   return plan.entries.length;
 }
