@@ -7,7 +7,9 @@ import {
   JSON_RESULT_PREFIX,
   compactHistory,
   defineAction,
+  interruptedHistory,
   objectSchema,
+  rewindHistory,
   runAssistantTurn,
   type AiAction,
   type AiActionRisk,
@@ -292,4 +294,79 @@ test('runAssistantTurn：很长的历史裁到字符上限以内', async () => {
   assert.ok(chars <= ASSISTANT_HISTORY_CHARS, `裁剪后仍有 ${chars} 字`);
   assert.equal(sent.at(-1)?.content, '字'.repeat(5_000), '最近的回复保留');
   assert.equal(sent[0]?.role, 'user', '从整轮开始');
+});
+
+// ---- 停止与失败的一轮、回到某句话 ----
+
+const said = (content: string): AiChatMessage => ({ role: 'user', content });
+const answered = (content: string): AiChatMessage => ({ role: 'assistant', content });
+
+test('interruptedHistory：没说完的一轮留在历史里，不改传入的历史', () => {
+  const history = [said('一'), answered('答一')];
+  assert.deepEqual(interruptedHistory(history, '二', '说到一半（用户停止了回复）'), [
+    said('一'),
+    answered('答一'),
+    said('二'),
+    answered('说到一半（用户停止了回复）'),
+  ]);
+  assert.equal(history.length, 2);
+  assert.deepEqual(interruptedHistory([], '一', '（没有回复）'), [said('一'), answered('（没有回复）')]);
+});
+
+test('interruptedHistory：连续停止多轮后历史仍按上限裁剪', () => {
+  let history: AiChatMessage[] = [];
+  for (let turn = 0; turn < 10; turn += 1) history = interruptedHistory(history, `第 ${turn} 句`, 'x'.repeat(ASSISTANT_HISTORY_CHARS / 2));
+  assert.ok(history.length <= 6, `留下 ${history.length} 条`);
+  assert.deepEqual(history.at(-2), said('第 9 句'));
+});
+
+test('interruptedHistory：下一轮的请求带上被停止的那句与已收到的部分', async () => {
+  const { client, requests } = streamingClient([{ content: '接着说', toolCalls: [] }]);
+  await runAssistantTurn(input(client, interruptedHistory([], '查一下周一的课', '周一有高数')));
+  assert.deepEqual(
+    requests[0]?.messages.filter((message) => message.role !== 'system'),
+    [said('查一下周一的课'), answered('周一有高数'), said('帮我安排一下')],
+  );
+});
+
+test('rewindHistory：去掉那句话起的全部消息，函数调用与结果一起去掉', () => {
+  const first = [said('一'), answered('答一')];
+  const second: AiChatMessage[] = [
+    said('二'),
+    { role: 'assistant', content: '', toolCalls: [call('c1', 'look')] },
+    { role: 'tool', toolCallId: 'c1', content: '{}' },
+    answered('答二'),
+  ];
+  const third = [said('三'), answered('答三')];
+  const history = [...first, ...second, ...third];
+  assert.deepEqual(rewindHistory(history, ['三']), [...first, ...second]);
+  assert.deepEqual(rewindHistory(history, ['二', '三']), first);
+  assert.deepEqual(rewindHistory(history, ['一', '二', '三']), []);
+  assert.deepEqual(rewindHistory(history, []), history);
+  assert.equal(history.length, 8, '不改传入的历史');
+});
+
+test('rewindHistory：同一句话说过多次时只去掉最后几次', () => {
+  const history = [said('继续'), answered('甲'), said('继续'), answered('乙'), said('继续'), answered('丙')];
+  assert.deepEqual(rewindHistory(history, ['继续']), history.slice(0, 4));
+  assert.deepEqual(rewindHistory(history, ['继续', '继续']), history.slice(0, 2));
+});
+
+test('rewindHistory：已被裁剪掉的话跳过，不误删别的轮次', () => {
+  const history = [said('二'), answered('答二'), said('三'), answered('答三')];
+  assert.deepEqual(rewindHistory(history, ['一', '二', '三']), []);
+  assert.deepEqual(rewindHistory(history, ['没进历史的话']), history);
+  assert.deepEqual(rewindHistory(history, ['三', '没进历史的话']), history.slice(0, 2), '末尾那句没进历史，前一句仍要去掉');
+});
+
+test('rewindHistory：JSON 方式回传的函数结果不当成用户的话', () => {
+  const history = [
+    said('一'),
+    answered('{"reply":"答一"}'),
+    said('二'),
+    answered('{"calls":[{"name":"look"}]}'),
+    said(`${JSON_RESULT_PREFIX}\nlook：{}`),
+    answered('{"reply":"答二"}'),
+  ];
+  assert.deepEqual(rewindHistory(history, ['二']), history.slice(0, 2));
 });

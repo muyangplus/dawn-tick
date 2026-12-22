@@ -42,6 +42,8 @@ export interface AiChatRequest {
   signal?: AbortSignal;
   /** 给出时按流式（SSE）请求，每收到一段文字回调一次目前为止的全文 */
   onText?: (text: string) => void;
+  /** 服务确实按流式返回时回调一次，连接测试据此判断 */
+  onStreamed?: () => void;
 }
 
 export interface AiChatReply {
@@ -68,6 +70,7 @@ export interface AiConfig {
   /** 接口地址，如 `https://api.example.com/v1`；末尾的 `/` 与 `/chat/completions` 都可省略 */
   baseUrl: string;
   model: string;
+  /** 本机服务（如 Ollama）不需要密钥；空串时不发 Authorization */
   apiKey: string;
 }
 
@@ -92,19 +95,32 @@ export type AiFetch = (
   init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<AiFetchResponse>;
 
-/** 配置缺哪一项；齐全返回 null。 */
+/** 配置缺哪一项；齐全返回 null。密钥是否必填由服务决定，这里不查。 */
 export function aiConfigProblem(config: AiConfig): string | null {
   if (config.baseUrl.trim() === '') return '未填写 AI 接口地址';
   if (!/^https?:\/\//i.test(config.baseUrl.trim())) return 'AI 接口地址要以 http:// 或 https:// 开头';
   if (config.model.trim() === '') return '未填写模型名称';
-  if (config.apiKey === '') return '未填写 API 密钥';
   return null;
+}
+
+/** 去掉末尾的 `/` 与 `/chat/completions`。 */
+function apiRoot(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
 }
 
 /** 规范成完整的补全地址。 */
 export function chatCompletionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
+}
+
+/** 模型列表的地址。 */
+export function modelsUrl(baseUrl: string): string {
+  return `${apiRoot(baseUrl)}/models`;
+}
+
+function authHeaders(apiKey: string): Record<string, string> {
+  return apiKey === '' ? {} : { Authorization: `Bearer ${apiKey}` };
 }
 
 function serviceError(status: number, body: string): string {
@@ -294,19 +310,67 @@ async function readChatStream(response: AiFetchResponse, accumulator: ChatStream
   return accumulator.finish();
 }
 
+/** 只读请求用的 fetch：模型列表是 GET，没有请求体。 */
+export type AiGetFetch = (
+  input: string,
+  init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal },
+) => Promise<AiFetchResponse>;
+
+/** 读取服务提供的模型名称，按名称排序。服务没有这个接口时抛可读错误。 */
+export async function listAiModels(
+  config: Pick<AiConfig, 'baseUrl' | 'apiKey'>,
+  fetchImpl: AiGetFetch,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const problem = aiConfigProblem({ ...config, model: '-' });
+  if (problem !== null) throw new Error(problem);
+  const response = await fetchImpl(modelsUrl(config.baseUrl), {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...authHeaders(config.apiKey) },
+    ...(signal === undefined ? {} : { signal }),
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    throw new Error(response.status === 404 ? '这个服务不提供模型列表' : serviceError(response.status, body));
+  }
+  let data: unknown;
+  try {
+    data = (JSON.parse(body) as { data?: unknown } | null)?.data;
+  } catch {
+    throw new Error('AI 服务的响应不是 JSON');
+  }
+  if (!Array.isArray(data)) throw new Error('这个服务不提供模型列表');
+  const ids = data.flatMap((item: unknown) => {
+    const id = (item as { id?: unknown } | null)?.id;
+    return typeof id === 'string' && id.trim() !== '' ? [id] : [];
+  });
+  return [...new Set(ids)].sort((left, right) => left.localeCompare(right));
+}
+
+/** 不接受 temperature 的服务与模型：记下来，之后的请求不再先试一次。 */
+const fixedTemperature = new Set<string>();
+
 export function createOpenAiCompatibleClient(config: AiConfig, fetchImpl: AiFetch): AiClient {
-  const send = async (payload: Record<string, unknown>, signal: AbortSignal | undefined) => {
-    const problem = aiConfigProblem(config);
-    if (problem !== null) throw new Error(problem);
-    return fetchImpl(chatCompletionsUrl(config.baseUrl), {
+  const url = chatCompletionsUrl(config.baseUrl);
+  const model = config.model.trim();
+  const temperatureKey = `${url} ${model}`;
+  const request = (payload: Record<string, unknown>, signal: AbortSignal | undefined): Promise<AiFetchResponse> =>
+    fetchImpl(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({ model: config.model.trim(), temperature: 0, ...payload }),
+      headers: { 'Content-Type': 'application/json', ...authHeaders(config.apiKey) },
+      body: JSON.stringify({ model, ...(fixedTemperature.has(temperatureKey) ? {} : { temperature: 0 }), ...payload }),
       ...(signal === undefined ? {} : { signal }),
     });
+  const send = async (payload: Record<string, unknown>, signal: AbortSignal | undefined): Promise<AiFetchResponse> => {
+    const problem = aiConfigProblem(config);
+    if (problem !== null) throw new Error(problem);
+    const response = await request(payload, signal);
+    if (response.status !== 400 || fixedTemperature.has(temperatureKey)) return response;
+    const body = await response.text();
+    // 正文已经读掉，原样放回去给调用方
+    if (!/temperature/i.test(body)) return { ok: false, status: response.status, text: async () => body };
+    fixedTemperature.add(temperatureKey);
+    return request(payload, signal);
   };
   const post = async (payload: Record<string, unknown>, signal: AbortSignal | undefined) => {
     const response = await send(payload, signal);
@@ -344,7 +408,47 @@ export function createOpenAiCompatibleClient(config: AiConfig, fetchImpl: AiFetc
         throw new Error(serviceError(response.status, body));
       }
       if (!streaming) return chatReplyOf(await response.text());
-      return readChatStream(response, new ChatStreamAccumulator(request.onText));
+      const accumulator = new ChatStreamAccumulator(request.onText);
+      const reply = await readChatStream(response, accumulator);
+      if (accumulator.sawEvent) request.onStreamed?.();
+      return reply;
     },
   };
+}
+
+/** 连接测试的结果：助手依赖的两项能力各自是否可用。 */
+export interface AiProbe {
+  /** null：服务接受了函数，但模型没有按要求调用 */
+  tools: boolean | null;
+  streaming: boolean;
+}
+
+const PROBE_TOOL: AiToolSpec = {
+  name: 'ping',
+  description: '连接测试，不带参数',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+};
+
+/** 测试连接：让模型调用一个空函数。服务不认函数调用时再发一句普通对话，确认地址、模型与密钥可用。 */
+export async function probeAiClient(client: AiClient, signal?: AbortSignal): Promise<AiProbe> {
+  const abort = signal === undefined ? {} : { signal };
+  if (client.chat !== undefined) {
+    let streaming = false;
+    try {
+      const reply = await client.chat({
+        messages: [{ role: 'user', content: '调用 ping 函数。' }],
+        tools: [PROBE_TOOL],
+        onText: () => undefined,
+        onStreamed: () => {
+          streaming = true;
+        },
+        ...abort,
+      });
+      return { tools: reply.toolCalls.some((call) => call.name === PROBE_TOOL.name) ? true : null, streaming };
+    } catch (error) {
+      if (!(error instanceof AiToolsUnsupportedError)) throw error;
+    }
+  }
+  await client.complete({ messages: [{ role: 'user', content: 'ping' }], ...abort });
+  return { tools: false, streaming: false };
 }

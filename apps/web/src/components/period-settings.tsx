@@ -37,7 +37,7 @@ import {
 } from './period-settings-model.ts';
 import { Button } from './ui/button.tsx';
 import { HelpHint } from './ui/help-hint.tsx';
-import { SectionCard } from './ui/collapsible-card.tsx';
+import { SettingsSection } from './settings-section.tsx';
 import { Combobox } from './ui/combobox.tsx';
 import { FormDialog } from './ui/dialog.tsx';
 import { EmptyState } from './ui/empty-state.tsx';
@@ -393,7 +393,7 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
   const draftError = draft === null ? null : paramError(duration, breakMinutes);
 
   return (
-    <SectionCard title={periodsCopy.title} icon={CalendarRange}>
+    <SettingsSection title={periodsCopy.title} icon={CalendarRange}>
       <div className="grid grid-cols-2 gap-2">
         <Field label={periodsCopy.durationLabel} error={durationFieldError(duration)}>
           <Input
@@ -512,32 +512,39 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
           {slots.map((slot) => {
             const clock = clockDrafts[slot.id] ?? { startTime: slot.start_time, endTime: slot.end_time };
             return (
-              <li key={slot.id} className="flex min-h-tap flex-wrap items-center gap-2 text-sm">
+              <li
+                key={slot.id}
+                className="grid min-h-tap grid-cols-[1fr_auto_auto] items-center gap-x-2 gap-y-1 text-sm tablet:flex tablet:flex-wrap"
+                data-role="period-row"
+              >
                 <span className="tabular w-16 shrink-0 text-ink">{periodsCopy.period(slot.period_no)}</span>
-                <Input
-                  type="time"
-                  className="w-28"
-                  aria-label={periodsCopy.startAria(slot.period_no)}
-                  value={clock.startTime}
-                  onChange={(event) => {
-                    if (!isClockText(event.target.value)) return;
-                    editTime(slot, { startTime: event.target.value });
-                  }}
-                  {...scopeTriggers}
-                />
-                <span className="text-muted">–</span>
-                <Input
-                  type="time"
-                  className="w-28"
-                  aria-label={periodsCopy.endAria(slot.period_no)}
-                  value={clock.endTime}
-                  onChange={(event) => {
-                    if (!isClockText(event.target.value)) return;
-                    editTime(slot, { endTime: event.target.value });
-                  }}
-                  {...scopeTriggers}
-                />
-                <span className="ml-auto text-xs text-muted">{SECTION_LABEL[slot.section ?? 'am']}</span>
+                {/* 窄屏放不下一行：节次、时段与删除在上，起止时间在下 */}
+                <div className="order-last col-span-3 flex items-center gap-2 tablet:order-none">
+                  <Input
+                    type="time"
+                    className="min-w-0 flex-1 tablet:w-36 tablet:flex-none"
+                    aria-label={periodsCopy.startAria(slot.period_no)}
+                    value={clock.startTime}
+                    onChange={(event) => {
+                      if (!isClockText(event.target.value)) return;
+                      editTime(slot, { startTime: event.target.value });
+                    }}
+                    {...scopeTriggers}
+                  />
+                  <span className="text-muted">–</span>
+                  <Input
+                    type="time"
+                    className="min-w-0 flex-1 tablet:w-36 tablet:flex-none"
+                    aria-label={periodsCopy.endAria(slot.period_no)}
+                    value={clock.endTime}
+                    onChange={(event) => {
+                      if (!isClockText(event.target.value)) return;
+                      editTime(slot, { endTime: event.target.value });
+                    }}
+                    {...scopeTriggers}
+                  />
+                </div>
+                <span className="text-xs text-muted tablet:ml-auto">{SECTION_LABEL[slot.section ?? 'am']}</span>
                 <Button
                   size="icon"
                   variant="ghost"
@@ -548,7 +555,7 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
                   <Trash2 className="size-4 text-danger-strong" aria-hidden />
                 </Button>
                 {!clockOrdered(clock) && (
-                  <InlineError className="w-full">{periodsCopy.clockUnsaved}</InlineError>
+                  <InlineError className="order-last col-span-3 w-full">{periodsCopy.clockUnsaved}</InlineError>
                 )}
               </li>
             );
@@ -598,6 +605,6 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
           {SCOPE_OPT_OUT_LABEL}
         </label>
       </FormDialog>
-    </SectionCard>
+    </SettingsSection>
   );
 }

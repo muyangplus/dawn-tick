@@ -1,8 +1,10 @@
-import { createContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 import { cn } from '../lib/cn.ts';
 import { useBackHandler } from '../lib/use-back.ts';
 import { useMediaQuery } from '../lib/use-media.ts';
+import { searchSettings, type SettingHit, type SettingTarget } from '../screens/settings-search.ts';
+import { Input } from './ui/input.tsx';
 import { settingsPageCopy } from '../copy/settings-page.ts';
 
 /**
@@ -32,6 +34,13 @@ export interface SettingsGroup {
   content: ReactNode;
 }
 
+/** 打开某个分组；给出 `setting` 时再滚动到名称对应的那一项。 */
+export interface GroupOpenRequest {
+  id: string;
+  nonce: number;
+  setting?: string | undefined;
+}
+
 export interface GroupedSettingsProps {
   /** 页面标题，例如「设置」「设备与同步」 */
   pageTitle: string;
@@ -42,7 +51,9 @@ export interface GroupedSettingsProps {
    * 外部请求打开某个分组（如扫一扫配对后直达「局域网同步」）。
    * `nonce` 每次变化都会重新应用，方便重复请求同一组。
    */
-  openRequest?: { id: string; nonce: number } | null;
+  openRequest?: GroupOpenRequest | null;
+  /** 搜索选中一项：可能在另一页，由上层切页并发回打开请求 */
+  onOpenSetting: (target: SettingTarget) => void;
   /** 分组清单末尾的附加入口（帮助页），不参与分组切换与计数 */
   extraNav?: ReactNode;
   /** 页面标识：记下当前分组，从帮助页返回时回到这一组 */
@@ -56,16 +67,52 @@ export function openGroupOf(memoryKey: string): string | null {
   return openGroups.get(memoryKey) ?? null;
 }
 
+/** 把名称对应的那一项滚动到眼前；没有找到（如这个平台不显示）时停在分组开头。 */
+function revealSetting(root: HTMLElement | null, setting: string): void {
+  // 标题后面可能跟着数量或格式说明，只比较节点自己的文字
+  const target = [...(root?.querySelectorAll<HTMLElement>('h3, label, span, button, summary') ?? [])].find(
+    (node) =>
+      node.getAttribute('aria-label') === setting ||
+      [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent?.trim() === setting),
+  );
+  target?.scrollIntoView?.({ block: 'center' });
+}
+
+function SearchHits({ hits, onOpen }: { hits: readonly SettingHit[]; onOpen: (target: SettingTarget) => void }) {
+  if (hits.length === 0) {
+    return (
+      <p className="px-2 py-2 text-sm text-muted" role="status">
+        {settingsPageCopy.search.empty}
+      </p>
+    );
+  }
+  return hits.map((hit) => (
+    <button
+      key={`${hit.page}:${hit.group}:${hit.setting ?? ''}`}
+      type="button"
+      data-role="settings-search-hit"
+      className="dt-nav-item flex min-h-tap flex-col justify-center rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-muted"
+      onClick={() => onOpen(hit)}
+    >
+      <span className="text-sm text-ink">{hit.label}</span>
+      <span className="text-[11px] leading-tight text-muted">{hit.where}</span>
+    </button>
+  ));
+}
+
 export function GroupedSettings({
   pageTitle,
   ariaLabel,
   groups,
   openRequest = null,
+  onOpenSetting,
   extraNav,
   memoryKey,
 }: GroupedSettingsProps) {
   /** null = 移动端还在清单页；桌面下 null 视为第一组 */
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const active = groups.find((group) => group.id === activeId) ?? groups[0];
   const navVisibleOnMobile = activeId === null;
   // 桌面两栏没有「清单页」这一级；移动端在分组里时 Esc / 返回键回清单
@@ -80,7 +127,15 @@ export function GroupedSettings({
   useEffect(() => {
     if (openRequest === null) return;
     setActiveId(openRequest.id);
+    setQuery('');
+    if (openRequest.setting === undefined) return;
+    const { setting } = openRequest;
+    // 分组内容在下一次渲染才挂上
+    const timer = setTimeout(() => revealSetting(contentRef.current, setting), 50);
+    return () => clearTimeout(timer);
   }, [openRequest]);
+
+  const hits = useMemo(() => (query.trim() === '' ? null : searchSettings(query)), [query]);
 
   return (
     <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start">
@@ -93,7 +148,21 @@ export function GroupedSettings({
         )}
       >
         <h1 className="px-2 pb-2 text-base font-semibold text-ink desktop:text-lg">{pageTitle}</h1>
-        {groups.map((group) => {
+        <Input
+          type="search"
+          className="mb-1"
+          data-role="settings-search"
+          aria-label={settingsPageCopy.search.label}
+          placeholder={settingsPageCopy.search.placeholder}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            const first = hits?.[0];
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && first !== undefined) onOpenSetting(first);
+          }}
+        />
+        {hits !== null && <SearchHits hits={hits} onOpen={onOpenSetting} />}
+        {hits === null && groups.map((group) => {
           const selected = active?.id === group.id;
           return (
             <button
@@ -117,7 +186,7 @@ export function GroupedSettings({
             </button>
           );
         })}
-        {extraNav}
+        {hits === null && extraNav}
       </nav>
 
       <section
@@ -138,7 +207,7 @@ export function GroupedSettings({
           <h2 className="min-w-0 truncate text-base font-semibold text-ink">{active?.title}</h2>
         </div>
         <h2 className="hidden pb-3 text-base font-semibold text-ink desktop:block">{active?.title}</h2>
-        <div className="flex min-w-0 flex-col gap-3">
+        <div ref={contentRef} className="flex min-w-0 flex-col gap-3">
           <GroupVisibleContext.Provider value={isDesktop || !navVisibleOnMobile}>{active?.content}</GroupVisibleContext.Provider>
         </div>
       </section>

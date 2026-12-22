@@ -9,7 +9,7 @@ import type {
 } from '@dawn-tick/core';
 import { PRESETS } from '../design/tokens.ts';
 import { settingsSummaryCopy } from '../copy/settings-page.ts';
-import { aiCopy } from '../copy/settings-ai.ts';
+import { aiSummary, type AiMissing } from '../lib/ai-setup.ts';
 
 /** 设置页的分组 id：顺序与分组清单一致，摘要按同一份 id 返回。 */
 export const SETTINGS_GROUP_IDS = [
@@ -33,6 +33,8 @@ export interface SettingsSummaryInput {
   activeSemesterId: string | null;
   /** 当前学期的节次，用来概括作息 */
   slots: readonly TimeSlotRow[];
+  /** AI 服务还缺哪几项 */
+  aiMissing: readonly AiMissing[];
 }
 
 const THEME_MODE_LABEL: Record<ThemeMode, string> = settingsSummaryCopy.themeMode;
@@ -51,7 +53,7 @@ const WIDGET_BACKGROUND_LABEL: Record<WidgetBackground, string> = settingsSummar
  * 从而避免在 JSX 里堆一层层三元。示例：`青春活力 · 跟随系统`、`5 天 · 隐藏周末`。
  */
 export function summarizeSettings(input: SettingsSummaryInput): SettingsGroupSummaries {
-  const { settings, semesters, activeSemesterId, slots } = input;
+  const { settings, semesters, activeSemesterId, slots, aiMissing } = input;
   const activeSemester = semesters.find((semester) => semester.id === activeSemesterId);
 
   const copy = settingsSummaryCopy;
@@ -68,6 +70,6 @@ export function summarizeSettings(input: SettingsSummaryInput): SettingsGroupSum
       WIDGET_BACKGROUND_LABEL[settings.widgetBackground],
     ),
     time: copy.pair(settings.timeZone, TODO_SORT_LABEL[settings.todoSort]),
-    ai: settings.aiBaseUrl.trim() !== '' && settings.aiModel.trim() !== '' ? aiCopy.summaryOn(settings.aiModel.trim()) : aiCopy.summaryOff,
+    ai: aiSummary(settings, aiMissing),
   };
 }

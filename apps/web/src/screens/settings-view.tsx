@@ -13,17 +13,19 @@ import type { AppSettings, SemesterRow, Storage, TimeSlotRow } from '@dawn-tick/
 import { notifyNextStep } from '../notify-state.ts';
 import type { ReminderView } from '../useReminders.ts';
 import { Button } from '../components/ui/button.tsx';
-import { Card } from '../components/ui/card.tsx';
 import { Dialog, DialogContent } from '../components/ui/dialog.tsx';
-import { GroupedSettings, type SettingsGroup } from '../components/grouped-settings.tsx';
+import { SettingsPane } from '../components/settings-section.tsx';
+import { GroupedSettings, type GroupOpenRequest, type SettingsGroup } from '../components/grouped-settings.tsx';
 import { HelpNavItem } from '../components/help-nav-item.tsx';
 import { PendingRestartBar } from '../components/pending-restart-bar.tsx';
 import { ImportFlow } from './import-flow.tsx';
+import { useAiMissing } from '../lib/ai-setup.ts';
 import { featureVisible } from '../channel.ts';
 import { AiCard } from './settings/ai-card.tsx';
 import { McpBlock } from './settings/mcp-block.tsx';
 import { AppearanceCard } from './settings/appearance-card.tsx';
 import { RemindersCard } from './settings/reminders-card.tsx';
+import type { SettingTarget } from './settings-search.ts';
 import { SemestersCard } from './settings/semesters-card.tsx';
 import { SlotsCard } from './settings/slots-card.tsx';
 import { TimeCard } from './settings/time-card.tsx';
@@ -52,7 +54,9 @@ export interface SettingsViewProps {
   /** 打开请求已处理：上层清掉请求与预填原文，之后再开抽屉不再带上 */
   onImportHandled?: () => void;
   /** 帮助页「去设置」请求：切页后直接打开对应分组 */
-  openGroupRequest?: { id: string; nonce: number } | null;
+  openGroupRequest?: GroupOpenRequest | null;
+  /** 设置搜索选中一项：可能在另一页 */
+  onOpenSetting: (target: SettingTarget) => void;
   /** 移动端从设置列表进入帮助页 */
   onOpenHelp?: () => void;
 }
@@ -81,9 +85,10 @@ export function SettingsView({
   importText = null,
   onImportHandled,
   openGroupRequest = null,
+  onOpenSetting,
   onOpenHelp,
 }: SettingsViewProps) {
-  /** 顶部快捷动作打开的导入抽屉 */
+  /** 外部请求（课表空态、助手）打开的导入抽屉 */
   const [importDrawerOpen, setImportDrawerOpen] = useState(false);
   /** 这一次打开抽屉预填的原文：只在助手发起的那次打开时带上 */
   const [importDialogText, setImportDialogText] = useState<string | null>(null);
@@ -100,7 +105,8 @@ export function SettingsView({
 
   /** 通知权限：顶部提示条与提醒分组共用同一份 */
   const notify = useNotifyPermission(storage, reminders.request);
-  const summaries = summarizeSettings({ settings, semesters, activeSemesterId, slots });
+  const aiMissing = useAiMissing(storage, settings);
+  const summaries = summarizeSettings({ settings, semesters, activeSemesterId, slots, aiMissing });
 
   const groups: SettingsGroup[] = [
     {
@@ -109,7 +115,7 @@ export function SettingsView({
       summary: summaries.semesters,
       icon: BadgeCheck,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <SemestersCard
             storage={storage}
             userId={userId}
@@ -121,7 +127,7 @@ export function SettingsView({
             slots={slots}
             onChanged={onChanged}
           />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -130,9 +136,9 @@ export function SettingsView({
       summary: summaries.reminders,
       icon: Bell,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <RemindersCard settings={settings} onPatch={onPatch} reminders={reminders} notify={notify} />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -141,9 +147,9 @@ export function SettingsView({
       summary: summaries.appearance,
       icon: Palette,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <AppearanceCard settings={settings} onPatch={onPatch} />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -152,9 +158,9 @@ export function SettingsView({
       summary: summaries.timetable,
       icon: CalendarDays,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <TimetableCard settings={settings} onPatch={onPatch} />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -163,9 +169,9 @@ export function SettingsView({
       summary: summaries.slots,
       icon: CalendarClock,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <SlotsCard storage={storage} semesterId={activeSemesterId ?? ''} onChanged={onChanged} />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -174,9 +180,9 @@ export function SettingsView({
       summary: summaries.widget,
       icon: MonitorSmartphone,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <WidgetCard settings={settings} onPatch={onPatch} />
-        </Card>
+        </SettingsPane>
       ),
     },
     {
@@ -185,9 +191,9 @@ export function SettingsView({
       summary: summaries.time,
       icon: Clock,
       content: (
-        <Card className="p-4">
+        <SettingsPane>
           <TimeCard settings={settings} onPatch={onPatch} />
-        </Card>
+        </SettingsPane>
       ),
     },
     ...(featureVisible('ai')
@@ -198,10 +204,10 @@ export function SettingsView({
             summary: summaries.ai,
             icon: Sparkles,
             content: (
-              <Card className="p-4">
+              <SettingsPane>
                 <AiCard storage={storage} settings={settings} onPatch={onPatch} />
                 {featureVisible('mcp') && <McpBlock storage={storage} />}
-              </Card>
+              </SettingsPane>
             ),
           },
         ]
@@ -228,26 +234,13 @@ export function SettingsView({
           </Button>
         </div>
       )}
-      {/* 设置页只留偏好类入口；导出 / 恢复快照 / 检查更新都归「设备与同步」 */}
-      <div className="flex flex-wrap items-center gap-2" data-role="settings-actions">
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={() => {
-            setImportDialogText(null);
-            setImportDrawerOpen(true);
-          }}
-        >
-          {settingsPageCopy.importButton}
-        </Button>
-      </div>
-
       <GroupedSettings
         memoryKey="settings"
         pageTitle={settingsPageCopy.pageTitle}
         ariaLabel={settingsPageCopy.groupsAriaLabel}
         groups={groups}
         openRequest={openGroupRequest}
+        onOpenSetting={onOpenSetting}
         extraNav={onOpenHelp === undefined ? undefined : <HelpNavItem onOpenHelp={onOpenHelp} />}
       />
 

@@ -23,6 +23,8 @@ export const remindersCopy = {
     limited: '受电池优化限制，提醒可能延后',
   },
   batteryLine: (state: string) => `后台运行：${state}`,
+  permissionTitle: '通知权限',
+  classReminderSwitch: '上课前提醒',
   classReminderLabel: '课前提醒',
   classReminderDescription: '所有课程默认提醒，可在课程详情里单独设置',
   leadLabel: '默认提前',

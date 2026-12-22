@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { listTimeSlots, type Storage, type TimeSlotRow } from '@dawn-tick/core';
 import { Button } from '../components/ui/button.tsx';
-import { SectionCard } from '../components/ui/collapsible-card.tsx';
+import { SettingsSection } from '../components/settings-section.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../components/ui/dialog.tsx';
 import { SchoolPicker } from '../components/school-picker.tsx';
 import { toast } from '../components/ui/toaster.tsx';
@@ -130,7 +130,7 @@ export function SchoolTimetableCard({ storage, semesterId, onChanged }: SchoolTi
           : schoolCopy.presetBuiltIn(context.version);
 
   return (
-    <SectionCard title={schoolCopy.cardTitle} icon={CalendarClock} badge={presetLine}>
+    <SettingsSection title={schoolCopy.cardTitle} icon={CalendarClock} badge={presetLine}>
       <span className="text-xs text-muted">
         {schoolCopy.cardHint}
       </span>
@@ -195,6 +195,6 @@ export function SchoolTimetableCard({ storage, semesterId, onChanged }: SchoolTi
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SectionCard>
+    </SettingsSection>
   );
 }

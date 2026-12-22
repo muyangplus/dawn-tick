@@ -83,6 +83,7 @@ const SYSTEM_RULES = [
   '需要数据时先调用查询类函数，不要编造课程、日期或设置。',
   '用户要求修改时调用对应的写入函数：写入不会立刻生效，会进入待执行计划，由用户在界面上确认。',
   '日期一律 YYYY-MM-DD，时刻 HH:MM；星期 1-7（周一为 1）；周次从 1 开始。',
+  '回复可用列表、表格、粗体与代码块；不要用标题。',
   '函数返回 error 时按说明改正参数再试；做不到的事直接说明。',
   '最后用一两句话总结：查到了什么，或计划里有哪些待确认的操作。',
 ].join('\n');
@@ -324,6 +325,28 @@ export function compactHistory(
   const shaped = turns.map((turn, index) => (index >= turns.length - keepTurns ? turn : conclusionOf(turn)));
   while (shaped.length > 1 && sizeOf(shaped.flat()) > maxChars) shaped.shift();
   return shaped.flat();
+}
+
+/** 停止或失败的一轮留在历史里：用户的话和已收到的部分回复都在，下一轮接得上。 */
+export function interruptedHistory(history: readonly AiChatMessage[], userText: string, reply: string): AiChatMessage[] {
+  return [...compactHistory(history), { role: 'user', content: userText }, { role: 'assistant', content: reply }];
+}
+
+/**
+ * 回到某句话之前：`texts` 是从那句话起用户说过的话，按先后排列。
+ * 从末尾往前逐句找对应的轮次；不在历史里的（已被裁剪）跳过。
+ */
+export function rewindHistory(history: readonly AiChatMessage[], texts: readonly string[]): AiChatMessage[] {
+  const starts = history.flatMap((message, index) => (isTurnStart(message) ? [index] : []));
+  let cut = history.length;
+  for (const text of [...texts].reverse()) {
+    const at = starts.at(-1);
+    if (at === undefined) break;
+    if (history[at]!.content !== text) continue;
+    cut = at;
+    starts.pop();
+  }
+  return history.slice(0, cut);
 }
 
 /** 跑一轮对话：直到模型给出回复或用完步数。 */

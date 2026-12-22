@@ -9,6 +9,7 @@ import { exactAlarmState, requestExactAlarm, type ExactAlarmState } from '../../
 import type { ReminderView } from '../../useReminders.ts';
 import { remindersCopy } from '../../copy/settings-reminders.ts';
 import { HelpLink } from '../../components/help-link.tsx';
+import { SettingsSection } from '../../components/settings-section.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
@@ -59,138 +60,144 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
 
   return (
     <>
-      <StatusLine
-        dataRole="notify-permission"
-        action={
-          notify.view.action !== null && (
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={notify.view.action === 'request' ? remindersCopy.requestNotify : remindersCopy.openSystemSettings}
-              onClick={() => void notify.act(notify.view.action as 'request' | 'settings')}
-            >
-              {notify.view.action === 'request' ? remindersCopy.requestNotify : remindersCopy.openSystemSettings}
-            </Button>
-          )
-        }
-      >
-        <span className={`mr-1 inline-block size-2 rounded-full ${notifyDotClass}`} data-role="notify-status-dot" aria-hidden />
-        {remindersCopy.notifyStatus(notify.view.label)}
-      </StatusLine>
-      <span className="text-xs text-muted">{remindersCopy.notifyOffHint}</span>
-      {androidApp && (
-        <>
-          <StatusLine
-            dataRole="exact-alarm-status"
-            action={
-              alarmState === 'denied' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={remindersCopy.exactAlarmAria}
-                  onClick={() =>
-                    void (async () => {
-                      await requestExactAlarm();
-                      const nextState = await exactAlarmState();
-                      setAlarmState(nextState);
-                      if (nextState === 'granted') toast.success(remindersCopy.exactAlarmGranted);
-                      else toast.info(remindersCopy.exactAlarmStillDenied);
-                    })()
-                  }
-                >
-                  {remindersCopy.exactAlarmButton}
-                </Button>
-              )
-            }
-          >
-            {remindersCopy.exactAlarmLine(
-              alarmState === 'granted'
-                ? remindersCopy.exactAlarmStatus.granted
-                : alarmState === 'denied'
-                  ? remindersCopy.exactAlarmStatus.denied
-                  : remindersCopy.exactAlarmStatus.unsupported,
-            )}
-          </StatusLine>
-          <StatusLine
-            dataRole="battery-optimization-status"
-            action={
-              batteryFree === false && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={remindersCopy.batteryAria}
-                  onClick={() =>
-                    void (async () => {
-                      await requestIgnoreBatteryOptimizations();
-                      const nextState = await isIgnoringBatteryOptimizations();
-                      setBatteryFree(nextState);
-                      if (nextState === true) toast.success(remindersCopy.batteryGranted);
-                      else toast.info(remindersCopy.batteryStillLimited);
-                    })()
-                  }
-                >
-                  {remindersCopy.batteryButton}
-                </Button>
-              )
-            }
-          >
-            {remindersCopy.batteryLine(
-              batteryFree === null
-                ? remindersCopy.batteryStatus.loading
-                : batteryFree
-                  ? remindersCopy.batteryStatus.free
-                  : remindersCopy.batteryStatus.limited,
-            )}
-          </StatusLine>
-        </>
-      )}
-      <SwitchField
-        label={remindersCopy.classReminderLabel}
-        description={remindersCopy.classReminderDescription}
-        checked={settings.classReminderEnabled}
-        onCheckedChange={(checked) => void onPatch({ classReminderEnabled: checked })}
-        ariaLabel={remindersCopy.classReminderLabel}
-      />
-      <Field label={remindersCopy.leadLabel}>
-        <div className="flex flex-wrap items-center gap-2">
-          {[5, 10, 15, 20, 30].map((minutes) => (
-            <Button
-              key={minutes}
-              size="sm"
-              variant={settings.classReminderMinutes === minutes ? 'primary' : 'secondary'}
-              aria-label={remindersCopy.leadAria(minutes)}
-              disabled={!settings.classReminderEnabled}
-              onClick={() => void onPatch({ classReminderMinutes: minutes })}
-            >
-              {remindersCopy.leadOption(minutes)}
-            </Button>
-          ))}
-          <Input
-            type="number"
-            min={1}
-            max={180}
-            className="w-24"
-            aria-label={remindersCopy.leadCustomAria}
-            disabled={!settings.classReminderEnabled}
-            value={String(settings.classReminderMinutes)}
-            onChange={(event) => {
-              const value = Number(event.target.value);
-              if (Number.isFinite(value) && value >= 1 && value <= 180) {
-                void onPatch({ classReminderMinutes: Math.round(value) });
+      <SettingsSection title={remindersCopy.permissionTitle}>
+        <StatusLine
+          dataRole="notify-permission"
+          action={
+            notify.view.action !== null && (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={notify.view.action === 'request' ? remindersCopy.requestNotify : remindersCopy.openSystemSettings}
+                onClick={() => void notify.act(notify.view.action as 'request' | 'settings')}
+              >
+                {notify.view.action === 'request' ? remindersCopy.requestNotify : remindersCopy.openSystemSettings}
+              </Button>
+            )
+          }
+        >
+          <span className={`mr-1 inline-block size-2 rounded-full ${notifyDotClass}`} data-role="notify-status-dot" aria-hidden />
+          {remindersCopy.notifyStatus(notify.view.label)}
+        </StatusLine>
+        <span className="text-xs text-muted">{remindersCopy.notifyOffHint}</span>
+        {androidApp && (
+          <>
+            <StatusLine
+              dataRole="exact-alarm-status"
+              action={
+                alarmState === 'denied' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={remindersCopy.exactAlarmAria}
+                    onClick={() =>
+                      void (async () => {
+                        await requestExactAlarm();
+                        const nextState = await exactAlarmState();
+                        setAlarmState(nextState);
+                        if (nextState === 'granted') toast.success(remindersCopy.exactAlarmGranted);
+                        else toast.info(remindersCopy.exactAlarmStillDenied);
+                      })()
+                    }
+                  >
+                    {remindersCopy.exactAlarmButton}
+                  </Button>
+                )
               }
-            }}
-          />
-        </div>
-      </Field>
-      <QuietHoursField value={settings.quietHours} onChange={(quietHours) => onPatch({ quietHours })} />
-      <span className="text-xs text-muted">
-        {remindersCopy.upcoming(
-          reminders.upcoming.length,
-          next === undefined
-            ? undefined
-            : { time: formatDateTime(next.triggerAt, settings.timeZone), title: next.title },
+            >
+              {remindersCopy.exactAlarmLine(
+                alarmState === 'granted'
+                  ? remindersCopy.exactAlarmStatus.granted
+                  : alarmState === 'denied'
+                    ? remindersCopy.exactAlarmStatus.denied
+                    : remindersCopy.exactAlarmStatus.unsupported,
+              )}
+            </StatusLine>
+            <StatusLine
+              dataRole="battery-optimization-status"
+              action={
+                batteryFree === false && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={remindersCopy.batteryAria}
+                    onClick={() =>
+                      void (async () => {
+                        await requestIgnoreBatteryOptimizations();
+                        const nextState = await isIgnoringBatteryOptimizations();
+                        setBatteryFree(nextState);
+                        if (nextState === true) toast.success(remindersCopy.batteryGranted);
+                        else toast.info(remindersCopy.batteryStillLimited);
+                      })()
+                    }
+                  >
+                    {remindersCopy.batteryButton}
+                  </Button>
+                )
+              }
+            >
+              {remindersCopy.batteryLine(
+                batteryFree === null
+                  ? remindersCopy.batteryStatus.loading
+                  : batteryFree
+                    ? remindersCopy.batteryStatus.free
+                    : remindersCopy.batteryStatus.limited,
+              )}
+            </StatusLine>
+          </>
         )}
-      </span>
+      </SettingsSection>
+      <SettingsSection title={remindersCopy.classReminderLabel}>
+        <SwitchField
+          label={remindersCopy.classReminderSwitch}
+          description={remindersCopy.classReminderDescription}
+          checked={settings.classReminderEnabled}
+          onCheckedChange={(checked) => void onPatch({ classReminderEnabled: checked })}
+          ariaLabel={remindersCopy.classReminderLabel}
+        />
+        <Field label={remindersCopy.leadLabel}>
+          <div className="flex flex-wrap items-center gap-2">
+            {[5, 10, 15, 20, 30].map((minutes) => (
+              <Button
+                key={minutes}
+                size="sm"
+                variant={settings.classReminderMinutes === minutes ? 'primary' : 'secondary'}
+                aria-label={remindersCopy.leadAria(minutes)}
+                disabled={!settings.classReminderEnabled}
+                onClick={() => void onPatch({ classReminderMinutes: minutes })}
+              >
+                {remindersCopy.leadOption(minutes)}
+              </Button>
+            ))}
+            <Input
+              type="number"
+              min={1}
+              max={180}
+              className="w-24"
+              aria-label={remindersCopy.leadCustomAria}
+              disabled={!settings.classReminderEnabled}
+              value={String(settings.classReminderMinutes)}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (Number.isFinite(value) && value >= 1 && value <= 180) {
+                  void onPatch({ classReminderMinutes: Math.round(value) });
+                }
+              }}
+            />
+          </div>
+        </Field>
+        <span className="text-xs text-muted">
+          {remindersCopy.upcoming(
+            reminders.upcoming.length,
+            next === undefined
+              ? undefined
+              : { time: formatDateTime(next.triggerAt, settings.timeZone), title: next.title },
+          )}
+        </span>
+      </SettingsSection>
+      <SettingsSection>
+        <QuietHoursField value={settings.quietHours} onChange={(quietHours) => onPatch({ quietHours })} />
+      </SettingsSection>
       {(androidApp || isDesktopApp()) && (
         <HelpLink entryId="notify-actions" />
       )}

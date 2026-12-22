@@ -6,7 +6,9 @@ import { HelpLinkContext } from './components/help-link.tsx';
 import { AdjustDialog } from './components/adjust-dialog.tsx';
 import { AppToolbar } from './components/app-toolbar.tsx';
 import { AppSidebar, BottomNav, type NavId } from './components/nav.tsx';
-import { openGroupOf } from './components/grouped-settings.tsx';
+import { cn } from './lib/cn.ts';
+import type { SettingTarget } from './screens/settings-search.ts';
+import { openGroupOf, type GroupOpenRequest } from './components/grouped-settings.tsx';
 import { installBackHandlers } from './lib/back-dispatch.ts';
 import { useBackHandler, useRootBackHandler } from './lib/use-back.ts';
 import { LessonDetail } from './components/lesson-detail.tsx';
@@ -68,15 +70,14 @@ export function App() {
   const { storage, settings, data } = session;
   const [view, setView] = useState<NavId>('timetable');
   /** 帮助页「去设置」：切页后把目标分组交给设置/设备页打开（nonce 保证重复点同一目标也生效） */
-  const [groupJump, setGroupJump] = useState<{ page: 'settings' | 'devices'; id: string; nonce: number } | null>(
-    null,
-  );
+  const [groupJump, setGroupJump] = useState<({ page: 'settings' | 'devices' } & GroupOpenRequest) | null>(null);
   const groupJumpSeq = useRef(0);
-  const openHelpTarget = (target: HelpTarget): void => {
+  const openSetting = (target: SettingTarget): void => {
     groupJumpSeq.current += 1;
-    setGroupJump({ page: target.page, id: target.group, nonce: groupJumpSeq.current });
+    setGroupJump({ page: target.page, id: target.group, nonce: groupJumpSeq.current, setting: target.setting });
     setView(target.page);
   };
+  const openHelpTarget = ({ page, group }: HelpTarget): void => openSetting({ page, group });
   /** 界面上的「查看帮助」：切到帮助页并展开对应条目（nonce 保证重复点同一条目也重新定位） */
   const [helpFocus, setHelpFocus] = useState<{ id: string; nonce: number } | null>(null);
   /** 帮助页从哪来：Esc / 返回键回到那一页（设置、设备页还回到原来的分组） */
@@ -124,6 +125,8 @@ export function App() {
   const pairRequestId = useRef(0);
   /** 高频短表单的容器：与底部导航同口径，非桌面（手机/平板）用底部 Sheet，桌面仍是居中 Dialog */
   const formContainer: FormContainer = isDesktop ? 'dialog' : 'sheet';
+  /** 设置类页面没有要添加的内容，不显示「＋」 */
+  const showFab = !isDesktop && view !== 'settings' && view !== 'devices';
   /** ≥1440 才把课程详情并排成第三栏；1024–1439 用右侧覆盖层，避免把课表列宽压到不可读 */
   const wideEnoughForSidePanel = useMediaQuery('(min-width: 1440px)');
   /** 课表页的日模式：←/→ 翻一天，顶部换日期翻页 */
@@ -351,6 +354,7 @@ export function App() {
           importText={actions.settingsImportText}
           onImportHandled={actions.consumeImportRequest}
           openGroupRequest={groupJump?.page === 'settings' ? groupJump : null}
+          onOpenSetting={openSetting}
           onOpenHelp={enterHelp}
         />
       )}
@@ -366,6 +370,7 @@ export function App() {
           pendingPair={pendingPair}
           onPendingPairHandled={() => setPendingPair(null)}
           openRequest={groupJump?.page === 'devices' ? groupJump : null}
+          onOpenSetting={openSetting}
           onOpenHelp={enterHelp}
         />
       )}
@@ -406,6 +411,7 @@ export function App() {
           onSelect={(id) => (id === 'help' ? enterHelp() : setView(id))}
           appName={appShellCopy.appName}
           subtitle={appShellCopy.sidebarSubtitle(data.semester.name, data.week)}
+          onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
         />
       )}
 
@@ -453,6 +459,7 @@ export function App() {
               onHelp={enterHelp}
               addActions={actions.addActions}
               onScan={isScanAvailable() ? () => setScanOpen(true) : null}
+              onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
               compact={!isDesktop}
             />
           </div>
@@ -464,7 +471,12 @@ export function App() {
           </div>
         )}
         <main
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))] tablet:p-4 tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))] desktop:pb-4"
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
+            showFab
+              ? 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))]'
+              : 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))]',
+          )}
           data-role="app-main"
           onClick={(event) => {
             // 点主区空白处收起课程详情；卡片、按钮等子元素点击不受影响
@@ -483,7 +495,7 @@ export function App() {
 
       {!isDesktop && <BottomNav current={view} onSelect={setView} />}
 
-      {!isDesktop && <AddFab actions={actions.addActions} />}
+      {showFab && <AddFab actions={actions.addActions} />}
 
       <Sheet
         open={detail !== null && !(isDesktop && wideEnoughForSidePanel)}

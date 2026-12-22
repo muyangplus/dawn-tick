@@ -1,4 +1,4 @@
-import { CalendarRange, ChevronLeft, ChevronRight, CircleHelp, Search } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, CircleHelp, Search, Sparkles } from 'lucide-react';
 import { dayOfWeek, WEEKDAY_LABELS, type SemesterRow } from '@dawn-tick/core';
 import { AddMenuButton, type AddActionHandlers } from './add-menu.tsx';
 import { ScanEntryButton } from './scan/scan-entry-button.tsx';
@@ -44,6 +44,8 @@ export interface AppToolbarProps {
   addActions: AddActionHandlers;
   /** 通用扫一扫入口；null / 缺省表示当前平台不显示（仅 Android 原生） */
   onScan?: (() => void) | null;
+  /** 手机上打开 AI 助手；桌面入口在侧栏。null 表示当前渠道不提供 */
+  onAssistant?: (() => void) | null;
   compact: boolean;
 }
 
@@ -66,6 +68,7 @@ export function AppToolbar({
   onHelp,
   addActions,
   onScan = null,
+  onAssistant = null,
   compact,
 }: AppToolbarProps) {
   return (
@@ -123,6 +126,11 @@ export function AppToolbar({
       </Tabs>
 
       <div className="ml-auto flex items-center gap-2">
+        {compact && onAssistant !== null && (
+          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.assistantAria} data-role="open-assistant" onClick={onAssistant}>
+            <Sparkles className="size-4" aria-hidden />
+          </Button>
+        )}
         {onScan !== null && <ScanEntryButton onScan={onScan} />}
         <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.helpAria} data-role="open-help" onClick={onHelp}>
           <CircleHelp className="size-4" aria-hidden />

@@ -32,6 +32,7 @@ export const widgetCopy = {
   hiddenToast: '已隐藏悬浮窗',
   desktopOnly: '仅桌面版',
   variantLabel: '悬浮窗样式',
+  contentTitle: '显示内容',
   tomorrowLabel: '明日课程预告',
   tomorrowDescription: '当天没课或课上完时显示',
   semesterCountdownLabel: '开学倒计时',

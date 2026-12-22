@@ -13,7 +13,7 @@ import {
   type TimeSlotRow,
 } from '@dawn-tick/core';
 import { Button } from '../components/ui/button.tsx';
-import { SectionCard } from '../components/ui/collapsible-card.tsx';
+import { SettingsSection } from '../components/settings-section.tsx';
 import { DangerDialog, Dialog, DialogContent, DialogFooter } from '../components/ui/dialog.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
 import { COUNT, DELETE } from '../copy/common.ts';
@@ -169,7 +169,7 @@ export function CourseManager({
   }
 
   return (
-    <SectionCard title={courseManagerCopy.title} icon={BookOpen} badge={courseManagerCopy.badge(courses.length)}>
+    <SettingsSection title={courseManagerCopy.title} icon={BookOpen} badge={courseManagerCopy.badge(courses.length)}>
       {courses.length === 0 ? (
         <EmptyState size="sm" tone="muted" title={courseManagerCopy.empty} />
       ) : (
@@ -328,6 +328,6 @@ export function CourseManager({
         submitting={busy}
         onConfirm={() => void confirmRemove()}
       />
-    </SectionCard>
+    </SettingsSection>
   );
 }

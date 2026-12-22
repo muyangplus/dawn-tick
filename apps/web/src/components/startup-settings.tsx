@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Power } from 'lucide-react';
 import type { AppSettings } from '@dawn-tick/core';
-import { CollapsibleCard } from './ui/collapsible-card.tsx';
+import { SettingsSection } from './settings-section.tsx';
 import { SwitchField } from './ui/controls.tsx';
 import { Button } from './ui/button.tsx';
 import { elevateAutoStart, readAutoStart, saveStartupPrefs, writeAutoStart } from '../autostart.ts';
@@ -95,7 +95,7 @@ export function StartupSettings({ supported, settings, onPatch }: StartupSetting
   if (!supported) return null;
 
   return (
-    <CollapsibleCard id="startup" title={startupCopy.title} icon={Power}>
+    <SettingsSection title={startupCopy.title} icon={Power}>
       <SwitchField
         label={startupCopy.autoStartLabel}
         description={registered === true ? startupCopy.registered : startupCopy.unregistered}
@@ -118,6 +118,6 @@ export function StartupSettings({ supported, settings, onPatch }: StartupSetting
       />
 
       {message !== null && <span className="text-xs text-muted">{message}</span>}
-    </CollapsibleCard>
+    </SettingsSection>
   );
 }

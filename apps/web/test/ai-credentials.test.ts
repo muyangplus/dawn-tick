@@ -130,15 +130,30 @@ test('loadAiClient：按设置组装客户端，密钥现取现解密', async (t
   assert.equal(body.model, 'gpt-4o-mini');
 });
 
-test('loadAiClient：未配置时调用报缺项且不发请求', async (t) => {
+test('loadAiClient：缺地址、模型或必填的密钥时直接报缺项，不发请求', async (t) => {
   setSecretStoreForTests(workingStore());
   const storage = new MemoryStorage();
-  await writeSettings(storage, { aiBaseUrl: 'https://api.example.com/v1', aiModel: 'm' });
   const { calls, restore } = stubFetch('[]');
   t.after(restore);
-  const client = await loadAiClient(storage);
-  await assert.rejects(client.complete({ messages: [] }), /未填写 API 密钥/);
+  await assert.rejects(loadAiClient(storage), /未填写 AI 接口地址/);
+  await writeSettings(storage, { aiBaseUrl: 'https://api.example.com/v1' });
+  await assert.rejects(loadAiClient(storage), /未填写模型名称/);
+  await writeSettings(storage, { aiBaseUrl: 'https://api.deepseek.com', aiModel: 'm' });
+  await assert.rejects(loadAiClient(storage), /需要 API 密钥/);
   assert.equal(calls.length, 0);
+});
+
+test('loadAiClient：本机与自定义服务没有密钥也能用，不带 Authorization', async (t) => {
+  setSecretStoreForTests(workingStore());
+  const { calls, restore } = stubFetch('[]');
+  t.after(restore);
+  for (const aiBaseUrl of ['http://localhost:11434/v1', 'https://api.example.com/v1']) {
+    const storage = new MemoryStorage();
+    await writeSettings(storage, { aiBaseUrl, aiModel: 'm' });
+    await (await loadAiClient(storage)).complete({ messages: [] });
+    assert.equal('Authorization' in calls.at(-1)!.init.headers, false, aiBaseUrl);
+  }
+  assert.equal(calls.length, 2);
 });
 
 test('loadAiClient：密钥解不开时直接报错', async () => {
@@ -160,5 +175,5 @@ test('loadAiClient：测试注入的客户端优先', async () => {
   assert.equal(client, injected);
   setAiClientForTests(undefined);
   setSecretStoreForTests(null);
-  assert.notEqual(await loadAiClient(new MemoryStorage()), injected);
+  await assert.rejects(loadAiClient(new MemoryStorage()), /未填写/);
 });

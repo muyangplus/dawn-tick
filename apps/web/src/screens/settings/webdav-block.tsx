@@ -249,8 +249,7 @@ export function WebdavBlock({
   const passwordView = passwordStatus(passwordInfo, passwordBusy, passwordSaveError);
 
   return (
-    <div className="flex flex-col gap-1" data-role="webdav-settings">
-      <span className="text-sm font-medium text-ink">{copy.title}</span>
+    <div className="flex flex-col gap-3" data-role="webdav-settings">
       <Field
         label={copy.urlLabel}
         help={copy.urlHelp}

@@ -14,6 +14,8 @@ export interface ComboboxProps<T> {
   ariaLabel: string;
   emptyText?: string;
   className?: string;
+  dataRole?: string;
+  onBlur?: () => void;
 }
 
 /** 可搜索下拉框：输入即筛选，方向键移动，回车选中。 */
@@ -28,6 +30,8 @@ export function Combobox<T>({
   ariaLabel,
   emptyText = uiCopy.combobox.empty,
   className,
+  dataRole,
+  onBlur,
 }: ComboboxProps<T>) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -60,6 +64,7 @@ export function Combobox<T>({
     <div ref={rootRef} className={cn('relative flex flex-col', className)}>
       <input
         type="text"
+        data-role={dataRole}
         id={field?.id}
         aria-describedby={field?.describedBy}
         role="combobox"
@@ -79,6 +84,10 @@ export function Combobox<T>({
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          onBlur?.();
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();

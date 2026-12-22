@@ -11,12 +11,13 @@ import {
 } from 'lucide-react';
 import type { AppSettings, Storage } from '@dawn-tick/core';
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../channel.ts';
-import { Card } from '../components/ui/card.tsx';
-import { GroupedSettings, type SettingsGroup } from '../components/grouped-settings.tsx';
+import { SettingsPane } from '../components/settings-section.tsx';
+import { GroupedSettings, type GroupOpenRequest, type SettingsGroup } from '../components/grouped-settings.tsx';
 import { HelpNavItem } from '../components/help-nav-item.tsx';
 import { canConfigureStorage, readStorageInfo } from '../storage-config.ts';
 import { davConfigured } from '../webdav.ts';
 import type { ScannedPairRequest } from '../lib/scan.ts';
+import type { SettingTarget } from './settings-search.ts';
 import { AboutCard } from './settings/about-card.tsx';
 import { BackupCard } from './settings/backup-card.tsx';
 import { LanSyncBlock } from './settings/lan-sync-block.tsx';
@@ -48,7 +49,9 @@ export interface DevicesViewProps {
   pendingPair?: ScannedPairRequest | null;
   onPendingPairHandled?: () => void;
   /** 外部请求打开某个分组（帮助页「去设置」直达），与内部扫码请求共用同一套开组机制 */
-  openRequest?: { id: string; nonce: number } | null;
+  openRequest?: GroupOpenRequest | null;
+  /** 设置搜索选中一项：可能在另一页 */
+  onOpenSetting: (target: SettingTarget) => void;
   /** 移动端从设置/设备列表进入帮助页 */
   onOpenHelp?: () => void;
 }
@@ -83,6 +86,7 @@ export function DevicesView({
   pendingPair = null,
   onPendingPairHandled,
   openRequest = null,
+  onOpenSetting,
   onOpenHelp,
 }: DevicesViewProps) {
   /** 版本检查由「更新」组使用，页面只持有同一份进行中状态 */
@@ -91,7 +95,7 @@ export function DevicesView({
   const [importOpen, setImportOpen] = useState(false);
   const [icsOpen, setIcsOpen] = useState(false);
   /** 外部请求打开的分组：扫码配对与帮助页「去设置」都落到这里 */
-  const [groupRequest, setGroupRequest] = useState<{ id: string; nonce: number } | null>(null);
+  const [groupRequest, setGroupRequest] = useState<GroupOpenRequest | null>(null);
   /** WebDAV 下载前会建快照：递增版本号让备份组重读列表 */
   const [snapshotsRevision, setSnapshotsRevision] = useState(0);
   const refreshSnapshots = useCallback(async (): Promise<void> => {
@@ -195,7 +199,7 @@ export function DevicesView({
     title: meta.title,
     icon: meta.icon,
     summary: summaries[meta.id as keyof typeof summaries],
-    content: <Card className="p-4">{contents[meta.id]}</Card>,
+    content: <SettingsPane>{contents[meta.id]}</SettingsPane>,
   }));
 
   return (
@@ -207,6 +211,7 @@ export function DevicesView({
         ariaLabel={devicesCopy.groupsLabel}
         groups={groups}
         openRequest={groupRequest}
+        onOpenSetting={onOpenSetting}
         extraNav={onOpenHelp === undefined ? undefined : <HelpNavItem onOpenHelp={onOpenHelp} />}
       />
 

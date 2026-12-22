@@ -11,6 +11,7 @@ import {
   summarizeSettings,
   type SettingsGroupSummaries,
 } from '../src/screens/settings-group-summaries.ts';
+import { aiMissing } from '../src/lib/ai-setup.ts';
 
 const SEMESTERS = [
   { id: 'sem-1', name: '2026-2027 第一学期' },
@@ -20,17 +21,19 @@ const SEMESTERS = [
 /** 用默认设置拼摘要；`slots` 只关心条数，占位行足够验证「N 个节次」。 */
 function summarize(
   settings: Partial<AppSettings> = {},
-  overrides: { activeSemesterId?: string | null; slotCount?: number } = {},
+  overrides: { activeSemesterId?: string | null; slotCount?: number; hasKey?: boolean | null } = {},
 ): SettingsGroupSummaries {
   const slotCount = overrides.slotCount ?? 12;
   const slots = Array.from({ length: slotCount }, (_, index) => ({
     id: `slot-${index}`,
   })) as unknown as TimeSlotRow[];
+  const merged = { ...DEFAULT_SETTINGS, ...settings };
   return summarizeSettings({
-    settings: { ...DEFAULT_SETTINGS, ...settings },
+    settings: merged,
     semesters: SEMESTERS,
     activeSemesterId: overrides.activeSemesterId === undefined ? 'sem-1' : overrides.activeSemesterId,
     slots,
+    aiMissing: aiMissing(merged, overrides.hasKey === undefined ? true : overrides.hasKey),
   });
 }
 
@@ -47,11 +50,15 @@ test('默认设置的分组摘要与产品文案一致', () => {
   });
 });
 
-test('AI 摘要：地址与模型都填了才算已配置', () => {
+test('AI 摘要：齐全时显示模型，填了一部分时写明缺哪几项', () => {
+  const baseUrl = 'https://api.deepseek.com';
   assert.equal(summarize({ aiBaseUrl: 'https://api.example.com/v1', aiModel: ' gpt-4o-mini ' }).ai, '已配置 · gpt-4o-mini');
-  assert.equal(summarize({ aiBaseUrl: 'https://api.example.com/v1' }).ai, '未配置');
-  assert.equal(summarize({ aiModel: 'gpt-4o-mini' }).ai, '未配置');
-  assert.equal(summarize({ aiBaseUrl: '  ', aiModel: 'gpt-4o-mini' }).ai, '未配置');
+  assert.equal(summarize({ aiBaseUrl: 'https://api.example.com/v1' }).ai, '缺模型');
+  assert.equal(summarize({ aiModel: 'gpt-4o-mini' }).ai, '缺接口地址');
+  assert.equal(summarize({ aiBaseUrl: '  ', aiModel: 'gpt-4o-mini' }).ai, '缺接口地址');
+  assert.equal(summarize({ aiBaseUrl: baseUrl }, { hasKey: false }).ai, '缺模型、密钥');
+  assert.equal(summarize({ aiBaseUrl: baseUrl, aiModel: 'm' }, { hasKey: false }).ai, '缺密钥');
+  assert.equal(summarize({}, { hasKey: false }).ai, '未配置');
 });
 
 test('分组摘要随设置实时变化', () => {

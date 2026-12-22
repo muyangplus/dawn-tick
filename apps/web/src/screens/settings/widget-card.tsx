@@ -17,6 +17,7 @@ import {
   type PinWidgetStatus,
 } from '../../widget-pin.ts';
 import { readTrayStatus } from '../../storage-config.ts';
+import { SettingsSection } from '../../components/settings-section.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Field } from '../../components/ui/input.tsx';
 import {
@@ -101,155 +102,159 @@ export function WidgetCard({ settings, onPatch }: WidgetCardProps) {
 
   return (
     <>
-      {hasMobileWidgets() ? (
-        <div className="flex flex-col gap-2" data-role="mobile-widget-guide">
-          <span className="text-sm text-ink">{widgetCopy.mobileTitle}</span>
-          <HelpLink entryId="widget-android-pin" />
-          {MOBILE_WIDGETS.map((widget) => {
-            const state = pinStates?.find((item) => item.id === widget.id) ?? null;
-            return (
-              <div
-                key={widget.id}
-                className="flex flex-col gap-1 rounded-md border border-line bg-surface p-2"
-                data-role="mobile-widget-row"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm text-ink">
-                      {widget.label}
-                      <span className="ml-1 text-xs text-muted">{widget.size}</span>
+      <SettingsSection>
+        {hasMobileWidgets() ? (
+          <div className="flex flex-col gap-2" data-role="mobile-widget-guide">
+            <span className="text-sm text-ink">{widgetCopy.mobileTitle}</span>
+            <HelpLink entryId="widget-android-pin" />
+            {MOBILE_WIDGETS.map((widget) => {
+              const state = pinStates?.find((item) => item.id === widget.id) ?? null;
+              return (
+                <div
+                  key={widget.id}
+                  className="flex flex-col gap-1 rounded-md border border-line bg-surface p-2"
+                  data-role="mobile-widget-row"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm text-ink">
+                        {widget.label}
+                        <span className="ml-1 text-xs text-muted">{widget.size}</span>
+                      </span>
+                      <span className="truncate text-xs text-muted">{widget.description}</span>
                     </span>
-                    <span className="truncate text-xs text-muted">{widget.description}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    {state?.added === true && (
-                      <span className="text-xs text-muted" data-role="widget-added">
-                        {widgetCopy.added}
-                      </span>
-                    )}
-                    {state?.disabled === true && (
-                      <span className="text-xs text-danger-strong" data-role="widget-disabled">
-                        {widgetCopy.disabled}
-                      </span>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      aria-label={widgetCopy.pinAria(widget.label)}
-                      loading={pinPending === widget.id}
-                      disabled={pinPending !== null && pinPending !== widget.id}
-                      onClick={() => void addWidget(widget.id)}
-                    >
-                      {widgetCopy.pinButton}
-                    </Button>
-                  </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {state?.added === true && (
+                        <span className="text-xs text-muted" data-role="widget-added">
+                          {widgetCopy.added}
+                        </span>
+                      )}
+                      {state?.disabled === true && (
+                        <span className="text-xs text-danger-strong" data-role="widget-disabled">
+                          {widgetCopy.disabled}
+                        </span>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={widgetCopy.pinAria(widget.label)}
+                        loading={pinPending === widget.id}
+                        disabled={pinPending !== null && pinPending !== widget.id}
+                        onClick={() => void addWidget(widget.id)}
+                      >
+                        {widgetCopy.pinButton}
+                      </Button>
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <>
-          <label className="flex min-h-tap items-center justify-between gap-3 text-sm text-ink">
-            <span className="flex min-w-0 flex-col">
-              <span>{widgetCopy.floatingTitle}</span>
-              <span className="truncate text-xs text-muted">{widgetCopy.floatingDescription}</span>
-            </span>
-            {canUseWidget() ? (
-              <span className="flex shrink-0 gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={widgetCopy.showAria}
-                  onClick={() =>
-                    void showWidget(settings.widgetVariant).then((ok) => {
-                      if (ok) toast.success(widgetCopy.shownToast);
-                      else toast.error(widgetCopy.showFailed);
-                    })
-                  }
-                >
-                  {widgetCopy.showButton}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={widgetCopy.hideAria}
-                  onClick={() => void hideWidget().then(() => toast.success(widgetCopy.hiddenToast))}
-                >
-                  {widgetCopy.hideButton}
-                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <>
+            <label className="flex min-h-tap items-center justify-between gap-3 text-sm text-ink">
+              <span className="flex min-w-0 flex-col">
+                <span>{widgetCopy.floatingTitle}</span>
+                <span className="truncate text-xs text-muted">{widgetCopy.floatingDescription}</span>
               </span>
-            ) : (
-              <span className="text-xs text-muted">{widgetCopy.desktopOnly}</span>
-            )}
-          </label>
-          <Field label={widgetCopy.variantLabel}>
-            <Select
-              value={settings.widgetVariant}
-              onValueChange={(value) => {
-                void onPatch({ widgetVariant: value as WidgetVariant }).then(() => {
-                  if (canUseWidget()) void showWidget(value);
-                });
-              }}
-            >
-              <SelectTrigger aria-label={widgetCopy.variantLabel}>
-                <span>{WIDGET_VARIANT_LABEL[settings.widgetVariant]}</span>
-              </SelectTrigger>
-              <SelectContent>
-                {WIDGET_VARIANTS.map((variant) => (
-                  <SelectItem key={variant} value={variant}>
-                    {WIDGET_VARIANT_LABEL[variant]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </>
-      )}
-      {canUseWidget() && (
-        <StatusLine dataRole="tray-status">{widgetCopy.trayStatus(trayStatus)}</StatusLine>
-      )}
-      <SwitchField
-        label={widgetCopy.tomorrowLabel}
-        description={widgetCopy.tomorrowDescription}
-        checked={settings.tomorrowPreview}
-        onCheckedChange={(checked) => void onPatch({ tomorrowPreview: checked })}
-        ariaLabel={widgetCopy.tomorrowLabel}
-      />
-      <SwitchField
-        label={widgetCopy.semesterCountdownLabel}
-        description={widgetCopy.semesterCountdownDescription}
-        checked={settings.semesterCountdown}
-        onCheckedChange={(checked) => void onPatch({ semesterCountdown: checked })}
-        ariaLabel={widgetCopy.semesterCountdownLabel}
-      />
-      <SwitchField
-        label={widgetCopy.holidayCountdownLabel}
-        description={widgetCopy.holidayCountdownDescription}
-        checked={settings.holidayCountdown}
-        onCheckedChange={(checked) => void onPatch({ holidayCountdown: checked })}
-        ariaLabel={widgetCopy.holidayCountdownLabel}
-      />
-      <Field
-        label={widgetCopy.backgroundLabel}
-        help={hasMobileWidgets() ? widgetCopy.backgroundHelpMobile : widgetCopy.backgroundHelpDesktop}
-      >
-        <Select
-          value={settings.widgetBackground}
-          onValueChange={(value) => void onPatch({ widgetBackground: value as WidgetBackground })}
+              {canUseWidget() ? (
+                <span className="flex shrink-0 gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={widgetCopy.showAria}
+                    onClick={() =>
+                      void showWidget(settings.widgetVariant).then((ok) => {
+                        if (ok) toast.success(widgetCopy.shownToast);
+                        else toast.error(widgetCopy.showFailed);
+                      })
+                    }
+                  >
+                    {widgetCopy.showButton}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={widgetCopy.hideAria}
+                    onClick={() => void hideWidget().then(() => toast.success(widgetCopy.hiddenToast))}
+                  >
+                    {widgetCopy.hideButton}
+                  </Button>
+                </span>
+              ) : (
+                <span className="text-xs text-muted">{widgetCopy.desktopOnly}</span>
+              )}
+            </label>
+            <Field label={widgetCopy.variantLabel}>
+              <Select
+                value={settings.widgetVariant}
+                onValueChange={(value) => {
+                  void onPatch({ widgetVariant: value as WidgetVariant }).then(() => {
+                    if (canUseWidget()) void showWidget(value);
+                  });
+                }}
+              >
+                <SelectTrigger aria-label={widgetCopy.variantLabel}>
+                  <span>{WIDGET_VARIANT_LABEL[settings.widgetVariant]}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  {WIDGET_VARIANTS.map((variant) => (
+                    <SelectItem key={variant} value={variant}>
+                      {WIDGET_VARIANT_LABEL[variant]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </>
+        )}
+        {canUseWidget() && (
+          <StatusLine dataRole="tray-status">{widgetCopy.trayStatus(trayStatus)}</StatusLine>
+        )}
+        <Field
+          label={widgetCopy.backgroundLabel}
+          help={hasMobileWidgets() ? widgetCopy.backgroundHelpMobile : widgetCopy.backgroundHelpDesktop}
         >
-          <SelectTrigger aria-label={widgetCopy.backgroundLabel}>
-            <span>{WIDGET_LABEL[settings.widgetBackground]}</span>
-          </SelectTrigger>
-          <SelectContent>
-            {WIDGET_BACKGROUNDS.map((background) => (
-              <SelectItem key={background} value={background}>
-                {WIDGET_LABEL[background]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+          <Select
+            value={settings.widgetBackground}
+            onValueChange={(value) => void onPatch({ widgetBackground: value as WidgetBackground })}
+          >
+            <SelectTrigger aria-label={widgetCopy.backgroundLabel}>
+              <span>{WIDGET_LABEL[settings.widgetBackground]}</span>
+            </SelectTrigger>
+            <SelectContent>
+              {WIDGET_BACKGROUNDS.map((background) => (
+                <SelectItem key={background} value={background}>
+                  {WIDGET_LABEL[background]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      </SettingsSection>
+      <SettingsSection title={widgetCopy.contentTitle}>
+        <SwitchField
+          label={widgetCopy.tomorrowLabel}
+          description={widgetCopy.tomorrowDescription}
+          checked={settings.tomorrowPreview}
+          onCheckedChange={(checked) => void onPatch({ tomorrowPreview: checked })}
+          ariaLabel={widgetCopy.tomorrowLabel}
+        />
+        <SwitchField
+          label={widgetCopy.semesterCountdownLabel}
+          description={widgetCopy.semesterCountdownDescription}
+          checked={settings.semesterCountdown}
+          onCheckedChange={(checked) => void onPatch({ semesterCountdown: checked })}
+          ariaLabel={widgetCopy.semesterCountdownLabel}
+        />
+        <SwitchField
+          label={widgetCopy.holidayCountdownLabel}
+          description={widgetCopy.holidayCountdownDescription}
+          checked={settings.holidayCountdown}
+          onCheckedChange={(checked) => void onPatch({ holidayCountdown: checked })}
+          ariaLabel={widgetCopy.holidayCountdownLabel}
+        />
+      </SettingsSection>
     </>
   );
 }
