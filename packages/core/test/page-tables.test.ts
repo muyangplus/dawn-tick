@@ -161,7 +161,7 @@ test('课表在 iframe 里也能识别', () => {
 });
 
 test('解析某校真实课表单元格（校园+教室、教师、周次）', () => {
-  // 取自真实页面：属性顺序为 rowspan 在前，教室写作「石湖  石C6-403」，周次写作「(1-2节)1-15周」
+  // 结构取自真实页面，姓名为占位：属性顺序为 rowspan 在前，教室写作「石湖  石C6-403」，周次写作「(1-2节)1-15周」
   const page = `<table id="kbgrid_table_0" class="table table-hover table-bordered text-center timetable1"><tbody>
     <tr><td colspan="9"><div class="timetable_title"><h6 class="pull-left">2026-2027学年第1学期</h6>学生甲的课表</div></td></tr>
     <tr><td><span class="time">时间段</span></td><td><span class="time">节次</span></td><td><span class="time">星期一</span></td><td><span class="time">星期二</span></td><td><span class="time">星期三</span></td></tr>
