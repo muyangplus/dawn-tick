@@ -234,6 +234,20 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         goTo: { page: 'devices', group: 'storage', label: '本地存储' },
       },
       {
+        id: 'free-time',
+        title: '和同学对比空闲时间',
+        summary: '添加同学的课表分享文件，查看都没课的时段',
+        keywords: ['空闲', '没课', '同学', '约时间', '对比', '共同', '分享文件'],
+        steps: [
+          '请同学在「设备与同步 → 本地存储」点「分享课表（只读文件）」，把文件发给你。',
+          '进入「设置 → 学期设置」，点「对比空闲时间」，再点「添加分享文件」。',
+          '按周查看每天都没课的时段；取消勾选可暂时不计入某位同学。',
+          '同学的课表只存在本机，不进备份与同步，也不会成为你的学期。',
+          '同学改课后要重新导出文件。',
+        ],
+        goTo: { page: 'settings', group: 'semesters', label: '学期设置' },
+      },
+      {
         id: 'db-corrupt',
         title: '数据库损坏与修复',
         summary: '损坏时停止写入，从最近快照恢复',

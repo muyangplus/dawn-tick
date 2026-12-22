@@ -1,5 +1,7 @@
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupModule, type BackupPayload } from './backup.ts';
+import type { SemesterSnapshot } from './repository.ts';
 import type { Storage } from './storage.ts';
+import { isValidTimeZone } from './time.ts';
 import type { CourseRow, CourseScheduleRow, SemesterRow, TimeSlotRow } from './types.ts';
 
 export const SHARE_FORMAT = 'dawn-tick-share';
@@ -93,6 +95,76 @@ export function parseShare(text: string): SharePayload {
     timeSlots: list(payload.timeSlots),
     courses: list(payload.courses),
     schedules: list(payload.schedules),
+  };
+}
+
+const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 真实存在的日期：`2026-02-30` 这类会被 Date 顺延，往返后对不上。 */
+function isDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+
+/**
+ * 分享文件当作只读学期快照用，不落库：交给 `expandInputOf` 就能展开课次。
+ * 学期不合法时报错，格式不对的行跳过。
+ */
+export function shareSnapshot(share: SharePayload): SemesterSnapshot {
+  const { semester } = share;
+  if (
+    !isDate(semester.start_date) ||
+    !Number.isInteger(semester.total_weeks) ||
+    semester.total_weeks < 1 ||
+    typeof semester.time_zone !== 'string' ||
+    !isValidTimeZone(semester.time_zone)
+  ) {
+    throw new Error('分享文件的学期信息不完整');
+  }
+  const sync = { created_at: 0, updated_at: 0, deleted_at: null, rev: 0, dirty: 0 };
+  const isPeriod = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 1;
+  const isClock = (value: unknown): boolean => typeof value === 'string' && CLOCK_RE.test(value);
+  const courses = share.courses.filter((row) => typeof row?.id === 'string' && typeof row.name === 'string');
+  const courseIds = new Set(courses.map((row) => row.id));
+  return {
+    semester: { ...semester, ...sync, user_id: '', is_active: 0 },
+    slots: share.timeSlots
+      .filter((row) => isPeriod(row?.period_no) && isClock(row.start_time) && isClock(row.end_time) && row.start_time < row.end_time)
+      .map((row) => ({ ...row, ...sync })),
+    courses: courses.map((row) => ({ ...row, ...sync })),
+    schedules: share.schedules
+      .filter(
+        (row) =>
+          courseIds.has(row?.course_id) &&
+          isPeriod(row.day_of_week) &&
+          isPeriod(row.period_start) &&
+          isPeriod(row.period_end) &&
+          Number.isInteger(row.weeks_mask) &&
+          (row.start_time == null || isClock(row.start_time)) &&
+          (row.end_time == null || isClock(row.end_time)) &&
+          (row.start_time == null || row.end_time == null || row.start_time < row.end_time),
+      )
+      .map((row) => ({ ...row, ...sync })),
+    events: [],
+  };
+}
+
+function pick<T extends object>(row: T, keys: readonly (keyof T)[]): T {
+  return Object.fromEntries(keys.filter((key) => row?.[key] !== undefined).map((key) => [key, row[key]])) as T;
+}
+
+/** 只留算课次时间要用的列：教师、地点、备注与文件里多出的内容都不带。 */
+export function trimShareToTimes(share: SharePayload): SharePayload {
+  return {
+    ...share,
+    semester: pick(share.semester, ['id', 'name', 'start_date', 'total_weeks', 'time_zone']),
+    timeSlots: share.timeSlots.map((row) => pick(row, ['id', 'semester_id', 'period_no', 'start_time', 'end_time'])),
+    courses: share.courses.map((row) => pick(row, ['id', 'semester_id', 'name'])),
+    schedules: share.schedules.map((row) =>
+      pick(row, ['id', 'course_id', 'day_of_week', 'period_start', 'period_end', 'weeks_mask', 'start_time', 'end_time']),
+    ),
   };
 }
 
