@@ -18,7 +18,8 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       className={cn(
         'dt-tab-motion inline-flex min-h-tap items-center justify-center rounded-full px-4 text-sm text-muted',
-        'data-[state=active]:bg-surface data-[state=active]:text-primary-strong data-[state=active]:shadow-sm',
+        'data-[state=active]:bg-surface data-[state=active]:font-semibold data-[state=active]:text-primary-strong data-[state=active]:shadow-sm',
+        'data-[state=active]:ring-1 data-[state=active]:ring-primary-strong',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong',
         className,
       )}

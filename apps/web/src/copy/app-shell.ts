@@ -38,7 +38,6 @@ export const appShellCopy = {
     mainAria: '主导航',
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
-    shortcuts: '快捷键：/ 搜索 · ← → 平移一屏 · T 回到今天',
   },
 
   toolbar: {

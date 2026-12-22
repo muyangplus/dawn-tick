@@ -78,7 +78,11 @@ import { addMenuCopy } from '../src/copy/home-add-menu.ts';
 import { ImportFlow } from '../src/screens/import/import-flow-view.tsx';
 import { MiniShell } from '../src/mini/shell.tsx';
 import { ExamWidgetBody } from '../src/mini/exam.tsx';
-import { AppSidebar } from '../src/components/nav.tsx';
+import { AppSidebar, DESKTOP_NAV } from '../src/components/nav.tsx';
+import { PAGE_SHORTCUTS, pageShortcut, shortcutGroups } from '../src/lib/shortcuts.ts';
+import { shortcutsCopy } from '../src/copy/shortcuts.ts';
+import { appDiagnosticsCopy } from '../src/copy/app-diagnostics.ts';
+import { diagnosticsInfoCopy } from '../src/copy/diagnostics-info.ts';
 import { shouldShowTomorrow, tomorrowPreviewLessons } from '../src/mini/tomorrow.ts';
 import { toastSaved } from '../src/screens/settings/file-export.ts';
 import { BUSY_TIMEOUT_MS, busySnapshot, runBusy } from '../src/lib/busy.ts';
@@ -323,6 +327,21 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     container
       .querySelector<HTMLElement>('[data-role="settings-nav-item"][aria-current="page"]')
       ?.getAttribute('data-group') ?? '';
+  /** 点当前分组里的「复制诊断信息」，返回写进剪贴板的内容；剪贴板用完还原 */
+  const copyDiagnostics = async (): Promise<string> => {
+    const original = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let copied = '';
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied = text; } },
+    });
+    view.container.querySelector<HTMLElement>('[data-role="copy-diagnostics"]')?.click();
+    await waitFor(() => copied !== '');
+    await flush(4);
+    if (original === undefined) Reflect.deleteProperty(window.navigator, 'clipboard');
+    else Object.defineProperty(window.navigator, 'clipboard', original);
+    return copied;
+  };
   const gotoSettings = async (): Promise<void> => {
     clickByText(view.container, '设置');
     await flush(12);
@@ -529,18 +548,31 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 't', bubbles: true }));
   await flush(30);
   check('快捷键 T 回到以今天开头的窗口', windowStartOf() === todayText, windowStartOf());
-  // 快捷键说明只在侧栏保留一处，且方向键是「平移一屏」不是「切周」
-  // 冒烟跑在移动端断点（不渲染侧栏），这里单独挂一次侧栏核对文案
+  // 冒烟跑在移动端断点（不渲染侧栏），这里单独挂一次侧栏核对入口
   let sidebarAssistant = 0;
+  let sidebarShortcuts = 0;
   const sidebar = mount(
-    <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => (sidebarAssistant += 1)} />,
+    <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => (sidebarAssistant += 1)} onShortcuts={() => (sidebarShortcuts += 1)} />,
   );
   await flush(4);
   const sidebarText = sidebar.container.querySelector('[data-role="app-sidebar"]')?.textContent ?? '';
+  const shortcutEntries = [...sidebar.container.querySelectorAll<HTMLElement>('[data-role="open-shortcuts"]')];
+  shortcutEntries[0]?.click();
   check(
-    '快捷键说明只在侧栏一处且方向键说法正确',
-    sidebarText.includes('快捷键：/ 搜索 · ← → 平移一屏 · T 回到今天'),
-    sidebarText.slice(-40),
+    '侧栏底部有唯一的快捷键入口，点击打开快捷键',
+    shortcutEntries.length === 1 &&
+      (shortcutEntries[0]?.textContent ?? '').includes(shortcutsCopy.title) &&
+      sidebarShortcuts === 1,
+    `入口 ${shortcutEntries.length} 处，点击=${sidebarShortcuts}`,
+  );
+  const sidebarKeys = [...sidebar.container.querySelectorAll('nav [aria-keyshortcuts]')].map(
+    (item) => `${(item.textContent ?? '').trim()}=${item.getAttribute('aria-keyshortcuts') ?? ''}`,
+  );
+  check(
+    'Alt + 数字的顺序与桌面侧栏一致',
+    DESKTOP_NAV.map((item) => item.id).join('/') === PAGE_SHORTCUTS.join('/') &&
+      sidebarKeys.join('/') === DESKTOP_NAV.map((item) => `${item.label}=${pageShortcut(item.id)}`).join('/'),
+    sidebarKeys.join(' / ') || '(无)',
   );
   const sidebarHelp = [...sidebar.container.querySelectorAll('button')].find(
     (item) => (item.textContent ?? '').trim() === '帮助',
@@ -553,11 +585,35 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (sidebarEntry?.textContent ?? '').trim() === assistantPanelCopy.title && sidebarAssistant === 1,
     `${sidebarEntry?.textContent ?? '(无)'} 点击=${sidebarAssistant}`,
   );
-  sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} />);
+  sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} onShortcuts={() => {}} />);
   await flush(4);
   check('渠道不提供 AI 时侧栏没有助手入口', sidebar.container.querySelector('[data-role="open-assistant"]') === null, '');
   sidebar.root.unmount();
   sidebar.container.remove();
+
+  // 全局快捷键：Alt + 数字切页，? 打开快捷键弹窗，弹窗打开时背景不切页
+  const pressKey = async (init: KeyboardEventInit): Promise<void> => {
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    await flush(16);
+  };
+  const currentPage = (): string =>
+    (view.container.querySelector('[data-role="bottom-nav"] [aria-current="true"]')?.textContent ?? '').trim();
+  const shortcutsDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="shortcuts-dialog"]');
+  await pressKey({ key: '2', code: 'Digit2', altKey: true });
+  check('Alt+2 切到日程', currentPage() === '日程' && windowNav() === null, currentPage());
+  await pressKey({ key: '1', code: 'Digit1', altKey: true });
+  check('Alt+1 切回课表', currentPage() === '课表' && windowNav() !== null, currentPage());
+  await pressKey({ key: '?', code: 'Slash', shiftKey: true });
+  const shortcutRows = shortcutsDialog()?.querySelectorAll('[data-role="shortcut-row"]').length ?? 0;
+  check(
+    '按 ? 打开快捷键弹窗并列出全部快捷键',
+    shortcutRows === shortcutGroups().reduce((sum, group) => sum + group.rows.length, 0),
+    `${shortcutRows} 行`,
+  );
+  await pressKey({ key: '2', code: 'Digit2', altKey: true });
+  check('快捷键弹窗打开时 Alt+2 不切页', shortcutsDialog() !== null && currentPage() === '课表', currentPage());
+  await pressKey({ key: 'Escape', code: 'Escape' });
+  check('Esc 关闭快捷键弹窗，仍在课表页', shortcutsDialog() === null && currentPage() === '课表', currentPage());
 
   // P2-06：周模式与日模式同一份边界口径 —— 第 1 周的「上一屏」置灰、窗口不再越过学期边界
   const navButton = (label: '上一屏' | '下一屏'): HTMLButtonElement | null =>
@@ -2854,6 +2910,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(6);
   await openDeviceGroup('诊断与维护');
   const logBlock = view.container.querySelector('[data-role="log-settings"]');
+  const maintenanceInfo = await copyDiagnostics();
+  check('诊断与维护可复制诊断信息', maintenanceInfo.startsWith(diagnosticsInfoCopy.heading), maintenanceInfo.slice(0, 40) || '(空)');
   // 诊断日志弹窗：直接查看/复制，不依赖文件导出（安卓导出失败时的兜底）
   const diagnosticsOpen = view.container.querySelector<HTMLElement>('[data-role="diagnostics-open"]');
   diagnosticsOpen?.click();
@@ -2865,6 +2923,31 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       diagnosticsDialog.querySelector('[data-role="diagnostics-log-copy"]') !== null &&
       diagnosticsDialog.querySelector('[data-role="diagnostics-log-text"]') !== null,
     diagnosticsDialog === null ? '(未打开弹窗)' : '',
+  );
+  // 弹窗打开时的提示：挂在 body 才不会被蒙版盖住，点它也不算点了弹窗外面
+  diagnosticsDialog?.querySelector<HTMLElement>('[data-role="diagnostics-log-copy"]')?.click();
+  const copyToast = (): HTMLElement | null =>
+    [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find((item) =>
+      [appDiagnosticsCopy.copiedToast, appDiagnosticsCopy.copyFailed].some((text) => (item.textContent ?? '').includes(text)),
+    ) ?? null;
+  await waitFor(() => copyToast() !== null);
+  const toaster = copyToast()?.closest<HTMLElement>('[data-sonner-toaster]') ?? null;
+  check(
+    '弹窗打开时提示挂在应用外壳之外',
+    toaster !== null && document.querySelector('[data-role="app-shell"]') !== null && toaster.closest('[data-role="app-shell"]') === null,
+    toaster === null ? '(没有提示)' : '',
+  );
+  check('弹窗打开时提示可接收指针', toaster?.style.pointerEvents === 'auto', toaster?.style.pointerEvents ?? '(没有提示)');
+  // Radix 等到随后的 click 才判定「点了外面」：只发 pointerdown 断言不出问题
+  const pressTarget = copyToast();
+  pressTarget?.dispatchEvent(pointerEvent('pointerdown', { pointerId: 61, button: 0 }));
+  pressTarget?.dispatchEvent(pointerEvent('pointerup', { pointerId: 61, button: 0 }));
+  pressTarget?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await flush(8);
+  check(
+    '点提示不关闭诊断日志弹窗',
+    toaster !== null && document.querySelector('[data-role="diagnostics-log-dialog"]') !== null,
+    toaster === null ? '(没有提示)' : '',
   );
   const diagnosticsClose = [...(diagnosticsDialog?.querySelectorAll<HTMLElement>('button') ?? [])].find((item) =>
     (item.textContent ?? '').includes('关闭'),
@@ -4054,6 +4137,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         (helpBlock.compareDocumentPosition(appBlock) & window.Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
     (helpBlock?.textContent ?? '').slice(0, 60),
   );
+  const newIssueLink = helpBlock?.querySelector('[data-role="new-issue-link"]') ?? null;
+  check(
+    '关于卡片：「反馈问题」打开 GitHub 模板选择页',
+    (newIssueLink?.getAttribute('href') ?? '').endsWith('/issues/new/choose'),
+    newIssueLink?.getAttribute('href') ?? '(无)',
+  );
+  const aboutInfo = await copyDiagnostics();
+  check('关于可复制诊断信息', aboutInfo.startsWith(diagnosticsInfoCopy.heading), aboutInfo.slice(0, 40) || '(空)');
   const creditItems = [...(creditsBlock?.querySelectorAll('li') ?? [])].map((item) => item.textContent ?? '');
   check(
     '关于卡片：应用与版本 + 致谢与第三方声明',
