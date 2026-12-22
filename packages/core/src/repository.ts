@@ -2,7 +2,7 @@ import { DEFAULT_COURSE_COLOR } from './colors.ts';
 import { builtinHolidays, builtinWorkdays } from './holidays.ts';
 import { hasWeek } from './weeks.ts';
 import type { Storage } from './storage.ts';
-import { expand, holidaySourceRank, type ExpandCourse, type ExpandDayKind, type ExpandInput, type ExpandReschedule, type ExpandSchedule, type ExpandTimeSlot, type Occurrence } from './expand.ts';
+import { expand, holidaySourceRank, type ExpandCourse, type ExpandDayKind, type ExpandInput, type ExpandReschedule, type ExpandSchedule, type ExpandSemester, type ExpandTimeSlot, type Occurrence } from './expand.ts';
 import type {
   CourseRow,
   CourseScheduleRow,
@@ -315,6 +315,8 @@ export interface ReminderData {
   events: EventRow[];
   dayKinds: ExpandDayKind[];
   timeZone: string;
+  semester: ExpandSemester;
+  timeSlots: ExpandTimeSlot[];
 }
 
 /** 装载提醒计算所需的一切：展开后的课次、提醒规则、日程与日期判定。 */
@@ -340,5 +342,7 @@ export async function loadReminderData(
     events,
     dayKinds: [...(input.dayKinds ?? [])],
     timeZone: input.semester.time_zone,
+    semester: input.semester,
+    timeSlots: [...input.timeSlots],
   };
 }
