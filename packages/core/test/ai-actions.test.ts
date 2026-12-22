@@ -641,7 +641,7 @@ test('update_period：只改上课时间，补齐前导零', async () => {
 test('update_period：参数校验', async () => {
   const context = await seeded();
   await rejectsArg(context, 'update_period', {}, '缺少参数 period');
-  await rejectsArg(context, 'update_period', { period: 21, start: '08:00' }, '参数 period 不能大于 20');
+  await rejectsArg(context, 'update_period', { period: 41, start: '08:00' }, '参数 period 不能大于 40');
   await rejectsArg(context, 'update_period', { period: 7, start: '16:00' }, '没有第 7 节');
   await rejectsArg(context, 'update_period', { period: 2 }, '没有要修改的时间');
   await rejectsArg(context, 'update_period', { period: 2, end: '08:55' }, '下课时间要晚于上课时间');
@@ -680,11 +680,12 @@ test('add_period：参数校验', async () => {
 
   await context.storage.collection<SemesterRow>('semesters').put(semesterRow({ id: 'sem-full', name: '满节', is_active: 0 }));
   const slots = context.storage.collection<TimeSlotRow>('time_slots');
-  for (let period = 1; period <= 20; period += 1) {
-    const hour = String(period + 2).padStart(2, '0');
-    await slots.put({ ...timeSlotRow(period, `${hour}:00`, `${hour}:45`), id: `full-${period}`, semester_id: 'sem-full' });
+  for (let period = 1; period <= 40; period += 1) {
+    const hour = String(Math.floor((period - 1) / 2) + 3).padStart(2, '0');
+    const [from, to] = period % 2 === 1 ? ['00', '25'] : ['30', '55'];
+    await slots.put({ ...timeSlotRow(period, `${hour}:${from}`, `${hour}:${to}`), id: `full-${period}`, semester_id: 'sem-full' });
   }
-  await rejectsArg(context, 'add_period', { semesterId: 'sem-full', start: '23:00', end: '23:30' }, '节次不能超过 20 节');
+  await rejectsArg(context, 'add_period', { semesterId: 'sem-full', start: '23:00', end: '23:30' }, '节次不能超过 40 节');
 });
 
 test('add_period：同一计划里两次追加，执行时各自接在当时的最后一节后', async () => {
@@ -727,8 +728,8 @@ test('add_period：执行时数据已变、参数不再成立时那一步失败'
 
 test('delete_period：有课排着时拒绝，空出来后可删', async () => {
   const context = await seeded();
-  await rejectsArg(context, 'delete_period', { period: 6 }, '第 6 节还排着 1 个课程时段，先调整这些时段');
-  await rejectsArg(context, 'delete_period', { period: 2 }, '第 2 节还排着 1 个课程时段，先调整这些时段');
+  await rejectsArg(context, 'delete_period', { period: 6 }, '第 6 节还有 1 条排课、调课或实验，先调整这些安排');
+  await rejectsArg(context, 'delete_period', { period: 2 }, '第 2 节还有 1 条排课、调课或实验，先调整这些安排');
   await rejectsArg(context, 'delete_period', { period: 9 }, '没有第 9 节');
   await rejectsArg(context, 'delete_period', {}, '缺少参数 period');
 
@@ -901,7 +902,7 @@ test('update_schedule：没给的字段沿用原值（含周次与教室）', as
   const updated = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
   assert.deepEqual(
     [updated.day_of_week, updated.period_start, updated.period_end, updated.weeks_mask, updated.weeks_raw, updated.room],
-    [2, 1, 2, weeksToMask(weekRange(1, 16)), null, 'R1'],
+    [2, 1, 2, weeksToMask(weekRange(1, 16)), '1-16周', 'R1'],
   );
 });
 
