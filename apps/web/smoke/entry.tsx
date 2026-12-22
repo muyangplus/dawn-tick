@@ -12,6 +12,7 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
+  maskToWeeks,
   setPresetOverride,
   toBase64Utf8,
   updateSemester,
@@ -26,6 +27,8 @@ import {
   type AiChatReply,
   type AiChatRequest,
   type AiClient,
+  type CourseRow,
+  type CourseScheduleRow,
   type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
@@ -107,6 +110,7 @@ import {
   reminderActionIds,
   takeDue,
 } from '../src/lib/reminder-actions.ts';
+import { formatPeriodRange } from '../src/lib/format.ts';
 import {
   PRESET_CONTENT_META_KEY,
   PRESET_SNAPSHOT_META_KEY,
@@ -5195,12 +5199,29 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const openedSurface = document.querySelector('[data-role="adjust-dialog"]');
     const switchedExam = clickByText(document.body, '改为考试');
     await flush(10);
-    // 原日期要落在这节课真正上课的那天：默认的今天（周日）没有课，按课次的星期取本周那一天
-    const lessonDay = WEEKDAY_LABELS.findIndex((label) =>
-      (document.querySelector('[data-role="adjust-dialog"] [aria-label="课次"]')?.textContent ?? '').includes(label),
+    // 原日期要落在这节课真正上课的那天：默认的今天（周日）没有课，按选中课次的星期与周次取第一次课
+    const probeStorage = validatedStorage(await openIndexedDbStorage());
+    const lessonText = document.querySelector('[data-role="adjust-dialog"] [aria-label="课次"]')?.textContent ?? '';
+    const activeSemester = (await probeStorage.collection<SemesterRow>('semesters').getAll()).find(
+      (row) => row.deleted_at === null && row.is_active === 1,
     );
+    const courseText = document.querySelector('[data-role="adjust-dialog"] [aria-label="课程"]')?.textContent ?? '';
+    const pickedCourses = (await probeStorage.collection<CourseRow>('courses').getAll()).filter(
+      (row) => row.deleted_at === null && row.semester_id === activeSemester?.id && row.name === courseText.trim(),
+    );
+    const pickedSchedule = (await probeStorage.collection<CourseScheduleRow>('course_schedules').getAll()).find(
+      (row) =>
+        row.deleted_at === null &&
+        pickedCourses.some((course) => course.id === row.course_id) &&
+        lessonText.trim() === `${WEEKDAY_LABELS[row.day_of_week - 1]} ${formatPeriodRange(row.period_start, row.period_end)}`,
+    );
+    const firstWeek = pickedSchedule === undefined ? 1 : (maskToWeeks(pickedSchedule.weeks_mask)[0] ?? 1);
+    const sourceDay =
+      activeSemester === undefined || pickedSchedule === undefined
+        ? ''
+        : addDays(weekStart(activeSemester.start_date), (firstWeek - 1) * 7 + pickedSchedule.day_of_week - 1);
     const sourceInput = document.querySelector<HTMLInputElement>('input[aria-label="原日期"]');
-    if (sourceInput !== null) setInputValue(sourceInput, addDays(weekStart(sourceInput.value), lessonDay));
+    if (sourceInput !== null && sourceDay !== '') setInputValue(sourceInput, sourceDay);
     await flush(8);
     const examDateInput = document.querySelector<HTMLInputElement>('input[aria-label="考试日期"]');
     const examDate = examDateInput?.value ?? '';
@@ -5212,7 +5233,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     submitExam?.click();
     await flush(24);
     const toasts = document.body.textContent ?? '';
-    const probeStorage = validatedStorage(await openIndexedDbStorage());
     const rows = await probeStorage.collection<Record<string, unknown>>('events').getAll();
     const examRow = rows.find((row) => row['type'] === 'exam' && row['on_date'] === examDate && row['deleted_at'] === null);
     const removedRow = rows.find(
@@ -5243,7 +5263,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         removedRow !== undefined,
       `提示=${toasts.includes('已改为考试') ? '有' : '无'} / 考试=${
         examRow === undefined ? '无' : String(examRow['on_date'])
-      } / 移除记录=${removedRow === undefined ? '无' : '有'}`,
+      } / 移除记录=${removedRow === undefined ? '无' : '有'} / 课次=${courseText} ${lessonText} / 原日期=${sourceDay}`,
     );
   }
 
