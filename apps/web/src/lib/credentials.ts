@@ -7,7 +7,7 @@ import { PLUGIN_NAMES, loadPlugin, type SecretStorePlugin } from './plugins.ts';
 import { appBackupCopy } from '../copy/app-backup.ts';
 
 /**
- * 本机机密的加密存储：WebDAV 密码与 AI 密钥。
+ * 本机机密的加密存储：WebDAV 密码、AI 密钥，以及外部服务（MCP）的令牌与环境变量。
  *
  * 存储形态：设置键里放自描述信封 `enc:v1:<Base64 密文>`，密文由平台密钥加解密：
  * - Windows（Tauri）走 DPAPI `CryptProtectData`，密文只能在同一台机器、同一个 Windows
@@ -17,7 +17,8 @@ import { appBackupCopy } from '../copy/app-backup.ts';
  * 兼容旧数据：读到没有信封前缀的值就按旧版明文处理，加密能力可用时立刻加密并写回；
  * 平台确实没有加密能力（纯浏览器）时保留明文，并由界面显式提示「本平台不支持加密」。
  *
- * 边界：只认识 `webdav_password` 与 `ai_api_key` 两个键，没有密钥生命周期管理；两者都不参与备份导出。
+ * 边界：按键读写的只有 `webdav_password` 与 `ai_api_key`；外部服务的机密由 `sealText` 封好后存进
+ * `mcp_servers_v1`。没有密钥生命周期管理，三者都不参与备份导出。
  */
 
 /** 设置键，与 core `settings.ts` 的 `webdav_password` 逐字一致；改名等于丢密码。 */
@@ -175,6 +176,23 @@ export interface WebdavPasswordInfo {
   /** 可读说明（界面直接展示）；正常态为 null */
   message: string | null;
   encryptionAvailable: boolean;
+}
+
+/** 加密一段文本供调用方自行存放；本平台没有加密能力时原样返回，`encrypted` 为 false。失败抛可读错误。 */
+export async function sealText(plaintext: string): Promise<{ value: string; encrypted: boolean }> {
+  if (plaintext === '') return { value: '', encrypted: true };
+  if (!(await isEncryptionAvailable())) {
+    // 明文恰好以信封前缀开头时读回会被当成密文
+    if (isSecretEnvelope(plaintext)) throw new Error(ENCRYPTION_UNAVAILABLE_TEXT);
+    return { value: plaintext, encrypted: false };
+  }
+  try {
+    return { value: sealSecret(await (await requireStore()).encrypt(plaintext)), encrypted: true };
+  } catch (cause: unknown) {
+    const reason = errorMessage(cause);
+    logError('credentials', '机密加密失败', { error: reason });
+    throw new Error(appBackupCopy.credentials.encryptFailed(reason));
+  }
 }
 
 /** 解密任意存储值（信封透明）；旧版明文原样返回。失败抛可读错误。 */
