@@ -69,7 +69,7 @@ export interface PresetSnapshot {
   schemaVersion: number;
   generatedAt?: string;
   /** 预设文件清单（id / path / sha256）；adapters（{ 文件名: sha256 }）也在快照里并参与哈希，本模块只保存不执行。 */
-  sources: { timetables: unknown[]; systems: unknown[]; adapters?: Record<string, string> };
+  sources: { timetables: unknown[]; systems: unknown[]; holidays?: unknown; adapters?: Record<string, string> };
   /** 索引（原 presets/index.json 的学校索引 + 系统引用），与清单同源同版本。 */
   /** 旧快照没有该字段，取索引会报可读错误。 */
   index?: PresetIndex;

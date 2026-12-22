@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGithubMirror, normalizeGithubMirror } from '../src/github-mirror.ts';
+import { GITHUB_MIRRORS, checkGithubMirror, normalizeGithubMirror } from '../src/github-mirror.ts';
 import { DEFAULT_SETTINGS, readSettings, writeSettings } from '../src/settings.ts';
 import { createStorage } from './kit/index.ts';
 
@@ -40,6 +40,17 @@ test('镜像地址校验：空值与 https 地址通过', () => {
 test('镜像地址校验：协议、账号、查询串与片段不合法时给出原因', () => {
   for (const [value, reason] of INVALID) {
     assert.match(String(checkGithubMirror(value)), reason, value);
+  }
+});
+
+test('内置镜像列表非空、不重复，每条都是规范化后的合法地址', () => {
+  assert.ok(GITHUB_MIRRORS.length > 0);
+  assert.equal(new Set(GITHUB_MIRRORS).size, GITHUB_MIRRORS.length);
+  for (const mirror of GITHUB_MIRRORS) {
+    // 空串也能通过校验，但它表示直连，不能进列表
+    assert.notEqual(mirror, '');
+    assert.equal(checkGithubMirror(mirror), null, mirror);
+    assert.equal(normalizeGithubMirror(mirror), mirror);
   }
 });
 

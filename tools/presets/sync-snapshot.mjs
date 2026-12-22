@@ -146,6 +146,8 @@ function verifySnapshot(snapshot, snapshotPath) {
   }
   if (!Array.isArray(sources.timetables)) fail('快照的 sources.timetables 应为数组');
   if (!Array.isArray(sources.systems)) fail('快照的 sources.systems 应为数组');
+  // 内置放假安排直接读快照，缺了应用无法启动
+  if (!Array.isArray(sources.holidays) || sources.holidays.length === 0) fail('快照的 sources.holidays 应为非空数组');
 
   // 内嵌索引：2026 配置合并后它就是原 presets/index.json 的全部信息，必须存在且是生成物。
   // 字段级校验由 core / Web 端负责，这里只守「新结构的快照一定带它」这一条。
@@ -289,7 +291,8 @@ export function syncSnapshot(options) {
     `内容清单：作息表 ${snapshot.sources.timetables.length} 个` +
       `（${snapshot.sources.timetables.map((item) => item.id).join('、')}）` +
       `，教务系统 ${snapshot.sources.systems.length} 个` +
-      `（${snapshot.sources.systems.map((item) => item.id).join('、')}）`,
+      `（${snapshot.sources.systems.map((item) => item.id).join('、')}）` +
+      `，放假安排 ${snapshot.sources.holidays.map((item) => item.year).join('、')} 年`,
   );
   note(
     `内嵌索引：学校 ${info.index.schools.length} 个、系统 ${info.index.systems.length} 个` +
