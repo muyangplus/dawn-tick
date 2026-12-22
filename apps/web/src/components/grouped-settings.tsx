@@ -172,15 +172,15 @@ export function GroupedSettings({
               data-group={group.id}
               aria-current={selected ? 'page' : undefined}
               className={cn(
-                'dt-nav-item flex min-h-tap items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-muted',
-                selected && 'bg-surface-muted',
+                'dt-nav-item flex min-h-tap items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left',
+                selected ? 'dt-selected' : 'hover:bg-surface-muted',
               )}
               onClick={() => setActiveId(group.id)}
             >
-              {group.icon !== undefined && <group.icon className="size-4 shrink-0 text-ink" aria-hidden />}
+              {group.icon !== undefined && <group.icon className={cn('size-4 shrink-0', !selected && 'text-ink')} aria-hidden />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-ink">{group.title}</span>
-                <span className="block truncate text-[11px] leading-tight text-muted">{group.summary}</span>
+                <span className="block truncate text-[11px] font-normal leading-tight text-muted">{group.summary}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted desktop:hidden" aria-hidden />
             </button>

@@ -42,6 +42,7 @@
   --color-page: var(--dt-bg);
   --color-surface: var(--dt-surface);
   --color-surface-muted: var(--dt-surface-muted);
+  --color-selected: var(--dt-selected);
   --color-line: var(--dt-border);
   --color-line-strong: var(--dt-border-strong);
   --color-ink: var(--dt-text);
@@ -72,6 +73,7 @@
     --dt-bg: #fff7f2;
     --dt-surface: #ffffff;
     --dt-surface-muted: #fffbf9;
+    --dt-selected: #ffede9;
     --dt-border: #f0e4dc;
     --dt-border-strong: #9a8b84;
     --dt-text: #1f1b24;
@@ -592,7 +594,31 @@
       color var(--dt-motion-fast) ease-out;
   }
 
-  /* 底栏选中项顶部 2px 指示条：只做 scaleX / opacity，不参与布局 */
+  /* 导航与列表的当前项：浅主色底 + 左侧指示条 + 加粗，不只靠颜色区分 */
+  .dt-selected {
+    position: relative;
+    background-color: var(--dt-selected);
+    color: var(--dt-text);
+    font-weight: 600;
+  }
+
+  .dt-selected::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--dt-primary-strong);
+    pointer-events: none;
+  }
+
+  .dt-selected > svg:first-child {
+    color: var(--dt-primary-strong);
+  }
+
+  /* 底栏选中项顶部指示条：只做 scaleX / opacity，不参与布局 */
   .dt-nav-bottom {
     position: relative;
   }
@@ -602,8 +628,8 @@
     position: absolute;
     top: 2px;
     left: 50%;
-    width: 20px;
-    height: 2px;
+    width: 28px;
+    height: 3px;
     border-radius: 999px;
     background: currentColor;
     opacity: 0;

@@ -7,6 +7,8 @@ export interface ColorTokens {
   bg: string;
   surface: string;
   surfaceMuted: string;
+  /** 选中项底色：上面的文字用 text / muted，图标与指示条用 primaryStrong */
+  selected: string;
   border: string;
   borderStrong: string;
   text: string;
@@ -54,6 +56,7 @@ function build(base: BaseColors): ColorTokens {
     bg: base.bg,
     surface: base.surface,
     surfaceMuted: mix(base.bg, base.surface, 0.5),
+    selected: mix(base.surface, base.primary, 0.12),
     border: base.border,
     borderStrong: ensureContrast(base.border, base.surface, AA_LARGE),
     text: base.text,

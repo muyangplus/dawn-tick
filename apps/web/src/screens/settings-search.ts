@@ -1,4 +1,5 @@
 import { featureVisible } from '../channel.ts';
+import { diagnosticsInfoCopy } from '../copy/diagnostics-info.ts';
 import { snapshotsCopy } from '../copy/backup-snapshots.ts';
 import { maintenanceCopy } from '../copy/backup-maintenance.ts';
 import { storageCopy } from '../copy/backup-storage.ts';
@@ -101,7 +102,7 @@ function settingsIndex(): GroupIndex[] {
     device('update', devicesCopy.groupUpdate, [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),
     device('webdav', devicesCopy.groupWebdav, [webdavCopy.urlLabel, webdavCopy.syncOnStart, webdavCopy.syncDaily, webdavCopy.keepHistory]),
     device('lan', devicesCopy.groupLan, [lanSyncPanelCopy.discoverTitle, lanSyncPanelCopy.peerLabel]),
-    device('maintenance', devicesCopy.groupMaintenance, [maintenanceCopy.logTitle, maintenanceCopy.logLevel, maintenanceCopy.checkPreset]),
+    device('maintenance', devicesCopy.groupMaintenance, [diagnosticsInfoCopy.copyButton, maintenanceCopy.logTitle, maintenanceCopy.logLevel, maintenanceCopy.checkPreset]),
     device('about', devicesCopy.groupAbout, [aboutCopy.helpTitle, aboutCopy.appTitle, aboutCopy.creditsTitle]),
   ];
 }

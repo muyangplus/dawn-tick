@@ -34,6 +34,11 @@ test('两页的设置都能搜到，写明所在位置', () => {
   assert.ok(backup?.where.includes('设备与同步'));
 });
 
+test('「复制诊断信息」能搜到，指向诊断与维护', () => {
+  assert.ok(places(searchSettings('复制诊断信息')).includes('devices/maintenance/复制诊断信息'));
+  assert.ok(places(searchSettings('诊断信息')).includes('devices/maintenance/复制诊断信息'));
+});
+
 test('分组标题对上时列出分组本身，不带具体项', () => {
   const hit = searchSettings(settingsPageCopy.groups.reminders)[0];
   assert.equal(hit?.label, settingsPageCopy.groups.reminders);

@@ -191,7 +191,7 @@ export function DevicesView({
 
     maintenance: <MaintenanceCard storage={storage} settings={settings} onPatch={onPatch} />,
 
-    about: <AboutCard />,
+    about: <AboutCard storage={storage} settings={settings} />,
   };
 
   const groups: SettingsGroup[] = GROUP_META.map((meta) => ({

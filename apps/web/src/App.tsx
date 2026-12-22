@@ -11,8 +11,11 @@ import type { SettingTarget } from './screens/settings-search.ts';
 import { openGroupOf, type GroupOpenRequest } from './components/grouped-settings.tsx';
 import { installBackHandlers } from './lib/back-dispatch.ts';
 import { useBackHandler, useRootBackHandler } from './lib/use-back.ts';
+import { busySnapshot } from './lib/busy.ts';
+import { matchShortcut } from './lib/shortcuts.ts';
 import { LessonDetail } from './components/lesson-detail.tsx';
 import { SearchDialog } from './components/search-dialog.tsx';
+import { ShortcutsDialog } from './components/shortcuts-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
@@ -84,6 +87,8 @@ export function App() {
     }
     setView('help');
   };
+  const openPage = useRef<(page: NavId) => void>(setView);
+  openPage.current = (page) => (page === 'help' ? enterHelp() : setView(page));
   const openHelpEntry = (entryId: string): void => {
     groupJumpSeq.current += 1;
     setHelpFocus({ id: entryId, nonce: groupJumpSeq.current });
@@ -113,6 +118,7 @@ export function App() {
   /** 恢复入口（错误页、首次回退页、回退警告条）的「打开日志」：直接看日志，不落文件 */
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const logDialog = <DiagnosticsLogDialog open={logDialogOpen} onClose={() => setLogDialogOpen(false)} />;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const breakpoint = useBreakpoint();
   const isDesktop = breakpoint === 'desktop';
   /** 通用扫一扫：打开相机、结果面板与「扫到配对信息后跳设备页」的跨页状态 */
@@ -159,20 +165,24 @@ export function App() {
       ) {
         return;
       }
+      const action = matchShortcut(event);
+      if (action === null || busySnapshot() !== null) return;
       // 弹窗打开时背景不动：/ 不叠第二层搜索、←/→ 与 T 不翻背景
       // Esc 归 `lib/back-dispatch.ts` 统一处理
       if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]') !== null) return;
       // 日模式 ←/→ 翻一天；周模式平移一屏（设置里的天数）。T 回到今天
-      if (event.key === 'ArrowLeft') {
+      if (action.kind === 'prev') {
         if (dayMode) session.stepDayBy(-1);
         else session.shiftWindow(-settings.viewDays);
-      } else if (event.key === 'ArrowRight') {
+      } else if (action.kind === 'next') {
         if (dayMode) session.stepDayBy(1);
         else session.shiftWindow(settings.viewDays);
-      } else if (event.key === 't' || event.key === 'T') session.backToToday();
-      else if (event.key === '/') {
+      } else if (action.kind === 'today') session.backToToday();
+      else {
         event.preventDefault();
-        actions.setSearchOpen(true);
+        if (action.kind === 'search') actions.setSearchOpen(true);
+        else if (action.kind === 'shortcuts') setShortcutsOpen(true);
+        else openPage.current(action.page);
       }
     };
     globalThis.addEventListener('keydown', onKeyDown);
@@ -411,7 +421,8 @@ export function App() {
       {isDesktop && (
         <AppSidebar
           current={view}
-          onSelect={(id) => (id === 'help' ? enterHelp() : setView(id))}
+          onSelect={(id) => openPage.current(id)}
+          onShortcuts={() => setShortcutsOpen(true)}
           appName={appShellCopy.appName}
           subtitle={appShellCopy.sidebarSubtitle(data.semester.name, data.week)}
           onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
@@ -529,6 +540,8 @@ export function App() {
         semesterId={data.semester.id}
         onPick={(hit) => void actions.pickSearchHit(hit)}
       />
+
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
       {/* 通用扫一扫：配对信息转交设备页，其它文本留在结果面板 */}
       <ScanFlow

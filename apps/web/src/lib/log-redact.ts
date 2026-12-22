@@ -30,7 +30,11 @@ export function pathForLog(path: string | null | undefined): string | null {
 
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s()<>"'，。）]+/gi;
 
-/** 报错文本里夹带的链接（如 `error sending request for url (…)`）逐个折成协议与主机。 */
+/** Windows 用户名可以带空格、括号与撇号：后面没有下级目录时宁可多折一段，也不漏出名字。 */
+const WINDOWS_HOME_IN_TEXT = /[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/:*?"<>|\n，。]+/gi;
+const UNIX_HOME_IN_TEXT = /(?<![\w.~-])\/(?:Users|home)\/(?:[^/\s"'，。：:）)]+(?: [^/\s"'，。：:）)]+){0,2}(?=\/)|[^/\s"'，。：:）)]+)/g;
+
+/** 报错文本里夹带的链接逐个折成协议与主机，用户主目录折成 `~`。 */
 export function textForLog(text: string): string {
-  return text.replace(URL_IN_TEXT, (match) => urlForLog(match));
+  return text.replace(URL_IN_TEXT, (match) => urlForLog(match)).replace(WINDOWS_HOME_IN_TEXT, '~').replace(UNIX_HOME_IN_TEXT, '~');
 }

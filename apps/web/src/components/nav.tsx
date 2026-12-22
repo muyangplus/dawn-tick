@@ -7,13 +7,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Keyboard,
   Sparkles,
-  Sun,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '../lib/cn.ts';
 import { isCollapsed, rememberCollapsed } from '../lib/collapse-store.ts';
+import { pageShortcut } from '../lib/shortcuts.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
+import { shortcutsCopy } from '../copy/shortcuts.ts';
+import { Kbd } from './ui/kbd.tsx';
 
 export type NavId = 'timetable' | 'schedule' | 'settings' | 'devices' | 'help';
 
@@ -44,6 +47,7 @@ export function AppSidebar({
   appName,
   subtitle,
   onAssistant,
+  onShortcuts,
 }: {
   current: NavId;
   onSelect: (id: NavId) => void;
@@ -51,6 +55,7 @@ export function AppSidebar({
   subtitle: string;
   /** 打开 AI 助手；null 表示当前渠道不提供 */
   onAssistant: (() => void) | null;
+  onShortcuts: () => void;
 }) {
   // 折叠状态按设备记在本地，不进数据库与同步
   const [collapsed, setCollapsed] = useState(() => isCollapsed('sidebar'));
@@ -99,11 +104,12 @@ export function AppSidebar({
               type="button"
               aria-current={active}
               aria-label={collapsed ? item.label : undefined}
+              aria-keyshortcuts={pageShortcut(item.id)}
               onClick={() => onSelect(item.id)}
               className={cn(
                 'dt-nav-item flex min-h-tap items-center gap-3 rounded-md px-3 text-sm',
                 collapsed && 'w-11 justify-center px-0',
-                active ? 'bg-surface-muted font-medium text-primary-strong' : 'text-ink hover:bg-surface-muted',
+                active ? 'dt-selected' : 'text-ink hover:bg-surface-muted',
               )}
             >
               <Icon className="size-4" aria-hidden />
@@ -128,10 +134,18 @@ export function AppSidebar({
         )}
       </nav>
       {!collapsed && (
-        <div className="mt-auto flex items-center gap-1 text-xs text-muted">
-          <Sun className="size-3" aria-hidden />
-          {appShellCopy.nav.shortcuts}
-        </div>
+        <button
+          type="button"
+          data-role="open-shortcuts"
+          aria-label={shortcutsCopy.openAria}
+          aria-keyshortcuts="?"
+          onClick={onShortcuts}
+          className="dt-nav-item mt-auto flex min-h-tap items-center gap-2 rounded-md px-3 text-xs text-muted hover:bg-surface-muted"
+        >
+          <Keyboard className="size-4" aria-hidden />
+          <span className="flex-1 text-left">{shortcutsCopy.title}</span>
+          <Kbd>?</Kbd>
+        </button>
       )}
     </aside>
   );
@@ -155,7 +169,7 @@ export function BottomNav({ current, onSelect }: { current: NavId; onSelect: (id
             onClick={() => onSelect(item.id)}
             className={cn(
               'dt-nav-bottom flex min-h-tap flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px]',
-              active ? 'text-primary-strong' : 'text-muted',
+              active ? 'font-semibold text-primary-strong' : 'text-muted',
             )}
           >
             <Icon className="size-5" aria-hidden />
