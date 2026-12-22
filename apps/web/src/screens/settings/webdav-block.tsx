@@ -16,6 +16,7 @@ import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine, type StatusMessage, type StatusTone } from '../../components/ui/status-line.tsx';
 import { registerPendingRestart } from '../../pending-restart.ts';
 import { useAction } from '../../lib/action.ts';
+import { useTextDraft } from '../../lib/use-text-draft.ts';
 import {
   ENCRYPTION_UNAVAILABLE_TEXT,
   readWebdavPassword,
@@ -81,6 +82,8 @@ export function WebdavBlock({
   onSnapshotsChanged,
 }: WebdavBlockProps) {
   const davAction = useAction();
+  const url = useTextDraft(settings.webdavUrl, (webdavUrl) => onPatch({ webdavUrl }));
+  const user = useTextDraft(settings.webdavUser, (webdavUser) => onPatch({ webdavUser }));
   const [davStatus, setDavStatus] = useState<StatusMessage | null>(null);
   const [davConfirmOpen, setDavConfirmOpen] = useState(false);
   const [passwordInfo, setPasswordInfo] = useState<WebdavPasswordInfo | null>(null);
@@ -105,11 +108,11 @@ export function WebdavBlock({
     };
   }, [storage]);
 
-  /** 每次请求都现取密码：刚提交的密码要立即用于测试连接 / 上传下载。 */
+  /** 每次请求都现取：刚提交的地址、用户名与密码要立即用于测试连接 / 上传下载。 */
   function davSettings(): DavSettings {
     return {
-      webdavUrl: settings.webdavUrl,
-      webdavUser: settings.webdavUser,
+      webdavUrl: url.current(),
+      webdavUser: user.current(),
       webdavPassword: passwordRef.current,
       webdavHistory: settings.webdavHistory,
     };
@@ -144,8 +147,14 @@ export function WebdavBlock({
     });
   }
 
-  async function testDav(): Promise<void> {
+  async function commitDrafts(): Promise<void> {
+    await url.commit();
+    await user.commit();
     await commitPassword();
+  }
+
+  async function testDav(): Promise<void> {
+    await commitDrafts();
     setDavStatus(said(copy.testing));
     const result = await davAction.run({
       scope: 'sync',
@@ -177,7 +186,7 @@ export function WebdavBlock({
   }
 
   async function uploadDav(): Promise<void> {
-    await commitPassword();
+    await commitDrafts();
     setDavStatus(null);
     await davAction.run({
       scope: 'sync',
@@ -201,7 +210,7 @@ export function WebdavBlock({
 
   /** 下载并应用：先备份本机再覆盖 */
   async function downloadDav(mode: ApplyMode): Promise<void> {
-    await commitPassword();
+    await commitDrafts();
     setDavConfirmOpen(false);
     setDavStatus(null);
     await davAction.run({
@@ -248,16 +257,14 @@ export function WebdavBlock({
       >
         <Input
           data-role="webdav-url"
-          value={settings.webdavUrl}
+          {...url.input}
           placeholder="https://dav.example.com/dav/DawnTick"
-          onChange={(event) => void onPatch({ webdavUrl: event.target.value })}
         />
       </Field>
       <Field label={copy.userLabel}>
         <Input
           data-role="webdav-user"
-          value={settings.webdavUser}
-          onChange={(event) => void onPatch({ webdavUser: event.target.value })}
+          {...user.input}
         />
       </Field>
       <Field label={copy.passwordLabel} hint={copy.passwordHint}>
@@ -309,7 +316,7 @@ export function WebdavBlock({
           variant="secondary"
           aria-label={copy.testLabel}
           loading={davAction.busy}
-          disabled={!davConfigured(settings)}
+          disabled={!davConfigured({ webdavUrl: url.input.value })}
           onClick={() => void testDav()}
         >
           {copy.testButton}
@@ -319,7 +326,7 @@ export function WebdavBlock({
           variant="secondary"
           aria-label={copy.uploadLabel}
           loading={davAction.busy}
-          disabled={!davConfigured(settings)}
+          disabled={!davConfigured({ webdavUrl: url.input.value })}
           onClick={() => void uploadDav()}
         >
           {copy.uploadButton}
@@ -328,7 +335,7 @@ export function WebdavBlock({
           size="sm"
           variant="secondary"
           aria-label={copy.downloadLabel}
-          disabled={davAction.busy || !davConfigured(settings)}
+          disabled={davAction.busy || !davConfigured({ webdavUrl: url.input.value })}
           onClick={() => setDavConfirmOpen(true)}
         >
           {copy.downloadButton}
