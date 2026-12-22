@@ -32,15 +32,13 @@ internal object ClassSessionController {
         val muted = ClassSessionStore.isMuted(context)
         if (active.isEmpty()) {
             if (muted) unmute(context)
+            // 时间被拨回上课前时，到点还要能再静音
+            ClassSessionStore.setHandledStart(context, 0L)
             return
         }
         val start = active.maxOf { it.start }
-        if (muted) {
-            ClassSessionStore.setHandledStart(context, start)
-            return
-        }
-        // 没有授权时不记为已处理：授权后同一次课仍能静音
-        if (ClassSessionStore.handledStart(context) == start || !canMute(context)) return
+        // 每次课只处理一次：用户中途关掉勿扰，要到下一次课才再打开。没有授权时不记，授权后仍能静音
+        if (start <= ClassSessionStore.handledStart(context) || !canMute(context)) return
         ClassSessionStore.setHandledStart(context, start)
         val manager = notificationManager(context)
         // 安卓 15 起各应用的勿扰规则互相独立；更早的系统只有一个开关，用户已经开着就不接管
@@ -55,7 +53,9 @@ internal object ClassSessionController {
         // 上课期间用户改成了别的勿扰模式：保留用户的选择
         val ours = ownsRule() ||
             notificationManager(context).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
-        // 恢复失败时保留标记，下个时刻再试；授权被收回时系统已撤销本应用的规则
+        // 安卓 14 及更早收回授权后勿扰仍开着：保留标记，重新授权时再恢复。15 起系统会撤销本应用的规则
+        if (!canMute(context) && !ownsRule()) return
+        // 恢复失败时同样保留标记，下个时刻再试
         if (ours && canMute(context) && !setFilter(context, NotificationManager.INTERRUPTION_FILTER_ALL)) return
         ClassSessionStore.setMuted(context, false)
         NativeLog.info(context, SCOPE, "ClassSessionController 下课，已恢复勿扰")

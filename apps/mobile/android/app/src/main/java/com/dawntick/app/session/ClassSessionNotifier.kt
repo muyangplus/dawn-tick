@@ -33,6 +33,8 @@ internal object ClassSessionNotifier {
         }
         val signature = "${session.start}|${session.end}|${session.title}|${session.body}"
         if (signature == shown) return
+        // 没有通知权限时系统直接丢弃，不抛异常：不记为已展示，授权后再补上
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_dawntick)

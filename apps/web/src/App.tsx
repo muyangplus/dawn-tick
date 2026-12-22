@@ -123,7 +123,7 @@ export function App() {
     }
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
-  useClassSessions(data, settings);
+  useClassSessions(data, settings, session.fallback);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
