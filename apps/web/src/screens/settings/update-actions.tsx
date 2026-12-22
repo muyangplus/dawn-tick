@@ -31,6 +31,8 @@ import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import { RollbackDialog } from './update-rollback.tsx';
 import type { UpdateCheckApi } from './use-update-check.ts';
+import { openPendingUpdate, useUpdateBadge } from '../../lib/update-badge.ts';
+import { updateNoticeCopy } from '../../copy/update-notice.ts';
 import { updateSettingsCopy } from '../../copy/update-settings.ts';
 
 export interface UpdateActionsProps {
@@ -51,6 +53,7 @@ export interface UpdateActionsProps {
  */
 export function UpdateActions({ storage, settings, onPatch, update }: UpdateActionsProps) {
   const ignoredVersion = useIgnoredUpdateVersion();
+  const pendingVersion = useUpdateBadge();
   /** 打开「接收测试版更新」前的警告：测试版可能不稳定，确认后才写设置 */
   const [betaWarningOpen, setBetaWarningOpen] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
@@ -112,6 +115,14 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           )}
           <UpdateInstallKindLine platform={platform} />
         </div>
+        {pendingVersion !== null && (
+          <div className="flex flex-wrap items-center gap-2" data-role="update-pending">
+            <span className="text-sm font-medium text-ink">{updateNoticeCopy.available(pendingVersion)}</span>
+            <Button size="sm" variant="secondary" data-role="update-pending-open" onClick={() => void openPendingUpdate()}>
+              {updateNoticeCopy.open}
+            </Button>
+          </div>
+        )}
         {CHANNEL !== 'dev' ? (
           <SwitchField
             label={updateSettingsCopy.receiveBetaLabel}

@@ -9,7 +9,7 @@ export const updateDialogCopy = {
   source: (source: string, fallbackFrom: string | null) =>
     fallbackFrom === null ? `下载源 ${source}` : `下载源 ${source}（${fallbackFrom} 不可用，已回退）`,
   notesLink: '详细说明',
-  notesSummary: '发布说明',
+  notesCount: (title: string, count: number) => `${title} ${count}`,
   ignoredNote: '已忽略此版本',
   unavailable: (reason: string) => fail('自动更新', reason, '请到发布页下载'),
   installKind: (label: string) => `版本类型：${label}`,
