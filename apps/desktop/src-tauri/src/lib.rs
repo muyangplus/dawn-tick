@@ -150,8 +150,12 @@ pub fn run() {
     if empty > 0 {
         log_warn("backup", format!("已清理空快照 count={empty}"));
     }
-    if let Some(notice) = repair_database(&data_dir()) {
-        set_recovery_notice(notice);
+    let repaired = repair_database(&data_dir());
+    // 排队的换位置请求：上面的恢复与自检先作用在原位置，再把结果搬过去
+    let moved = apply_pending_move();
+    let notices: Vec<String> = [repaired, moved].into_iter().flatten().collect();
+    if !notices.is_empty() {
+        set_recovery_notice(notices.join("\n"));
     }
 
     // 旧的 window.json 不再使用（窗口几何改存数据库），顺手清掉

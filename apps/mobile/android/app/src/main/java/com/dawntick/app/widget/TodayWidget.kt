@@ -11,5 +11,6 @@ class TodayWidget : AppWidgetProvider() {
         for (id in appWidgetIds) {
             manager.updateAppWidget(id, WidgetRenderer.buildToday(context, read, id))
         }
+        WidgetAlarm.schedule(context, read.snapshot)
     }
 }

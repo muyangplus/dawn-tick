@@ -27,6 +27,13 @@ export function registerPendingRestart(source: PendingRestartSource): void {
   emit();
 }
 
+/** 撤销一项：改动在重启前又改了回去。 */
+export function clearPendingRestartSource(source: PendingRestartSource): void {
+  if (!current.includes(source)) return;
+  current = current.filter((item) => item !== source);
+  emit();
+}
+
 /** 重启后（或测试收尾）清空登记。 */
 export function clearPendingRestart(): void {
   if (current.length === 0) return;

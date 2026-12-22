@@ -48,6 +48,7 @@ class SchoolWindowPlugin : Plugin() {
             return
         }
         NativeLog.debug(context, "import", "SchoolWindow.open Intent 已构造 target=SchoolWebActivity")
+        SchoolPayloadHolder.clear()
 
         try {
             startActivityForResult(call, intent, "onSchoolWindowResult")
@@ -61,15 +62,13 @@ class SchoolWindowPlugin : Plugin() {
 
     @ActivityCallback
     fun onSchoolWindowResult(call: PluginCall, result: ActivityResult) {
-        val payload = if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringExtra("payload") ?: ""
-        } else {
-            ""
-        }
+        // 取消时也取一次，清掉可能残留的内容
+        val submitted = SchoolPayloadHolder.take()
+        val payload = if (result.resultCode == Activity.RESULT_OK) submitted else ""
         NativeLog.info(
             context,
             "import",
-            "SchoolWindow 教务窗口已关闭 resultCode=${result.resultCode} payloadBytes=${payload.length}",
+            "SchoolWindow 教务窗口已关闭 resultCode=${result.resultCode} payloadLength=${payload.length}",
         )
         call.resolve(JSObject().put("payload", payload))
     }

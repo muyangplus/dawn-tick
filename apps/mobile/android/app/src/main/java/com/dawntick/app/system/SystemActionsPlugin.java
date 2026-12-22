@@ -14,6 +14,7 @@ import android.provider.Settings;
 
 import com.dawntick.app.R;
 import com.dawntick.app.diag.NativeLog;
+import com.dawntick.app.reminder.ReminderNotifier;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -34,8 +35,6 @@ import java.util.Locale;
 @CapacitorPlugin(name = "SystemActions")
 public class SystemActionsPlugin extends Plugin {
 
-    /** 课前提醒走本地通知插件创建的渠道；静音判断按这个渠道看。 */
-    private static final String NOTIFY_CHANNEL_ID = "default";
     /** readNativeLog 未传 maxBytes 时的默认读取量（与 NativeLog 默认值一致）。 */
     private static final int DEFAULT_LOG_BYTES = 256 * 1024;
 
@@ -235,9 +234,10 @@ public class SystemActionsPlugin extends Plugin {
         }
     }
 
+    /** 静音判断看提醒实际投递的渠道；还没投递过提醒时渠道不存在，返回 null。 */
     private NotificationChannel readNotifyChannel(NotificationManager manager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null;
-        return manager.getNotificationChannel(NOTIFY_CHANNEL_ID);
+        return manager.getNotificationChannel(ReminderNotifier.CHANNEL_ID);
     }
 
     /** 系统是否还会弹通知权限弹窗：false 且申请过就是「永久拒绝」。 */
