@@ -186,6 +186,7 @@ import { runCourseEventCases } from './course-events.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runShareTargetCases } from './share-target.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
+import { runSystemCalendarCases } from './system-calendar.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -8913,6 +8914,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runAssistantCases(check);
   await runFreeTimeCases(check);
   await runShareTargetCases(check);
+  await runSystemCalendarCases(check);
 
   return results;
 }

@@ -13,7 +13,7 @@ import type { ReminderKind } from './reminder-actions.ts';
  *   `school/SchoolWindowPlugin.kt`、`widget/WidgetRefreshPlugin.kt`、
  *   `install/ApkInstallerPlugin.kt`、`share/FileSharePlugin.kt`、`lan/LanSyncPlugin.kt`、
  *   `reminder/ReminderActionsPlugin.kt`、`secret/SecretStorePlugin.kt`、`ai/AiStreamPlugin.kt`、
- *   `quick/QuickActionsPlugin.kt`、`share/ShareTargetPlugin.kt`；
+ *   `quick/QuickActionsPlugin.kt`、`share/ShareTargetPlugin.kt`、`calendar/SystemCalendarPlugin.kt`；
  * - 两端对照表见 `apps/mobile/docs/plugins.contract.md`。改方法名或返回字段时三处一起改
  *   （本文件、Java/Kotlin 实现、契约文档），否则 JS 侧只会静默拿到 `undefined`；
  * - `apps/web/test/plugins.test.ts` 静态核对方法名与文档，Android 编译在打包机上另跑。
@@ -33,6 +33,7 @@ export const PLUGIN_NAMES = {
   aiStream: 'AiStream',
   quickActions: 'QuickActions',
   shareTarget: 'ShareTarget',
+  systemCalendar: 'SystemCalendar',
 } as const;
 
 /** 插件名联合类型。 */
@@ -68,6 +69,7 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.aiStream]: ['start', 'cancel'],
   [PLUGIN_NAMES.quickActions]: ['take'],
   [PLUGIN_NAMES.shareTarget]: ['take'],
+  [PLUGIN_NAMES.systemCalendar]: ['access', 'requestAccess', 'replaceAll', 'clear'],
 } as const satisfies Record<PluginName, readonly string[]>;
 
 /** 安卓侧的原生系统动作插件（打开链接、电池优化白名单、通知状态）。 */
@@ -328,6 +330,31 @@ export interface ShareTargetPlugin {
   take(): Promise<{ type?: string; text?: string; name?: string; mimeType?: string; data?: string }>;
   /** 应用已打开时又收到分享；事件不带内容，收到后调用 `take`。 */
   addListener(eventName: 'shareReceived', listener: () => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 写进系统日历的一条日程；全天日程的起止是 UTC 零点。 */
+export interface SystemCalendarEvent {
+  /** 由全部内容拼成：原生侧据此判断哪些没变 */
+  key: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  timeZone: string;
+  location: string;
+  description: string;
+}
+
+/** 系统日历插件（Android）：只读写本应用建的「晓刻」日历。 */
+export interface SystemCalendarPlugin {
+  /** 日历权限状态：`granted` / `denied` / `prompt` / `prompt-with-rationale`；只读，不弹窗。 */
+  access(): Promise<{ state?: string }>;
+  /** 没有权限时弹系统授权框，返回授权后的状态。 */
+  requestAccess(): Promise<{ state?: string }>;
+  /** 让「晓刻」日历与 `events` 一致，没有日历时先建；没有权限或写入失败时 reject。 */
+  replaceAll(options: { events: readonly SystemCalendarEvent[] }): Promise<{ added?: number; removed?: number }>;
+  /** 删除「晓刻」日历；本来就没有时 `removed: false`。 */
+  clear(): Promise<{ removed?: boolean }>;
 }
 
 /**

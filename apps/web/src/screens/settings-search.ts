@@ -2,6 +2,8 @@ import { featureVisible } from '../channel.ts';
 import { diagnosticsInfoCopy } from '../copy/diagnostics-info.ts';
 import { snapshotsCopy } from '../copy/backup-snapshots.ts';
 import { freeTimeCopy } from '../copy/free-time.ts';
+import { systemCalendarCopy } from '../copy/system-calendar.ts';
+import { systemCalendarAvailable } from '../lib/system-calendar.ts';
 import { maintenanceCopy } from '../copy/backup-maintenance.ts';
 import { storageCopy } from '../copy/backup-storage.ts';
 import { transferCopy } from '../copy/backup-transfer.ts';
@@ -83,7 +85,7 @@ function settingsIndex(): GroupIndex[] {
       widgetCopy.semesterCountdownLabel,
       widgetCopy.holidayCountdownLabel,
     ]),
-    page('time', groups.time, [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel]),
+    page('time', groups.time, [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : [])]),
     ...(featureVisible('ai')
       ? [
           page('ai', groups.ai, [

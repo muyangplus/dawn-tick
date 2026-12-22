@@ -234,6 +234,19 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         goTo: { page: 'devices', group: 'storage', label: '本地存储' },
       },
       {
+        id: 'system-calendar',
+        title: '写入手机系统日历（安卓）',
+        summary: '课程、实验与考试写进单独的「晓刻」日历',
+        keywords: ['系统日历', '日历', '日历应用', '写入', '手表', '桌面日历', 'Android', '安卓'],
+        steps: [
+          '进入「设置 → 时间与日程」，打开「写入手机系统日历」，允许使用日历。',
+          '日历里看不到时，在日历应用的日历列表里勾选「晓刻」。',
+          '改课、调课或切换学期后自动更新。在系统日历里不能修改这些日程。',
+          '不需要时关闭开关，「晓刻」日历随之删除。卸载晓刻前也要先关闭，否则日历会留在手机里。',
+        ],
+        goTo: { page: 'settings', group: 'time', label: '时间与日程' },
+      },
+      {
         id: 'free-time',
         title: '和同学对比空闲时间',
         summary: '添加同学的课表分享文件，查看都没课的时段',

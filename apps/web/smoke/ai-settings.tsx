@@ -169,7 +169,12 @@ async function aiCardCases(check: Check): Promise<void> {
 async function timeZoneSwitchCase(check: Check): Promise<void> {
   const patches: Array<Partial<AppSettings>> = [];
   const view = mount(
-    <TimeCard settings={{ ...DEFAULT_SETTINGS, autoTimeZone: false }} onPatch={async (patch) => void patches.push(patch)} />,
+    <TimeCard
+      settings={{ ...DEFAULT_SETTINGS, autoTimeZone: false }}
+      onPatch={async (patch) => void patches.push(patch)}
+      storage={validatedStorage(new MemoryStorage())}
+      semesterId={null}
+    />,
   );
   await flush(4);
   const control = view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${timeCopy.autoTimeZone}"]`);
