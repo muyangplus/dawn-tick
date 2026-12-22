@@ -146,6 +146,7 @@ function settingValue(key: SettingKey, raw: unknown, current: AppSettings): unkn
     throw new AiArgError(`${key} 应在 ${min}-${max} 之间`);
   }
   if (key === 'timeZone' && !isValidTimeZone(raw as string)) throw new AiArgError(`无效的时区 ${String(raw)}`);
+  if (key === 'nightlyPreviewTime' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw as string)) throw new AiArgError('nightlyPreviewTime 应为 HH:MM');
   return raw;
 }
 

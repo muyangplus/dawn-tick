@@ -261,7 +261,7 @@ test('update_settings 可改每晚预告的开关与时间', async () => {
   assert.deepEqual([current['nightlyPreview'], current['nightlyPreviewTime']], [false, '21:00']);
 });
 
-test('update_settings 的 nightlyPreviewTime 不合法时在确认前拒绝', { todo: '目前解析放行，确认后写入才报错' }, async () => {
+test('update_settings 的 nightlyPreviewTime 不合法时在确认前拒绝', async () => {
   for (const time of ['25:00', '9:00', '晚上九点']) {
     await assert.rejects(parse('update_settings', { nightlyPreviewTime: time }, fakeHost()), argError(/HH:MM/), time);
   }
