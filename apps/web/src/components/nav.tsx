@@ -7,6 +7,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -42,11 +43,14 @@ export function AppSidebar({
   onSelect,
   appName,
   subtitle,
+  onAssistant,
 }: {
   current: NavId;
   onSelect: (id: NavId) => void;
   appName: string;
   subtitle: string;
+  /** 打开 AI 助手；null 表示当前渠道不提供 */
+  onAssistant: (() => void) | null;
 }) {
   // 折叠状态按设备记在本地，不进数据库与同步
   const [collapsed, setCollapsed] = useState(() => isCollapsed('sidebar'));
@@ -107,6 +111,21 @@ export function AppSidebar({
             </button>
           );
         })}
+        {onAssistant !== null && (
+          <button
+            type="button"
+            data-role="open-assistant"
+            aria-label={collapsed ? appShellCopy.nav.assistant : undefined}
+            onClick={onAssistant}
+            className={cn(
+              'dt-nav-item flex min-h-tap items-center gap-3 rounded-md px-3 text-sm text-ink hover:bg-surface-muted',
+              collapsed && 'w-11 justify-center px-0',
+            )}
+          >
+            <Sparkles className="size-4" aria-hidden />
+            {!collapsed && appShellCopy.nav.assistant}
+          </button>
+        )}
       </nav>
       {!collapsed && (
         <div className="mt-auto flex items-center gap-1 text-xs text-muted">

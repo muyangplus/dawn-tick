@@ -1,6 +1,5 @@
 /** 设置 → WebDAV 云同步，以及 `webdav.ts` 返回给界面的错误与状态。 */
 export const webdavCopy = {
-  title: 'WebDAV 云同步',
   urlLabel: 'WebDAV 地址',
   urlHelp: '填完整目录地址，例如 https://dav.example.com/remote.php/dav/files/me/DawnTick',
   userLabel: '用户名',

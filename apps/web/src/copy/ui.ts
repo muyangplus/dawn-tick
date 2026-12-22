@@ -1,5 +1,5 @@
 /**
- * 基础组件文案：弹窗壳、确认框、折叠卡片、下拉候选、「?」说明与外部链接确认框。
+ * 基础组件文案：弹窗壳、确认框、下拉候选、「?」说明与外部链接确认框。
  */
 export const uiCopy = {
   /** Esc / 返回键遇到进行中的操作 */
@@ -19,10 +19,6 @@ export const uiCopy = {
     title: '确认操作',
     cancelButton: '取消',
     confirmButton: '确认',
-  },
-
-  collapsible: {
-    toggleAria: (title: string, open: boolean) => `${title}：${open ? '收起' : '展开'}`,
   },
 
   combobox: {

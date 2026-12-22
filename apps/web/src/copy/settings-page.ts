@@ -16,8 +16,13 @@ export const settingsPageCopy = {
     time: '时间与日程',
     ai: 'AI',
   },
+  search: {
+    label: '搜索设置',
+    placeholder: '搜索设置',
+    empty: '没有找到对应的设置',
+    where: (page: string, group: string) => `${page} → ${group}`,
+  },
   notifyBanner: '通知未授权，课前提醒不会弹出',
-  importButton: '导入课表',
   importDialogTitle: '导入课表',
   importDialogDescription: '网页课表 / 教务窗口 / ICS / CSV / Excel',
 } as const;

@@ -1,6 +1,5 @@
 /** 设置 → 局域网同步区块：开启配对、发起配对、已配对设备、预览与自动同步。 */
 export const lanSyncPanelCopy = {
-  title: '局域网同步',
   browserClientOnly: '浏览器端不能开启配对',
 
   // 开启配对（本机作为服务端）

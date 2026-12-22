@@ -33,6 +33,7 @@ export const appShellCopy = {
     settings: '设置',
     devices: '设备与同步',
     help: '帮助',
+    assistant: 'AI 助手',
     mainAria: '主导航',
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
@@ -52,6 +53,7 @@ export const appShellCopy = {
     weekTab: '周',
     dayTab: '日',
     helpAria: '帮助',
+    assistantAria: 'AI 助手',
     searchAria: '搜索',
   },
 

@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { EXTERNAL_TOOL_LIMIT, type Storage } from '@dawn-tick/core';
+import { SettingsSection } from '../../components/settings-section.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { Checkbox, Select, SelectContent, SelectItem, SelectTrigger, Switch } from '../../components/ui/controls.tsx';
@@ -71,8 +72,7 @@ export function McpBlock({ storage }: { storage: Storage }) {
   const enabledTools = servers.filter((server) => server.enabled).flatMap((server) => server.tools.filter((item) => item.enabled)).length;
 
   return (
-    <section className="mt-3 flex flex-col gap-2 border-t border-line pt-3" data-role="mcp-settings" aria-label={copy.title}>
-      <span className="text-sm font-medium text-ink">{copy.title}</span>
+    <SettingsSection title={copy.title} dataRole="mcp-settings">
       <p className="text-xs text-muted">{copy.intro}</p>
       {isWebApp() && <p className="text-xs text-muted">{copy.webNote}</p>}
       {servers.length === 0 && <p className="text-xs text-muted">{copy.empty}</p>}
@@ -162,7 +162,7 @@ export function McpBlock({ storage }: { storage: Storage }) {
           }}
         />
       )}
-    </section>
+    </SettingsSection>
   );
 }
 
