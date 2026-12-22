@@ -11,7 +11,7 @@
  * 判定入口分成两层：`guardStorage` 包在 `openStorage` 外层，任何存储访问都能捕获；
  * 不能走 Storage 的入口（导出/备份/提醒）再用 `reportCorrupt` 显式上报。
  */
-import type { Collection, Storage, StoreName } from '@dawn-tick/core';
+import { inheritValidation, readMetaMany, type Collection, type Storage, type StoreName } from '@dawn-tick/core';
 import { errorMessage } from '../lib/errors.ts';
 import { logError, type LogScope } from '../log.ts';
 import { isFallbackStorage, markStorageFallback } from './fallback.ts';
@@ -136,13 +136,14 @@ function guardedCollection<T>(collection: Collection<T>): Collection<T> {
  * 只加行为、不改存储实现；临时回退的 `fallback` 标记会原样带过去，主壳仍能显示警告条。
  */
 export function guardStorage(storage: Storage): Storage {
-  const wrapped: Storage = {
+  const wrapped: Storage = inheritValidation(storage, {
     kind: storage.kind,
     collection: <T>(name: StoreName): Collection<T> => guardedCollection(storage.collection<T>(name)),
     readMeta: (key) => readThrough(() => storage.readMeta(key)),
+    readMetaMany: (keys) => readThrough(() => readMetaMany(storage, keys)),
     writeMeta: (key, value) => writeThrough(() => storage.writeMeta(key, value)),
     close: () => storage.close(),
-  };
+  });
   if (isFallbackStorage(storage)) markStorageFallback(wrapped, null);
   return wrapped;
 }
@@ -164,13 +165,14 @@ function readOnlyCollection<T>(collection: Collection<T>): Collection<T> {
  * 读取仍转发，便于用户先把还能读出来的数据导出/截图。
  */
 export function corruptReadOnlyStorage(storage: Storage): Storage {
-  const wrapped: Storage = {
+  const wrapped: Storage = inheritValidation(storage, {
     kind: storage.kind,
     collection: <T>(name: StoreName): Collection<T> => readOnlyCollection(storage.collection<T>(name)),
     readMeta: (key) => storage.readMeta(key),
+    readMetaMany: (keys) => readMetaMany(storage, keys),
     writeMeta: () => deny(),
     close: () => storage.close(),
-  };
+  });
   if (isFallbackStorage(storage)) markStorageFallback(wrapped, null);
   return wrapped;
 }

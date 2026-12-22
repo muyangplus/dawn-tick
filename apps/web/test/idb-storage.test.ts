@@ -65,3 +65,43 @@ test('集合清单与 SQLite 端一致', async () => {
   }
   await storage.close();
 });
+
+test('putMany 整批只开一个写事务，空数组不开', async (t) => {
+  const storage = await openIndexedDbStorage('case-batch');
+  const users = storage.collection<Record<string, unknown>>('users');
+  const open = t.mock.method(IDBDatabase.prototype, 'transaction');
+  await users.putMany([]);
+  assert.equal(open.mock.callCount(), 0);
+
+  await users.putMany([{ id: 'a', n: 1 }, { id: 'b', n: 1 }, { id: 'a', n: 2 }]);
+  assert.equal(open.mock.callCount(), 1);
+  assert.deepEqual(await users.getAll(), [{ id: 'a', n: 2 }, { id: 'b', n: 1 }]);
+  await storage.close();
+});
+
+test('putMany 有一行写不进时整批不落库', async () => {
+  const storage = await openIndexedDbStorage('case-batch-invalid');
+  const users = storage.collection<Record<string, unknown>>('users');
+  await users.put({ id: 'a', n: 1 });
+  await assert.rejects(users.putMany([{ id: 'a', n: 2 }, { id: 'b' }, { nickname: '没有主键' }]), { name: 'DataError' });
+  await assert.rejects(users.putMany([{ id: 'c' }, { id: 'd', bad: () => undefined }]), { name: 'DataCloneError' });
+  assert.deepEqual(await users.getAll(), [{ id: 'a', n: 1 }]);
+
+  await users.putMany([{ id: 'e' }]);
+  assert.equal((await users.getAll()).length, 2, '失败后仍可继续写');
+  await storage.close();
+});
+
+test('readMetaMany 只开一个事务，与逐个读取一致', async (t) => {
+  const storage = await openIndexedDbStorage('case-meta-many');
+  await storage.writeMeta('a', '1');
+  await storage.writeMeta('b', '');
+  const keys = ['b', 'missing', 'a', 'b'];
+  const open = t.mock.method(IDBDatabase.prototype, 'transaction');
+  const values = await storage.readMetaMany?.(keys);
+  assert.equal(open.mock.callCount(), 1);
+  assert.deepEqual(values, ['', undefined, '1', '']);
+  assert.deepEqual(values, await Promise.all(keys.map((key) => storage.readMeta(key))));
+  assert.deepEqual(await storage.readMetaMany?.([]), []);
+  await storage.close();
+});

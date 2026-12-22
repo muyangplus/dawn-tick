@@ -19,6 +19,7 @@ import {
   weekStart,
   type Storage,
 } from '@dawn-tick/core';
+import { countReads } from '@dawn-tick/core/testing';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { collect } from '../src/reminder-collect.ts';
 import { beforeEach } from 'node:test';
@@ -164,4 +165,26 @@ test('已完成的日程不再进入投递队列', async () => {
     false,
     '已完成条目不应再次提醒',
   );
+});
+
+test('连续扫描不重复读库，写库后立即反映新数据', async () => {
+  const { storage: raw, reads } = countReads(await openIndexedDbStorage('reminder-reuse'));
+  const storage = validatedStorage(raw);
+  await seedTodayLesson(storage);
+  const semesters = await storage.collection<Record<string, unknown>>('semesters').getAll();
+  const semesterId = String(semesters[0]?.['id']);
+  const scan = () => collect(storage, semesterId, TIME_ZONE, { enabled: true, minutes: 10 });
+
+  const first = await scan();
+  assert.ok(first.length > 0);
+  await storage.writeMeta('log_entries', '[]');
+  reads.length = 0;
+  assert.deepEqual(await scan(), first);
+  assert.deepEqual(reads, []);
+
+  const courses = await storage.collection<Record<string, unknown>>('courses').getAll();
+  await setReminder(storage, { userId: USER_ID, targetType: 'course', targetId: String(courses[0]?.['id']), advanceMinutes: 25 });
+  const changed = await scan();
+  assert.ok(changed.length > 0);
+  assert.ok(changed.every((item) => item.startsAt - item.triggerAt === 25 * 60_000), '提醒规则的改动立即生效');
 });

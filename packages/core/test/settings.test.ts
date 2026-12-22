@@ -13,6 +13,7 @@ import {
   readSettings,
   writeSettings,
 } from '../src/settings.ts';
+import { MemoryStorage, type Storage } from '../src/storage.ts';
 import { createStorage } from './kit/index.ts';
 
 test('周视图天数可选 1–7 天', async () => {
@@ -246,4 +247,23 @@ test('自动下载更新默认开，关闭后持久化', async () => {
   const settings = await readSettings(storage);
   assert.equal(settings.autoDownloadUpdate, false);
   assert.equal(settings.autoCheckUpdate, true);
+});
+
+test('读设置只批量读一次；存储不支持批量时逐个读，结果相同', async () => {
+  const plain = new MemoryStorage();
+  await writeSettings(plain, { viewDays: 3, theme: 'dark' });
+  const batches: Array<readonly string[]> = [];
+  const batched: Storage = Object.assign(Object.create(plain) as Storage, {
+    readMeta: () => assert.fail('不应逐个读'),
+    readMetaMany: async (keys: readonly string[]) => {
+      batches.push(keys);
+      return Promise.all(keys.map((key) => plain.readMeta(key)));
+    },
+  });
+
+  const settings = await readSettings(batched);
+  assert.equal(batches.length, 1);
+  assert.equal(settings.viewDays, 3);
+  assert.equal(settings.theme, 'dark');
+  assert.deepEqual(await readSettings(plain), settings);
 });

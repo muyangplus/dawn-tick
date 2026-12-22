@@ -32,6 +32,7 @@ import {
   type CourseScheduleRow,
   type EventRow,
   type SemesterRow,
+  resetReadCacheForTests,
 } from '@dawn-tick/core';
 import { App, LOADING_SLOW_MS, LoadingScreen } from '../src/App.tsx';
 import type { AppData } from '../src/data.ts';
@@ -5602,7 +5603,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   if (emptySemester !== undefined) {
     await updateSemester(emptyStore, String(emptySemester['id']), { start_date: '2025-01-01' });
   }
-  // 直接改库不会推送给应用：点一次「下一屏」触发重载，重载时窗口按新学期的边界重新夹
+  // 直接改库不会推送给应用，也不会让读缓存失效：清掉缓存再点一次「下一屏」触发重载，重载时窗口按新学期的边界重新夹
+  resetReadCacheForTests();
   if (clickByLabel(remounted.container, '下一屏')) await flush(40);
   const pastNav = remounted.container.querySelector('[data-role="window-nav"]');
   const pastPrev = remounted.container.querySelector<HTMLButtonElement>('button[aria-label="上一屏"]');
@@ -5643,7 +5645,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       weeks: [1],
     });
   }
-  // 直接改库同样不会刷新：先用「上一屏」触发重载（窗口被夹回第 1 周），再翻到第 2 周看第 1 周的虚线课
+  // 直接改库同样不会刷新：清掉缓存，先用「上一屏」触发重载（窗口被夹回第 1 周），再翻到第 2 周看第 1 周的虚线课
+  resetReadCacheForTests();
   if (clickByLabel(remounted.container, '上一屏')) await flush(40);
   if (clickByLabel(remounted.container, '下一屏')) await flush(40);
   check(

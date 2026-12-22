@@ -6,17 +6,15 @@ import {
   formatDate,
   expandInputOf,
   listSemesters,
-  loadSemesterSnapshot,
   managedCoursesOf,
+  readSemesterSnapshot,
   resolveTimeZone,
-  writeGeneration,
   type AppSettings,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
   type ReminderRow,
   type SemesterRow,
-  type SemesterSnapshot,
   type Storage,
 } from '@dawn-tick/core';
 import { dayRangeOf } from '../lib/day-nav.ts';
@@ -28,6 +26,8 @@ import { type AppData, type CourseDetail } from './types.ts';
 /** 课次日期范围：至少覆盖整个学期，学期外保留今天前后各一段 */
 const OCCURRENCE_PAST_DAYS = 45;
 const OCCURRENCE_FUTURE_DAYS = 60;
+/** 翻页复用数据的最长时间：网页版另一个标签页的改动最迟这么久后翻页可见 */
+const REUSE_MAX_AGE_MS = 60_000;
 const USER_ID = 'u1';
 
 /** 没有任何学期时的空数据：各屏照常渲染，只是没有课表。 */
@@ -102,27 +102,6 @@ function pickEvents(events: readonly EventRow[]): {
   return { exams, todos, countdowns, reschedules };
 }
 
-/** 上次读出的学期快照：只在翻页这类「数据没变」的重载里复用，且库的写入代数必须没变。 */
-let snapshotCache: { storage: Storage; semesterId: string; generation: number; snapshot: SemesterSnapshot } | null = null;
-
-async function semesterSnapshot(storage: Storage, semesterId: string, reuse: boolean): Promise<SemesterSnapshot | undefined> {
-  const generation = writeGeneration(storage);
-  if (
-    reuse &&
-    generation !== null &&
-    snapshotCache !== null &&
-    snapshotCache.storage === storage &&
-    snapshotCache.semesterId === semesterId &&
-    snapshotCache.generation === generation
-  ) {
-    return snapshotCache.snapshot;
-  }
-  const snapshot = await loadSemesterSnapshot(storage, semesterId);
-  snapshotCache =
-    snapshot === undefined || generation === null ? null : { storage, semesterId, generation, snapshot };
-  return snapshot;
-}
-
 export async function loadAppData(
   storage: Storage,
   settings: AppSettings,
@@ -138,7 +117,10 @@ export async function loadAppData(
   const semesters = await listSemesters(storage, USER_ID);
   const active = semesters.find((row) => row.is_active === 1);
   if (active === undefined) return emptyAppData({ timeZone, today });
-  const snapshot = await semesterSnapshot(storage, active.id, options.reuseSnapshot === true);
+  const snapshot = await readSemesterSnapshot(storage, active.id, {
+    reuse: options.reuseSnapshot === true,
+    maxAgeMs: REUSE_MAX_AGE_MS,
+  });
   if (snapshot === undefined) return emptyAppData({ timeZone, today });
 
   const { semester, slots, courses, schedules, events: semesterEvents } = snapshot;

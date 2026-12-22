@@ -97,6 +97,7 @@ class ApkInstallerPlugin : Plugin() {
                 val file = LocalFile.resolve(context, path).file
                 file.name.endsWith(APK_SUFFIX, ignoreCase = true) && sha256Of(file).equals(expected, ignoreCase = true)
             } catch (error: LocalFileException) {
+                NativeLog.warn(context, SCOPE, "ApkInstallerPlugin.verifyApk 找不到留下的安装包", error)
                 false
             } catch (error: IOException) {
                 NativeLog.warn(context, SCOPE, "ApkInstallerPlugin.verifyApk 读取安装包失败", error)

@@ -1,6 +1,6 @@
 import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from './ui/dialog.tsx';
-import { SchoolPicker } from './school-picker.tsx';
+import { SchoolPicker } from './school-picker-lazy.tsx';
 import type { PresetContext, School } from '../screens/school-picker-model.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 
