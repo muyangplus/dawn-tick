@@ -48,6 +48,7 @@ export const updateTaskCopy = {
   portableExitFailed: (reason: string) => fail('自动退出', reason, '请手动退出应用以完成替换'),
   needsInstallPermission: '已跳转系统设置，请允许安装未知应用后重试',
   installerLaunched: '安装程序已启动。请按提示完成安装',
+  installerRestarting: '正在安装更新。完成后自动重新打开',
   downloadFailed: '下载更新失败',
   launchFailed: '启动安装程序失败',
   noAutoInstallPackage: '当前环境没有可自动安装的安装包，请到发布页下载',

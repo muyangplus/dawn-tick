@@ -3,6 +3,7 @@ import { toBase64Bytes } from '@dawn-tick/core';
 import { isAndroidApp, isDesktopApp } from './capabilities.ts';
 import { invokeNative } from './native.ts';
 import { PLUGIN_NAMES, loadPlugin, type ApkInstallerPlugin } from './plugins.ts';
+import { ANDROID_PACKAGE_NAME } from './update-download-plan.ts';
 import type { UpdateDownloadHost, UpdatePlatform, WindowsInstallKind } from './update-download.ts';
 import { desktopHttpFetch } from './update-fetch.ts';
 import { updateTaskCopy } from '../copy/update-task.ts';
@@ -163,9 +164,19 @@ async function preparePortableOnWindows(handle: string): Promise<string> {
   return script;
 }
 
-/** 便携版：退出应用，让替换脚本接手（先重启旧进程会重新占用 exe）。 */
+/** 退出应用，让安装程序或便携替换脚本接手（旧进程不退会一直占用 exe）。 */
 async function exitForUpdate(): Promise<void> {
   await invokeNative('exit_for_update');
+}
+
+async function checkStagedOnWindows(handle: string): Promise<boolean> {
+  const staged = parseStagedHandle(handle);
+  if (staged === null) return false;
+  return (await invokeNative<boolean>('check_staged_update', staged)) === true;
+}
+
+async function clearStagedOnWindows(): Promise<void> {
+  await invokeNative('clear_staged_updates');
 }
 
 /** Android 写盘：写进应用缓存目录（`FileProvider` 只暴露缓存与外部私有下载目录）。 */
@@ -191,6 +202,32 @@ async function installOnAndroid(path: string): Promise<{ needsPermission: boolea
   return { needsPermission: false };
 }
 
+async function checkStagedOnAndroid(path: string, sha256: string): Promise<boolean> {
+  const plugin = await loadPlugin<ApkInstallerPlugin>(PLUGIN_NAMES.apkInstaller);
+  return (await plugin?.verifyApk({ path, sha256 }))?.valid === true;
+}
+
+async function clearStagedOnAndroid(): Promise<void> {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  try {
+    await Filesystem.deleteFile({ path: ANDROID_PACKAGE_NAME, directory: Directory.Cache });
+  } catch {
+    // 没有留下安装包
+  }
+}
+
+/** 现在能不能自动下载：桌面不限网络；安卓只在 Wi-Fi 或有线下，读不到网络状态时不下载。 */
+export async function canAutoDownloadNow(platform: UpdatePlatform): Promise<boolean> {
+  if (platform === 'windows') return true;
+  if (platform !== 'android') return false;
+  try {
+    const plugin = await loadPlugin<ApkInstallerPlugin>(PLUGIN_NAMES.apkInstaller);
+    return (await plugin?.downloadNetwork())?.wifi === true;
+  } catch {
+    return false;
+  }
+}
+
 /** 按渠道创建默认出口：桌面写数据目录并调 `run_installer`，Android 写 Cache 并调 `ApkInstaller`。 */
 export function createUpdateHost(
   platform: 'windows' | 'android',
@@ -209,6 +246,8 @@ export function createUpdateHost(
       install: installOnWindows,
       installPortable: preparePortableOnWindows,
       exitForUpdate,
+      checkStaged: checkStagedOnWindows,
+      clearStaged: clearStagedOnWindows,
     };
   }
   return {
@@ -216,5 +255,7 @@ export function createUpdateHost(
     readChecksum,
     write: writeAndroidPackage,
     install: installOnAndroid,
+    checkStaged: checkStagedOnAndroid,
+    clearStaged: clearStagedOnAndroid,
   };
 }

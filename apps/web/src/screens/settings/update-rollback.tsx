@@ -14,6 +14,7 @@ import {
 import { withMirrorUrls } from '../../update.ts';
 import { createUpdateHost } from '../../lib/update-install.ts';
 import { loadRollbackReleases, pickRollbackTarget } from '../../lib/update-preferences.ts';
+import { exitForInstaller } from '../../lib/update-task.ts';
 import { UpdateProgress } from '../../components/update/update-progress.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../../components/ui/dialog.tsx';
@@ -74,9 +75,10 @@ export function RollbackDialog({ open, onClose, platform, current, mirror }: Rol
       if (plan.kind !== 'download') throw new Error(updateSettingsCopy.rollbackNoPackage);
       const controller = new AbortController();
       running.current = controller;
+      const host = createUpdateHost(platform === 'android' ? 'android' : 'windows');
       const final = await runUpdateDownload({
         plan,
-        host: createUpdateHost(platform === 'android' ? 'android' : 'windows'),
+        host,
         signal: controller.signal,
         onState: (next) => {
           if (running.current === controller) setDownload(next);
@@ -89,6 +91,7 @@ export function RollbackDialog({ open, onClose, platform, current, mirror }: Rol
         toast.success(updateSettingsCopy.rollbackStarted(target.version));
         logInfo('update', '已开始回滚到正式版', { from: current, target: target.version, platform });
         onClose();
+        if (platform === 'windows') await exitForInstaller(host);
         return;
       }
       if (final.phase === 'failed') {

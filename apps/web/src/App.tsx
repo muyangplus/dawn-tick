@@ -42,6 +42,9 @@ import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirst
 import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
+import { useUpdateBadge } from './lib/update-badge.ts';
+import { updateNoticeCopy } from './copy/update-notice.ts';
+import { useUpdateResume } from './app/use-auto-update.ts';
 import { useTimetableActions } from './app/use-timetable-actions.ts';
 import { useRecoveryActions } from './app/use-recovery.ts';
 import type { HelpTarget } from './help/help-content.ts';
@@ -114,6 +117,8 @@ export function App() {
     }
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
+  useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
+  const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
   /** 恢复入口（错误页、首次回退页、回退警告条）的「打开日志」：直接看日志，不落文件 */
   const [logDialogOpen, setLogDialogOpen] = useState(false);
@@ -420,6 +425,7 @@ export function App() {
     <div className="fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
       {isDesktop && (
         <AppSidebar
+          badges={navBadges}
           current={view}
           onSelect={(id) => openPage.current(id)}
           onShortcuts={() => setShortcutsOpen(true)}
@@ -507,7 +513,7 @@ export function App() {
         </aside>
       )}
 
-      {!isDesktop && <BottomNav current={view} onSelect={setView} />}
+      {!isDesktop && <BottomNav current={view} onSelect={setView} badges={navBadges} />}
 
       {showFab && <AddFab actions={actions.addActions} />}
 
