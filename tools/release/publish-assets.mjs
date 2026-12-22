@@ -8,12 +8,13 @@
  * 布局：按渠道用三条单提交分支 `dev` / `beta` / `release`，每次发布
  * `--orphan` 新建单提交再 force-push，天然只保留该渠道最新一套，仓库体积可控。
  * 每条分支固定包含：
- *   DawnTick-<版本>-<渠道>-windows-x64-setup.exe
+ *   DawnTick-<版本>-<渠道>-windows-x64-setup.exe（`-beta.N` 标签的渠道段为 `beta.N`）
  *   DawnTick-<版本>-<渠道>-windows-x64-portable.zip
  *   DawnTick-<版本>-<渠道>-android-arm64.apk
  *   DawnTick-<版本>-<渠道>-android-arm32.apk
  *   DawnTick-<版本>-<渠道>-web.zip
  *   SHA256SUMS.txt（发布步骤已生成）
+ *   README.md（本脚本生成，说明文件用途与下载入口）
  *   version.json（发布步骤已生成：v2，客户端取源、下载与校验的唯一清单）
  *
  * 本脚本不再生成 mirror.json：只校验并原样复制 version.json，保证 GitHub Release
@@ -198,6 +199,31 @@ export function runGit(args, { cwd, token, repo = DEFAULT_ASSETS_REPO }) {
   return result.stdout ?? '';
 }
 
+export const README_FILE = 'README.md';
+
+/** 分支首页说明：直接打开 assets 仓库的人据此知道文件用途与正式下载入口。 */
+export function renderReadme(manifest) {
+  const file = (key) => manifest.files[key].name;
+  return [
+    '# 晓刻 DawnTick 安装包',
+    '',
+    `渠道 ${manifest.channel} · 版本 ${manifest.version} · 标签 ${manifest.tag}`,
+    '',
+    '| 平台 | 文件 |',
+    '|---|---|',
+    `| Windows 安装包 | \`${file('windowsSetup')}\` |`,
+    `| Windows 便携包 | \`${file('windowsPortable')}\` |`,
+    `| Android arm64-v8a | \`${file('android')}\` |`,
+    `| Android armeabi-v7a（32 位） | \`${file('android32')}\` |`,
+    `| Web 静态包 | \`${file('web')}\` |`,
+    '',
+    `- \`${VERSION_FILE}\` 供应用检查更新，\`${CHECKSUMS_FILE}\` 是各文件的 SHA256。`,
+    '- 分支 `release` / `beta` / `dev` 各对应一个渠道，只保留最新一版，每次发布整体覆盖。',
+    '- 历史版本与更新说明：<https://github.com/muyangplus/dawn-tick/releases>',
+    '',
+  ].join('\n');
+}
+
 /** 远端地址：用 x-access-token 形式，token 只出现在这一条命令里。 */
 export function remoteUrl(repo, token) {
   return `https://x-access-token:${token}@github.com/${repo}.git`;
@@ -206,7 +232,7 @@ export function remoteUrl(repo, token) {
 /**
  * 推送到 assets 仓库对应渠道分支（单提交 force-push）。
  *
- * 只复制 out/ 里已通过 v2 校验的文件，不生成任何派生清单；`tag` 给出时会与
+ * 只复制 out/ 里已通过 v2 校验的文件，另写一份给人看的 README.md，不生成别的派生清单；`tag` 给出时会与
  * version.json 的 tag 比对，防止把别的渠道 / 版本推到当前分支。
  *
  * @returns {{ skipped: boolean, branch?: string, files?: number, bytes?: number, version?: string }}
@@ -251,6 +277,7 @@ export function publishAssets({
   for (const file of pushed) {
     writeFileSync(join(staging, file.name), readFileSync(file.path));
   }
+  writeFileSync(join(staging, README_FILE), renderReadme(manifest));
   git(['add', '--all']);
   git([
     '-c',

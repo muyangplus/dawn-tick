@@ -238,6 +238,7 @@ test('publishAssets：把 5 产物 + SHA256SUMS.txt + version.json force-push �
       `${PREFIX}-web.zip`,
       `${PREFIX}-windows-x64-portable.zip`,
       `${PREFIX}-windows-x64-setup.exe`,
+      'README.md',
       CHECKSUMS_FILE,
       VERSION_JSON_FILE,
     ]);
