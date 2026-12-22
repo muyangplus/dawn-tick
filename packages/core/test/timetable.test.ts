@@ -422,3 +422,23 @@ test('从作息预设推算节距：并列取较小值，越界返回 null', () 
   });
   assert.deepEqual(presetSpacing([]), { durationMinutes: null, breakMinutes: null });
 });
+
+test('生成、顺延与追加的节次不过零点', () => {
+  const night = (startTime: string, count: number) =>
+    generatePeriods({ durationMinutes: 45, breakMinutes: 10, blocks: [{ section: 'night', startTime, count }] });
+  assert.throws(() => night('23:00', 2), /过零点/);
+  assert.throws(() => night('22:00', 3), /过零点/);
+  assert.equal(night('22:00', 2).at(-1)?.endTime, '23:40', '没过零点的照常生成');
+
+  const evening = [{ periodNo: 1, start: '22:30', end: '23:15' }, { periodNo: 2, start: '23:20', end: '23:50' }];
+  assert.throws(() => reflowPeriods(evening, { anchorPeriodNo: 1, durationMinutes: 45, breakMinutes: 10 }), /过零点/);
+  assert.throws(
+    () => nextPeriod([{ periodNo: 9, startTime: '22:45', endTime: '23:30', section: 'night' }], 45, 10),
+    /过零点/,
+  );
+  assert.throws(
+    () => nextPeriod([{ periodNo: 9, startTime: '23:50', endTime: '00:35', section: 'night' }], 45, 10),
+    /过零点/,
+    '旧数据里已跨零点的节次之后不能再追加',
+  );
+});
