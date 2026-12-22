@@ -40,10 +40,11 @@ export const periodsCopy = {
   period: (periodNo: number) => `第 ${periodNo} 节`,
   startAria: (periodNo: number) => `第 ${periodNo} 节开始时间`,
   endAria: (periodNo: number) => `第 ${periodNo} 节结束时间`,
+  clockUnsaved: '结束时间要晚于开始时间，改好后自动保存',
   removeAria: (periodNo: number) => `删除第 ${periodNo} 节`,
   removing: '正在删除节次…',
   periodInUse: (periodNo: number, count: number) =>
-    `第 ${periodNo} 节被排课 ${COUNT('schedule', count)}占用，请先调整这些排课`,
+    `第 ${periodNo} 节还有 ${count} 条排课、调课或实验，请先调整这些安排`,
   periodMissing: (periodNo: number) => `第 ${periodNo} 节不存在`,
 
   editHint: '每节起止时间可单独修改',

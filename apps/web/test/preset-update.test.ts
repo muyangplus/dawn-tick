@@ -28,6 +28,7 @@ import {
   type PresetIndex,
   type PresetSnapshot,
 } from '../src/preset-update.ts';
+import { PRESET_CONTENT_META_KEY } from '../src/lib/meta-keys.ts';
 
 function jsonResponse(body: unknown, ok = true, status = 200): Response {
   return {
@@ -60,7 +61,7 @@ function signed(snapshot: Omit<PresetSnapshot, 'hash'>): PresetSnapshot {
 
 /**
  * 预设仓库 `dawn-tick-presets` 在 0.1.0（2026 结构合并后）真实产出的快照，内容与 hash 都是生成器写的
- * （可从 `<预设仓库>/snapshot/presets-0.1.0.json` 逐字核对）。
+ * （预设仓库只留最新一版，旧版见其 git 历史）。0.1.0 的条目只有清单、没有正文。
  * 它是本模块哈希口径的**外部基准**：用自己的实现去签自己的数据是循环论证，
  * 只有这份「别人算出来的 hash」能证明规范化序列化与 sha256 都对齐了生成器。
  *
@@ -227,7 +228,7 @@ async function storageWithMeta(): Promise<Storage> {
   return new MemoryStorage();
 }
 
-test('预设源地址与内置版本号是常量，且与预设仓库 0.1.0 对齐', () => {
+test('预设源地址与内置版本号是常量，且与预设仓库 0.2.0 对齐', () => {
   assert.match(PRESET_VERSION_URL, /^https:\/\/raw\.githubusercontent\.com\/muyangplus\/dawn-tick-presets\/main\/version\.json$/);
   assert.equal(
     PRESET_SNAPSHOT_URL('0.1.0'),
@@ -245,7 +246,7 @@ test('预设源地址与内置版本号是常量，且与预设仓库 0.1.0 对�
   // 索引没有独立地址了：它就在快照里（旧的 presets/index.json 已被预设仓库删除）
   assert.equal(PRESET_SNAPSHOT_META_KEY, 'presets_snapshot_v1');
   assert.equal(PRESET_SCHEMA_VERSION, 1);
-  assert.equal(BUILTIN_PRESET_VERSION, '0.1.0', '内置预设版本应等于预设仓库当前版本');
+  assert.equal(BUILTIN_PRESET_VERSION, '0.2.0', '内置预设版本应等于预设仓库当前版本');
 });
 
 test('语义化版本比较：主次修订与预发布', () => {
@@ -601,7 +602,7 @@ test('resolvePresetSource：缓存更新且可信时用缓存，否则回退内�
   assert.equal(cached.snapshot?.hash, DEMO_SNAPSHOT.hash);
 
   // 缓存不比内置新（例如装回旧包后残留的缓存）→ 仍然用内置。
-  // 内置现在是 0.1.0，所以「更旧」要取 0.x 里比它小的版本。
+  // 内置现在是 0.2.0，所以「更旧」要取 0.x 里比它小的版本。
   const staleStorage = await storageWithMeta();
   const stale = signed({
     version: '0.0.9',
@@ -621,13 +622,18 @@ const PRESETS_DIR = process.env['DAWN_TICK_PRESETS_DIR'] ?? 'E:/work/dsh/dawn-ti
 
 /**
  * 外部基准：预设仓库 0.1.0 **真实产出**的索引——也就是上面那份手抄快照的 `index` 字段
- * （`<预设仓库>/snapshot/presets-0.1.0.json` 的 `index`；原 `presets/index.json` 的信息已并入其中，
+ * （原 `presets/index.json` 的信息已并入其中，
  * 那个文件已从预设仓库删除）。同一个外部基准只手抄一次，避免两处抄写互相出入。
  *
  * 它照**线上原文**的形状，包含本模块暂时不消费的 `region` / `aliases` / `metaPath` 等字段，
  * 这样「多出来的字段不该被拒」这条也一并覆盖。
  */
 const REAL_PRESET_INDEX: PresetIndex = REAL_PRESET_SNAPSHOT_0_1_0.index as PresetIndex;
+
+/** 当前版本的真实快照：与 core 测试共用同一份夹具，条目带正文。 */
+const REAL_PRESET_SNAPSHOT_0_2_0 = JSON.parse(
+  readFileSync(new URL('../../../packages/core/test/fixtures/presets-0.2.0.json', import.meta.url), 'utf8'),
+) as PresetSnapshot;
 
 /** 索引的可变形态（用例里会删/改字段）。 */
 type MutableIndex = Record<string, unknown> & {
@@ -696,21 +702,44 @@ test('索引：预设仓库只读参考在场时，外部基准取自真实快�
   );
 
   // ② 外部基准来自预设仓库**真实产出的快照**，不是我们自己算的
-  const snapshotPath = join(PRESETS_DIR, 'snapshot', 'presets-0.1.0.json');
+  const snapshotPath = join(PRESETS_DIR, 'snapshot', 'presets-0.2.0.json');
   if (!existsSync(snapshotPath)) {
     t.skip(`预设仓库缺少快照 ${snapshotPath}，跳过真实索引比对`);
     return;
   }
   const fromRepo = JSON.parse(readFileSync(snapshotPath, 'utf8')) as Record<string, unknown>;
 
-  // 逐字段核对整份快照（含 sources / index / hash）：手抄的外部基准必须与真身一致
-  assert.deepEqual(fromRepo, REAL_PRESET_SNAPSHOT_0_1_0, '外部基准应与预设仓库 0.1.0 的快照逐字段一致');
+  // 逐字段核对整份快照（含 sources / index / hash）：外部基准必须与真身一致
+  assert.deepEqual(fromRepo, REAL_PRESET_SNAPSHOT_0_2_0, '外部基准应与预设仓库 0.2.0 的快照逐字段一致');
   // 哈希在这个**外部生成器算出来的**快照上也必须成立（本模块的口径与它一致）
   assert.equal(verifySnapshot(fromRepo as unknown as PresetSnapshot), true, '真实快照应通过本模块的哈希校验');
 
   // ③ 索引字段与外部基准逐字段一致，且能从快照里取出来
-  assert.deepEqual(fromRepo['index'], REAL_PRESET_INDEX, '快照的 index 应与外部基准逐字段一致');
-  assert.deepEqual(presetIndexFromSnapshot(fromRepo as unknown as PresetSnapshot), REAL_PRESET_INDEX);
+  assert.deepEqual(fromRepo['index'], REAL_PRESET_SNAPSHOT_0_2_0.index, '快照的 index 应与外部基准逐字段一致');
+  assert.deepEqual(presetIndexFromSnapshot(fromRepo as unknown as PresetSnapshot), REAL_PRESET_SNAPSHOT_0_2_0.index);
+});
+
+test('在线更新：真实的 0.2.0 快照带正文，下载后可直接缓存；只有清单的 0.1.0 不落盘', async () => {
+  const storage = await storageWithMeta();
+  assert.equal(verifySnapshot(REAL_PRESET_SNAPSHOT_0_2_0), true, '生成器算出的哈希应通过校验');
+  assert.deepEqual(await storeDownloadedSnapshot(storage, REAL_PRESET_SNAPSHOT_0_2_0), { ok: true });
+  const content = JSON.parse((await storage.readMeta(PRESET_CONTENT_META_KEY)) ?? 'null') as {
+    version: string;
+    timetables: Array<{ id: string; periods: unknown[] }>;
+    systems: Array<{ id: string }>;
+  };
+  assert.equal(content.version, '0.2.0');
+  assert.deepEqual(content.timetables.map((item) => item.id), ['default', 'usts']);
+  assert.ok(content.timetables.every((item) => item.periods.length > 0), '作息应带节次');
+  assert.deepEqual(
+    content.systems.map((item) => item.id),
+    ['jwglxt', 'qzdatasource', 'urp', 'other'],
+    '顺序即识别优先级，兜底的 other 在最后',
+  );
+
+  const manifestOnly = await storageWithMeta();
+  assert.equal((await storeDownloadedSnapshot(manifestOnly, REAL_PRESET_SNAPSHOT_0_1_0)).ok, false);
+  assert.equal(await manifestOnly.readMeta(PRESET_CONTENT_META_KEY), undefined);
 });
 
 test('索引：presetIndexFromSnapshot 从快照取索引，缺 index / 结构不对都抛可读错误', () => {

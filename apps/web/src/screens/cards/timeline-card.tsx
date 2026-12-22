@@ -208,7 +208,7 @@ interface TimelineRowProps {
   onOpenEvent: (event: EventRow) => void;
 }
 
-/** 一条时间线：左侧竖排时间列（开始 / – / 结束）+ 颜色竖条 + 右侧标题与地点；自动完成的整行更灰。 */
+/** 一条时间线：左侧竖排时间列（开始 / – / 结束）+ 颜色竖条 + 右侧标题与地点；已完成的行文字转灰、色条变淡，不整行降透明度，否则对比度不够。 */
 function TimelineRow({
   item,
   focused,
@@ -260,7 +260,10 @@ function TimelineRow({
   const body = (
     <>
       <span
-        className="tabular flex w-12 shrink-0 flex-col items-center justify-center gap-0.5 text-xs font-medium leading-tight text-ink"
+        className={cn(
+          'tabular flex w-12 shrink-0 flex-col items-center justify-center gap-0.5 text-xs font-medium leading-tight',
+          item.completed ? 'text-muted' : 'text-ink',
+        )}
         data-role={item.kind === 'lesson' ? 'lesson-time' : 'timeline-time'}
       >
         {item.statusText !== undefined && item.statusText !== null ? (
@@ -279,7 +282,7 @@ function TimelineRow({
       {/* 颜色竖条：把左侧时间与右侧内容隔开；课程用课程色，其余用主题主色 */}
       <span
         aria-hidden
-        className="w-1.5 shrink-0 self-stretch rounded-full"
+        className={cn('w-1.5 shrink-0 self-stretch rounded-full', item.completed && 'opacity-40')}
         data-role="timeline-color"
         data-color={item.color ?? 'var(--dt-primary)'}
         style={{ backgroundColor: item.color ?? 'var(--dt-primary)' }}
@@ -295,7 +298,7 @@ function TimelineRow({
           >
             {item.nature}
           </span>
-          <span className={cn('truncate text-base font-medium text-ink', item.completed && 'line-through')}>
+          <span className={cn('truncate text-base font-medium', item.completed ? 'text-muted line-through' : 'text-ink')}>
             {item.title}
           </span>
           {item.running && (
@@ -337,7 +340,7 @@ function TimelineRow({
       ref={rowRef}
       className={cn(
         'flex min-h-tap items-stretch gap-3 rounded-lg border border-line bg-surface px-3 py-3',
-        item.completed && 'border-line/60 bg-surface-muted/40 text-muted opacity-40',
+        item.completed && 'border-line/60 bg-surface-muted/40',
         focused && 'border-primary-strong ring-2 ring-primary-strong ring-offset-2 ring-offset-page',
       )}
       data-role="timeline-row"

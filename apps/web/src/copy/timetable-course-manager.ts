@@ -1,4 +1,4 @@
-import { COUNT } from './common.ts';
+import { COUNT, retryThen } from './common.ts';
 
 /** 课程管理：课程列表、复制、删除与导入入口。 */
 export const courseManagerCopy = {
@@ -29,7 +29,7 @@ export const courseManagerCopy = {
   copying: '正在复制课程…',
   copiedWithSchedules: (name: string, count: number) => `已复制「${name}」及排课 ${COUNT('schedule', count)}`,
   copied: (name: string) => `已复制「${name}」`,
-  copyFail: { what: '复制课程失败', next: '请重试；仍失败请重新打开课程管理' },
+  copyFail: { what: '复制课程失败', next: retryThen('重新打开课程管理') },
   copyName: (name: string) => `${name} 副本`,
 
   removeTitle: '删除课程',
@@ -37,5 +37,5 @@ export const courseManagerCopy = {
   remindersPart: '提醒',
   removing: '正在删除课程…',
   removed: (name: string) => `已删除课程「${name}」`,
-  removeFail: { what: '删除课程失败', next: '请重试；仍失败请重开应用后再删' },
+  removeFail: { what: '删除课程失败', next: retryThen('重开应用后再删') },
 } as const;

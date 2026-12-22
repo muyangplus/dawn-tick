@@ -121,14 +121,15 @@ class ReminderActionsPlugin : Plugin() {
     }
 
     /**
-     * 持久化里的全部提醒 `{ reminders: [{ id, at }] }`：前端据此对账，撤销已不存在或改了时间的排定。
+     * 持久化里的全部提醒 `{ reminders: [{ id, at, snoozed }] }`：前端据此对账，撤销已不存在或改了时间的排定。
+     * `snoozed` 的记录时刻来自贪睡，前端不改动。
      * 已展示的记录仍保留（动作回传要用），由调用方按 `at` 过滤。
      */
     @PluginMethod
     fun pending(call: PluginCall) {
         val reminders = JSArray()
         for (record in ReminderStore.list(context)) {
-            reminders.put(JSObject().put("id", record.id).put("at", record.at))
+            reminders.put(JSObject().put("id", record.id).put("at", record.at).put("snoozed", record.snoozed))
         }
         call.resolve(JSObject().put("reminders", reminders))
     }

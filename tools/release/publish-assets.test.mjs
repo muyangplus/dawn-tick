@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CHECKSUMS_FILE, VERSION_JSON_FILE, writeVersionJson } from './version-json.mjs';
+import { CHECKSUMS_FILE, SIGNED_VERSION_FILE, VERSION_JSON_FILE, writeVersionJson } from './version-json.mjs';
+import { writeSignedManifest } from './sign-manifest.mjs';
 import {
   ASSET_SUFFIXES,
   CHANNEL_BRANCH,
@@ -14,6 +16,7 @@ import {
   publishAssets,
   readVersionJson,
   redact,
+  renderReadme,
   remoteUrl,
   selectAssets,
   validateVersionJson,
@@ -194,6 +197,7 @@ test('publishAssets：dry-run 只做 v2 校验，不推送、不写文件、不�
       channel: 'dev',
       tag: TAG,
       dryRun: true,
+      publicKeys: [],
       run: (args) => calls.push(args),
     });
     assert.equal(result.dryRun, true);
@@ -201,9 +205,31 @@ test('publishAssets：dry-run 只做 v2 校验，不推送、不写文件、不�
     assert.equal(result.files, 7);
     assert.equal(result.version, VERSION);
     assert.deepEqual(calls, []);
+    assert.equal(readdirSync(seedDev).includes('README.md'), false);
     assert.equal(readFileSync(join(seedDev, VERSION_JSON_FILE), 'utf8').includes('"schema": 2'), true);
   } finally {
     rmSync(seedDev, { recursive: true, force: true });
+  }
+});
+
+test('renderReadme：写明渠道、版本、标签和五个产物的文件名', () => {
+  const dir = seed({ channel: 'beta' });
+  try {
+    const readme = renderReadme(readVersionJson(dir));
+    assert.match(readme, /渠道 beta · 版本 0\.6\.6 · 标签 v0\.6\.6/);
+    for (const [platform, suffix] of [
+      ['Windows 安装包', 'windows-x64-setup.exe'],
+      ['Windows 便携包', 'windows-x64-portable.zip'],
+      ['Android arm64-v8a', 'android-arm64.apk'],
+      ['Android armeabi-v7a', 'android-arm32.apk'],
+      ['Web 静态包', 'web.zip'],
+    ]) {
+      const row = readme.split('\n').find((line) => line.startsWith(`| ${platform}`));
+      assert.ok(row?.includes(`DawnTick-0.6.6-beta-${suffix}`), `${platform} 一行的文件名不对：${row}`);
+    }
+    assert.doesNotMatch(readme, /undefined|null/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -219,6 +245,7 @@ test('publishAssets：把 5 产物 + SHA256SUMS.txt + version.json force-push �
       commit: 'abcdef1234567890',
       notes: '发布说明',
       releasedAt: RELEASED_AT,
+      publicKeys: [],
       run: (args, options) => {
         calls.push({ args, options });
         return '';
@@ -238,6 +265,7 @@ test('publishAssets：把 5 产物 + SHA256SUMS.txt + version.json force-push �
       `${PREFIX}-web.zip`,
       `${PREFIX}-windows-x64-portable.zip`,
       `${PREFIX}-windows-x64-setup.exe`,
+      'README.md',
       CHECKSUMS_FILE,
       VERSION_JSON_FILE,
     ]);
@@ -262,15 +290,80 @@ test('publishAssets：把 5 产物 + SHA256SUMS.txt + version.json force-push �
   }
 });
 
+function signingKey() {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  return {
+    pem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    text: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+  };
+}
+
+test('publishAssets：有内置公钥时连同 version.signed.json 一起推送', () => {
+  const dir = seed();
+  const key = signingKey();
+  const calls = [];
+  try {
+    writeSignedManifest({ outDir: dir, privateKeyPem: key.pem, publicKeys: [key.text] });
+    assert.ok(selectAssets(dir).some((file) => file.name === SIGNED_VERSION_FILE));
+    const result = publishAssets({
+      outDir: dir,
+      channel: CHANNEL,
+      tag: TAG,
+      token: 'secret-token',
+      publicKeys: [key.text],
+      run: (args, options) => {
+        calls.push({ args, options });
+        return '';
+      },
+    });
+    assert.equal(result.files, 8, '5 个产物 + SHA256SUMS.txt + version.json + version.signed.json');
+    const staged = calls.find((call) => call.args.includes('commit')).options.cwd;
+    for (const name of [VERSION_JSON_FILE, SIGNED_VERSION_FILE]) {
+      assert.deepEqual(readFileSync(join(staged, name)), readFileSync(join(dir, name)), `${name} 原样复制`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('publishAssets：version.signed.json 缺失、损坏或与 version.json 不一致时拒绝推送', () => {
+  const dir = seed();
+  const key = signingKey();
+  const calls = [];
+  const publish = (publicKeys = [key.text]) =>
+    publishAssets({
+      outDir: dir,
+      channel: CHANNEL,
+      tag: TAG,
+      token: 'secret-token',
+      publicKeys,
+      run: (args) => calls.push(args),
+    });
+  try {
+    assert.throws(() => publish(), /缺少有效的 version\.signed\.json/);
+    writeFileSync(join(dir, SIGNED_VERSION_FILE), '不是 JSON');
+    assert.throws(() => publish(), /缺少有效的 version\.signed\.json/);
+
+    writeSignedManifest({ outDir: dir, privateKeyPem: key.pem, publicKeys: [key.text] });
+    assert.throws(() => publish([signingKey().text]), /不一致或签名无效/, '用别的密钥签的');
+
+    patchManifest(dir, { notes: '签名后又改了说明' });
+    assert.throws(() => publish(), /不一致或签名无效/);
+    assert.deepEqual(calls, [], '不碰 git');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('publishAssets：渠道 / 标签与 version.json 不一致时拒绝推送', () => {
   const dir = seed();
   try {
     assert.throws(
-      () => publishAssets({ outDir: dir, channel: CHANNEL, tag: 'v9.9.9', dryRun: true }),
+      () => publishAssets({ outDir: dir, channel: CHANNEL, tag: 'v9.9.9', dryRun: true, publicKeys: [] }),
       /标签 v0\.6\.6 与本次标签 v9\.9\.9 不一致/,
     );
     assert.throws(
-      () => publishAssets({ outDir: dir, channel: 'beta', tag: TAG, dryRun: true }),
+      () => publishAssets({ outDir: dir, channel: 'beta', tag: TAG, dryRun: true, publicKeys: [] }),
       /渠道 release 与本次渠道 beta 不一致/,
     );
     assert.throws(() => publishAssets({ outDir: dir, channel: 'nightly', dryRun: true }), /未知渠道/);

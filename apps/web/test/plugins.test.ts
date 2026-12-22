@@ -71,6 +71,14 @@ test('插件名与加载入口集中在 lib/plugins.ts', () => {
   assert.deepEqual(Object.keys(PLUGIN_METHODS).toSorted(), Object.values(PLUGIN_NAMES).toSorted());
 });
 
+test('AiStream 的 status 事件带小写键的响应头，不含 Set-Cookie', () => {
+  const source = readAndroid('ai/AiStreamPlugin.kt');
+  assert.match(source, /put\("status", status\)\.put\("headers", /);
+  assert.match(source, /lowercase\(Locale\.ROOT\)/);
+  assert.match(source, /name\.equals\("Set-Cookie", ignoreCase = true\)\) continue/);
+  assert.match(readFileSync(fileURLToPath(CONTRACT_DOC), 'utf8'), /`headers\?: Record<string, string>`/);
+});
+
 test('原生诊断日志契约：SystemActions 可读/清空，教务窗口可探测能力', () => {
   assert.ok(PLUGIN_METHODS[PLUGIN_NAMES.systemActions].includes('readNativeLog'));
   assert.ok(PLUGIN_METHODS[PLUGIN_NAMES.systemActions].includes('clearNativeLog'));

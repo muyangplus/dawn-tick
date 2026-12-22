@@ -488,6 +488,180 @@ test('流式下载中取消：已接收的数据不再继续，抛出可读取�
   await assert.rejects(pending, /已取消下载/);
 });
 
+// —— GitHub 镜像：先走镜像，不可信时整包改从原始地址下载 ——
+
+const GOOD = bytesOf('hello update');
+const BAD = bytesOf('evil  update');
+const MIRRORED_ASSET = {
+  ...WINDOWS_ASSET,
+  mirrorUrl: `https://mirror.example.com/${WINDOWS_ASSET.url}`,
+  sha256: digestOf(GOOD),
+};
+
+/** 分别给镜像与原始地址指定应答，并记录请求顺序。 */
+function mirrorFetch(
+  mirror: (init: RequestInit | undefined) => Response | Promise<Response>,
+  origin: (init: RequestInit | undefined) => Response | Promise<Response>,
+): { fetchImpl: typeof fetch; urls: string[] } {
+  const urls: string[] = [];
+  const fetchImpl = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    urls.push(url);
+    return url === MIRRORED_ASSET.mirrorUrl ? mirror(init) : origin(init);
+  }) as unknown as typeof fetch;
+  return { fetchImpl, urls };
+}
+
+test('镜像下载校验通过时不请求原始地址', async () => {
+  const { host, calls } = fakeHost();
+  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([GOOD]), () => assert.fail('不应请求原始地址'));
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
+    host,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'done');
+  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl]);
+  assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+});
+
+test('镜像包校验不符或下载失败时从原始地址重下，只写入正确内容', async () => {
+  const cases: Array<[name: string, mirror: () => Response | Promise<Response>]> = [
+    ['内容被改', () => streamResponse([BAD])],
+    ['内容不全', () => streamResponse([GOOD.slice(0, 6)])],
+    ['返回网页', () => streamResponse([bytesOf('<html></html>')])],
+    ['HTTP 错误', () => new Response(null, { status: 502 })],
+    ['断网', () => Promise.reject(new Error('offline'))],
+  ];
+  for (const [name, mirror] of cases) {
+    const { host, calls } = fakeHost();
+    const { fetchImpl, urls } = mirrorFetch(mirror, () => streamResponse([GOOD]));
+    const states: UpdateDownloadState[] = [];
+    const final = await runUpdateDownload({
+      plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
+      host,
+      fetchImpl,
+      onState: (state) => states.push(state),
+    });
+    assert.equal(final.phase, 'done', name);
+    assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url], name);
+    assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD], name);
+    assert.equal(calls.installs.length, 1, name);
+    assert.equal(states.some((state) => state.phase === 'failed'), false, name);
+    const restarts = states.filter((state) => state.phase === 'downloading' && state.received === 0);
+    assert.equal(restarts.length, 2, `${name}：改直连时进度清零`);
+  }
+});
+
+test('分片下载时镜像只坏一片，也从原始地址重下整个文件', async () => {
+  const size = 1024 * 1024;
+  const content = new Uint8Array(size).fill(7);
+  const asset = { ...MIRRORED_ASSET, size, sha256: digestOf(content) };
+  const originRanges: Array<[start: number, end: number]> = [];
+  const rangeOf = (init: RequestInit | undefined): [number, number] => {
+    const match = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range') ?? '');
+    assert.ok(match !== null, '应当分片请求');
+    return [Number(match[1]), Number(match[2])];
+  };
+  const partial = (bytes: Uint8Array<ArrayBuffer>): Response => new Response(bytes, { status: 206 });
+  const { host, calls } = fakeHost();
+  const { fetchImpl } = mirrorFetch(
+    (init) => {
+      const [start, end] = rangeOf(init);
+      const part = content.slice(start, end + 1);
+      if (start === 0) part[0] = 0;
+      return partial(part);
+    },
+    (init) => {
+      const [start, end] = rangeOf(init);
+      originRanges.push([start, end]);
+      return partial(content.slice(start, end + 1));
+    },
+  );
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
+    host,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'done');
+  assert.equal(originRanges.reduce((sum, [start, end]) => sum + end - start + 1, 0), size);
+  assert.equal(calls.writes.length, 1);
+  assert.equal(digestOf(calls.writes[0]!.bytes), asset.sha256);
+});
+
+test('清单没有摘要时先从原始地址取校验文件，再走镜像', async () => {
+  const { sha256: _sha256, ...asset } = MIRRORED_ASSET;
+  const { host, calls } = fakeHost({ checksum: `${digestOf(GOOD)}  ${WINDOWS_ASSET.name}\n` });
+  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([BAD]), () => streamResponse([GOOD]));
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
+    host,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'done');
+  assert.deepEqual(calls.checksumUrls, [CHECKSUMS_URL]);
+  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url]);
+  assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+});
+
+test('配置镜像而取不到校验值时不下载', async () => {
+  const { sha256: _sha256, ...asset } = MIRRORED_ASSET;
+  const plan = planUpdateDownload(manifestWith({ windows: asset }), 'windows');
+  const missing = fakeHost({ checksum: null });
+  const broken = fakeHost();
+  broken.host.readChecksum = async () => {
+    throw new Error('校验文件不可达');
+  };
+  for (const [{ host, calls }, reason] of [
+    [missing, updateTaskCopy.noChecksum],
+    [broken, '校验文件不可达'],
+  ] as const) {
+    const { fetchImpl, urls } = mirrorFetch(() => streamResponse([GOOD]), () => streamResponse([GOOD]));
+    const final = await runUpdateDownload({ plan, host, fetchImpl });
+    assert.equal(final.phase, 'failed');
+    assert.ok(final.error?.includes(reason), final.error ?? '(无)');
+    assert.deepEqual(urls, []);
+    assert.equal(calls.writes.length, 0);
+  }
+});
+
+test('镜像下载中取消：回到 idle，不再请求原始地址', async () => {
+  const controller = new AbortController();
+  const { host, calls } = fakeHost();
+  const { fetchImpl, urls } = mirrorFetch(
+    (init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        setImmediate(() => controller.abort());
+      }),
+    () => streamResponse([GOOD]),
+  );
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
+    host,
+    signal: controller.signal,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'idle');
+  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl]);
+  assert.equal(calls.writes.length, 0);
+});
+
+test('镜像与原始地址的内容都不符时失败，不写盘', async () => {
+  const { host, calls } = fakeHost();
+  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([BAD]), () => streamResponse([BAD]));
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
+    host,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'failed');
+  assert.match(String(final.error), /校验/);
+  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url]);
+  assert.equal(calls.writes.length, 0);
+  assert.equal(calls.installs.length, 0);
+});
+
 // —— 状态机 ——
 
 test('状态机只接受合法转移', () => {
@@ -518,6 +692,22 @@ test('状态机只接受合法转移', () => {
   assert.equal(reduceUpdateState(started, { type: 'check' }).phase, 'downloading', '进行中不再进入 checking');
   assert.equal(reduceUpdateState(INITIAL_UPDATE_STATE, { type: 'check' }).phase, 'checking');
   assert.equal(reduceUpdateState(started, { type: 'reset' }).phase, 'idle');
+});
+
+test('状态机 restart：下载或校验中从头开始，其它阶段不变', () => {
+  const started = reduceUpdateState(INITIAL_UPDATE_STATE, { type: 'start' });
+  const halfway = reduceUpdateState(started, { type: 'progress', received: 6, total: 12 });
+  assert.equal(halfway.received, 6);
+  const verifying = reduceUpdateState(halfway, { type: 'verify' });
+  assert.deepEqual(reduceUpdateState(halfway, { type: 'restart' }), started, '进度清零');
+  assert.deepEqual(reduceUpdateState(verifying, { type: 'restart' }), started);
+
+  const installing = reduceUpdateState(verifying, { type: 'install' });
+  const failed = reduceUpdateState(started, { type: 'fail', error: 'x' });
+  const done = reduceUpdateState(installing, { type: 'done', message: updateTaskCopy.installerLaunched });
+  for (const state of [INITIAL_UPDATE_STATE, installing, failed, done]) {
+    assert.deepEqual(reduceUpdateState(state, { type: 'restart' }), state, state.phase);
+  }
 });
 
 test('路径拼接与进度文案', () => {

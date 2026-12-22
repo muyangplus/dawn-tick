@@ -10,6 +10,7 @@ import {
   type StoreName,
 } from '@dawn-tick/core';
 import {
+  createSafetySnapshot,
   createSnapshot,
   deleteSnapshot,
   listSnapshots,
@@ -19,6 +20,7 @@ import {
   snapshotKind,
   snapshotsToday,
 } from '../src/backup.ts';
+import { snapshotsCopy } from '../src/copy/backup-snapshots.ts';
 import { dayStampLocal } from '../src/lib/dates.ts';
 import { semesterRow, userRow } from '@dawn-tick/core/testing';
 
@@ -295,3 +297,22 @@ test('索引损坏时按旧库处理并重建', async () => {
   assert.ok(rebuilt?.includes(entry.id), '坏索引被全表扫描结果覆盖');
 });
 
+test('B4 存满时恢复最旧的快照：先留安全快照也不会把它清掉', async () => {
+  const storage = await seeded();
+  for (let index = 0; index < 10; index += 1) await createSnapshot(storage, 1_793_000_000_000 + index * 1000);
+  const oldest = (await listSnapshots(storage)).at(-1);
+  assert.ok(oldest !== undefined);
+  const safety = await createSafetySnapshot(storage, 10, oldest);
+  const kept = (await listSnapshots(storage)).map((entry) => entry.id);
+  assert.ok(kept.includes(oldest.id));
+  assert.ok(kept.includes(safety.id));
+  assert.equal((await restoreSnapshot(storage, oldest)).ok, true);
+});
+
+test('B4 安全快照写不进去时抛错，由调用方中止覆盖', async () => {
+  const storage = await seeded();
+  storage.writeMeta = async () => {
+    throw new Error('QuotaExceededError');
+  };
+  await assert.rejects(createSafetySnapshot(storage, 10), { message: snapshotsCopy.safetyFailed });
+});

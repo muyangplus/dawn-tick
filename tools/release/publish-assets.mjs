@@ -8,13 +8,15 @@
  * 布局：按渠道用三条单提交分支 `dev` / `beta` / `release`，每次发布
  * `--orphan` 新建单提交再 force-push，天然只保留该渠道最新一套，仓库体积可控。
  * 每条分支固定包含：
- *   DawnTick-<版本>-<渠道>-windows-x64-setup.exe
+ *   DawnTick-<版本>-<渠道>-windows-x64-setup.exe（`-beta.N` 标签的渠道段为 `beta.N`）
  *   DawnTick-<版本>-<渠道>-windows-x64-portable.zip
  *   DawnTick-<版本>-<渠道>-android-arm64.apk
  *   DawnTick-<版本>-<渠道>-android-arm32.apk
  *   DawnTick-<版本>-<渠道>-web.zip
  *   SHA256SUMS.txt（发布步骤已生成）
+ *   README.md（本脚本生成，说明文件用途与下载入口）
  *   version.json（发布步骤已生成：v2，客户端取源、下载与校验的唯一清单）
+ *   version.signed.json（发布步骤已生成：version.json 加签名，客户端经镜像取清单时读它）
  *
  * 本脚本不再生成 mirror.json：只校验并原样复制 version.json，保证 GitHub Release
  * 与 assets 仓库用的是同一份清单。校验失败（缺文件、体积 / SHA256 不符、schema
@@ -36,10 +38,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readPublicKeys, verifySignedManifest } from './sign-manifest.mjs';
 import {
   CHECKSUMS_FILE,
   PLATFORM_KEYS,
   PLATFORM_SUFFIXES,
+  SIGNED_VERSION_FILE,
   VERSION_JSON_FILE,
   VERSION_SCHEMA,
   sha256File,
@@ -68,7 +72,7 @@ export function selectAssets(dir) {
   return readdirSync(dir)
     .filter((name) => {
       if (!statSync(join(dir, name)).isFile()) return false;
-      if (name === CHECKSUMS_FILE || name === VERSION_FILE) return true;
+      if (name === CHECKSUMS_FILE || name === VERSION_FILE || name === SIGNED_VERSION_FILE) return true;
       return ASSET_SUFFIXES.some((suffix) => name.endsWith(suffix));
     })
     .sort()
@@ -167,6 +171,20 @@ export function loadVersionJson(dir) {
   return validateVersionJson(readVersionJson(dir), selectAssets(dir));
 }
 
+/** 客户端内置公钥后，签名清单必须存在、与 version.json 一致且能验过。 */
+export function checkSignedVersion(dir, publicKeys = readPublicKeys()) {
+  if (publicKeys.length === 0) return;
+  let envelope;
+  try {
+    envelope = JSON.parse(readFileSync(join(dir, SIGNED_VERSION_FILE), 'utf8'));
+  } catch {
+    throw new Error(`缺少有效的 ${SIGNED_VERSION_FILE}（先运行 tools/release/sign-manifest.mjs）`);
+  }
+  if (!verifySignedManifest(envelope, readFileSync(join(dir, VERSION_FILE)), publicKeys)) {
+    throw new Error(`${SIGNED_VERSION_FILE} 与 ${VERSION_FILE} 不一致或签名无效`);
+  }
+}
+
 /** 把 token 从任意文本里抹掉：git 报错常回显带凭据的远端地址。 */
 export function redact(text, token) {
   if (typeof token !== 'string' || token === '') return text;
@@ -198,6 +216,31 @@ export function runGit(args, { cwd, token, repo = DEFAULT_ASSETS_REPO }) {
   return result.stdout ?? '';
 }
 
+export const README_FILE = 'README.md';
+
+/** 分支首页说明：直接打开 assets 仓库的人据此知道文件用途与正式下载入口。 */
+export function renderReadme(manifest) {
+  const file = (key) => manifest.files[key].name;
+  return [
+    '# 晓刻 DawnTick 安装包',
+    '',
+    `渠道 ${manifest.channel} · 版本 ${manifest.version} · 标签 ${manifest.tag}`,
+    '',
+    '| 平台 | 文件 |',
+    '|---|---|',
+    `| Windows 安装包 | \`${file('windowsSetup')}\` |`,
+    `| Windows 便携包 | \`${file('windowsPortable')}\` |`,
+    `| Android arm64-v8a | \`${file('android')}\` |`,
+    `| Android armeabi-v7a（32 位） | \`${file('android32')}\` |`,
+    `| Web 静态包 | \`${file('web')}\` |`,
+    '',
+    `- \`${VERSION_FILE}\` 供应用检查更新，\`${CHECKSUMS_FILE}\` 是各文件的 SHA256。`,
+    '- 分支 `release` / `beta` / `dev` 各对应一个渠道，只保留最新一版，每次发布整体覆盖。',
+    '- 历史版本与更新说明：<https://github.com/muyangplus/dawn-tick/releases>',
+    '',
+  ].join('\n');
+}
+
 /** 远端地址：用 x-access-token 形式，token 只出现在这一条命令里。 */
 export function remoteUrl(repo, token) {
   return `https://x-access-token:${token}@github.com/${repo}.git`;
@@ -206,7 +249,7 @@ export function remoteUrl(repo, token) {
 /**
  * 推送到 assets 仓库对应渠道分支（单提交 force-push）。
  *
- * 只复制 out/ 里已通过 v2 校验的文件，不生成任何派生清单；`tag` 给出时会与
+ * 只复制 out/ 里已通过 v2 校验的文件，另写一份给人看的 README.md，不生成别的派生清单；`tag` 给出时会与
  * version.json 的 tag 比对，防止把别的渠道 / 版本推到当前分支。
  *
  * @returns {{ skipped: boolean, branch?: string, files?: number, bytes?: number, version?: string }}
@@ -219,6 +262,7 @@ export function publishAssets({
   repo = DEFAULT_ASSETS_REPO,
   dryRun = false,
   run = runGit,
+  publicKeys = readPublicKeys(),
 }) {
   if (token === '' && !dryRun) {
     console.log('未配置 ASSETS_TOKEN，跳过 assets 仓库同步（GitHub Release 已照常发布）');
@@ -226,6 +270,7 @@ export function publishAssets({
   }
   const branch = channelBranch(channel);
   const manifest = loadVersionJson(outDir);
+  checkSignedVersion(outDir, publicKeys);
   if (manifest.channel !== channel) {
     throw new Error(`${VERSION_FILE} 的渠道 ${manifest.channel} 与本次渠道 ${channel} 不一致`);
   }
@@ -251,6 +296,7 @@ export function publishAssets({
   for (const file of pushed) {
     writeFileSync(join(staging, file.name), readFileSync(file.path));
   }
+  writeFileSync(join(staging, README_FILE), renderReadme(manifest));
   git(['add', '--all']);
   git([
     '-c',

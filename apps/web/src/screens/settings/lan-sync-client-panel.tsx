@@ -3,7 +3,7 @@ import type { Storage } from '@dawn-tick/core';
 import { Button } from '../../components/ui/button.tsx';
 import { StatusLine, type StatusMessage } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
-import { fail } from '../../copy/common.ts';
+import { failOnce } from '../../copy/common.ts';
 import { useAction } from '../../lib/action.ts';
 import {
   LAN_CLIENT_IDLE, LAN_SCOPES, LAN_SCOPE_LABEL, checkPeerReachable, defaultDeviceName,
@@ -21,6 +21,7 @@ import {
   markLanSessionSynced,
   rememberLanPairing,
 } from '../../lan-sync-pairing-store.ts';
+import { sessionMatchesPairing } from '../../lan-pairings.ts';
 import { LanAutoPanel } from './lan-sync-auto-panel.tsx';
 import { LanDiscoveryPanel } from './lan-sync-discovery-panel.tsx';
 import { LanSyncDevicesPanel } from './lan-sync-devices-panel.tsx';
@@ -171,7 +172,7 @@ export function LanSyncClientPanel({
           const error = reachable.error === null || reachable.error === '' ? detail : copy.unreachableDetail(detail, reachable.error);
           dispatch({ type: 'failed', error });
           note(copy.pairFailed(error));
-          toast.error(fail(copy.pairWhat, error, copy.pairNextReachable));
+          toast.error(failOnce(copy.pairWhat, error, copy.pairNextReachable));
           return;
         }
         const result = await pairWithPeer(peer, codeText, Date.now(), defaultDeviceName());
@@ -181,7 +182,7 @@ export function LanSyncClientPanel({
           const error = result.error ?? copy.pairFailedFallback;
           dispatch({ type: 'failed', error });
           note(copy.pairFailed(error));
-          toast.error(fail(copy.pairWhat, error, copy.pairNextCode));
+          toast.error(failOnce(copy.pairWhat, error, copy.pairNextCode));
           return;
         }
         dispatch({ type: 'paired', session: result.session });
@@ -231,7 +232,7 @@ export function LanSyncClientPanel({
     const result = await previewPullFromPeer(storage, session, selected);
     setPreviewing(false);
     if (!result.ok) {
-      const message = fail(copy.previewWhat, result.error, copy.sameLanNext);
+      const message = failOnce(copy.previewWhat, result.error, copy.sameLanNext);
       setStatus(said(message));
       toast.error(message);
       return;
@@ -254,7 +255,7 @@ export function LanSyncClientPanel({
         setProgress(null);
         setPreview(null);
         if (!result.ok) {
-          const message = fail(copy.mergeWhat, result.error, copy.mergeNext);
+          const message = failOnce(copy.mergeWhat, result.error, copy.mergeNext);
           setStatus(said(message));
           toast.error(message);
           return;
@@ -290,7 +291,7 @@ export function LanSyncClientPanel({
         const result = await pushToPeer(storage, session, selected);
         setProgress(null);
         if (!result.ok) {
-          const message = fail(copy.pushWhat, result.error, copy.sameLanNext);
+          const message = failOnce(copy.pushWhat, result.error, copy.sameLanNext);
           setStatus(said(message));
           toast.error(message);
           return;
@@ -336,13 +337,13 @@ export function LanSyncClientPanel({
         onChanged={onChanged}
         onNote={note}
         onRepair={repairPairing}
-        onTokenRefreshed={(id, token, expiresAt) => {
+        onTokenRefreshed={(pairing, token, expiresAt) => {
           const current = client.session;
-          if (current === null) return;
-          if (`${current.peer.host}:${current.peer.port}` !== id) return;
+          if (current === null || !sessionMatchesPairing(current, pairing)) return;
           dispatch({
             type: 'refresh',
             token,
+            peer: { host: pairing.host, port: pairing.port },
             expiresAt: expiresAt > 0 ? expiresAt : current.expiresAt,
           });
         }}

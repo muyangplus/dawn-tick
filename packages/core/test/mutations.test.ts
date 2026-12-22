@@ -23,6 +23,7 @@ import {
   updateTimeSlot,
   uuidv7,
 } from '../src/mutations.ts';
+import { addMinutes } from '../src/timetable.ts';
 import { listTimeSlots } from '../src/repository.ts';
 import { backfillWeeksRaw } from '../src/backfill.ts';
 import { describeWeeks, weeksToMask } from '../src/weeks.ts';
@@ -32,7 +33,7 @@ import { DEFAULT_SETTINGS, readSettings, writeSettings } from '../src/settings.t
 import { weekView } from '../src/repository.ts';
 import { ValidationError } from '../src/validation.ts';
 import { MemoryStorage, type Storage } from '../src/storage.ts';
-import { SEMESTER_ID, START_DATE, USER_ID, createStorage, seedStorage, weekRange } from './kit/index.ts';
+import { SEMESTER_ID, START_DATE, USER_ID, createStorage, eventRow, seedStorage, weekRange } from './kit/index.ts';
 
 const FIXED = (() => {
   let counter = 0;
@@ -490,7 +491,7 @@ test('可单独修改某节课次的时间', async () => {
   await assert.rejects(() => updateTimeSlot(storage, third.id, { startTime: '25:00' }), /超出范围/);
   await assert.rejects(() => updateTimeSlot(storage, third.id, { startTime: '十点' }), /HH:MM/);
 
-  const evening = await updateTimeSlot(storage, third.id, { startTime: '19:30' });
+  const evening = await updateTimeSlot(storage, third.id, { startTime: '19:30', endTime: '20:15' });
   assert.equal(evening['section'], 'night', '时段归属随开始时间更新');
 });
 
@@ -713,8 +714,139 @@ test('节次上限统一为 40', async () => {
   const options = { now: fixedClock(), id: FIXED };
   const semester = await createSemester(storage, { userId: USER_ID, name: '第一学期', startDate: START_DATE }, options);
   const semesterId = String(semester['id']);
-  const before = (await listTimeSlots(storage, semesterId)).length;
-  for (let index = before; index < 40; index += 1) await appendTimeSlot(storage, semesterId, 10, 0, options);
+  // 从 08:00 起每 10 分钟一节：默认作息末节是 20:40，往后排不下 40 节
+  const clock = (index: number): string => addMinutes('08:00', index * 10);
+  await replaceTimeSlots(
+    storage,
+    semesterId,
+    Array.from({ length: 10 }, (_, index) => ({ periodNo: index + 1, startTime: clock(index), endTime: clock(index + 1), section: 'am' as const })),
+    options,
+  );
+  for (let index = 10; index < 40; index += 1) await appendTimeSlot(storage, semesterId, 10, 0, options);
   assert.equal((await listTimeSlots(storage, semesterId)).length, 40);
   await assert.rejects(appendTimeSlot(storage, semesterId, 10, 0, options), /40 节/);
+});
+
+/** 学期 sem-1 的节次，按节号列出起止。 */
+async function slotTimes(storage: Storage): Promise<Array<[number, string, string]>> {
+  return (await listTimeSlots(storage, SEMESTER_ID)).map((row): [number, string, string] => [row.period_no, row.start_time, row.end_time]);
+}
+
+async function seededStorage(): Promise<Storage> {
+  const storage = createStorage();
+  await seedStorage(storage);
+  return storage;
+}
+
+test('整体替换节次表：有一节不对就整张拒绝，原表不动', async () => {
+  const storage = await seededStorage();
+  const before = await slotTimes(storage);
+  const good = { periodNo: 1, startTime: '08:00', endTime: '08:45', section: 'am' as const };
+  for (const bad of [
+    { periodNo: 2, startTime: '23:30', endTime: '00:15', section: 'am' as const },
+    { periodNo: 1, startTime: '09:00', endTime: '09:45', section: 'am' as const },
+    { periodNo: 41, startTime: '09:00', endTime: '09:45', section: 'am' as const },
+  ]) {
+    await assert.rejects(replaceTimeSlots(storage, SEMESTER_ID, [good, bad]));
+    assert.deepEqual(await slotTimes(storage), before, JSON.stringify(bad));
+  }
+});
+
+test('追加节次过零点时拒绝且不写入', async () => {
+  const storage = await seededStorage();
+  await replaceTimeSlots(storage, SEMESTER_ID, [{ periodNo: 1, startTime: '22:40', endTime: '23:25', section: 'am' }]);
+  await assert.rejects(appendTimeSlot(storage, SEMESTER_ID, 45, 10), /过零点/);
+  assert.equal((await slotTimes(storage)).length, 1);
+});
+
+test('修改节次：结束不晚于开始时拒绝，只给一端时与库里的另一端比较', async () => {
+  const storage = await seededStorage();
+  await updateTimeSlot(storage, 'ts-3', { startTime: '10:00', endTime: '10:45' });
+  const before = await storage.collection('time_slots').get('ts-3');
+  for (const changes of [
+    { startTime: '11:00', endTime: '10:00' },
+    { startTime: '11:00', endTime: '11:00' },
+    { startTime: '19:30' },
+    { startTime: '10:45' },
+    { endTime: '10:00' },
+    { endTime: '09:30' },
+    { endTime: '00:15' },
+  ]) {
+    await assert.rejects(updateTimeSlot(storage, 'ts-3', changes), JSON.stringify(changes));
+    assert.deepEqual(await storage.collection('time_slots').get('ts-3'), before, JSON.stringify(changes));
+  }
+});
+
+test('修改节次：起止一起给可以跨时段，单改一端只要先后正确也可以', async () => {
+  const storage = await seededStorage();
+  const evening = await updateTimeSlot(storage, 'ts-3', { startTime: '19:30', endTime: '20:15' });
+  assert.equal(evening['section'], 'night');
+  await updateTimeSlot(storage, 'ts-3', { startTime: '19:20' });
+  await updateTimeSlot(storage, 'ts-3', { endTime: '20:05' });
+  assert.deepEqual((await slotTimes(storage))[2], [3, '19:20', '20:05']);
+});
+
+test('修改节次：只改备注不校验起止时间', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const slots = storage.collection<Row>('time_slots');
+  const row = await slots.get('ts-3');
+  assert.ok(row !== undefined);
+  // 旧版本留下的倒置时间
+  await slots.put({ ...row, start_time: '19:30', end_time: '10:45' });
+  const updated = await updateTimeSlot(storage, 'ts-3', { label: '大课间后' });
+  assert.equal(updated['label'], '大课间后');
+  assert.deepEqual((await slotTimes(storage))[2], [3, '19:30', '10:45']);
+});
+
+test('调课改到某一节后该节不能删除，撤销调课后可以', async () => {
+  for (const semesterId of [SEMESTER_ID, null]) {
+    const storage = await seededStorage();
+    await appendTimeSlot(storage, SEMESTER_ID, 45, 10);
+    const move = await createReschedule(storage, {
+      userId: USER_ID,
+      semesterId: SEMESTER_ID,
+      refScheduleId: 's-1',
+      onDate: '2026-09-14',
+      action: 'move',
+      newDate: '2026-09-16',
+      newPeriodStart: 7,
+      newPeriodEnd: 7,
+    });
+    await storage.collection<Row>('events').put({ ...move, semester_id: semesterId });
+    assert.deepEqual(await deleteTimeSlot(storage, SEMESTER_ID, 7), { deleted: false, usedBy: 1 });
+    await clearReschedules(storage, 's-1', '2026-09-14');
+    assert.deepEqual(await deleteTimeSlot(storage, SEMESTER_ID, 7), { deleted: true, usedBy: 0 });
+  }
+});
+
+test('实验用到的节次不能删除，删掉实验后可以', async () => {
+  const storage = await seededStorage();
+  await appendTimeSlot(storage, SEMESTER_ID, 45, 10);
+  await storage.collection('events').put(eventRow('lab-1', 'lab', { on_date: '2026-09-17', period_start: 6, period_end: 7 }));
+  assert.deepEqual(await deleteTimeSlot(storage, SEMESTER_ID, 7), { deleted: false, usedBy: 1 });
+  await deleteEvent(storage, 'lab-1');
+  assert.deepEqual(await deleteTimeSlot(storage, SEMESTER_ID, 7), { deleted: true, usedBy: 0 });
+});
+
+test('保存排课：没带 id 的条目不会占走别的条目按 id 指定的行', async () => {
+  const storage = await seededStorage();
+  const cancel = await createReschedule(storage, {
+    userId: USER_ID,
+    semesterId: SEMESTER_ID,
+    refScheduleId: 's-1',
+    onDate: '2026-09-21',
+    action: 'cancel',
+  });
+  await setSchedules(storage, 'c-1', [
+    { dayOfWeek: 1, periodStart: 1, periodEnd: 2, weeks: [9, 10], room: null },
+    { id: 's-1', dayOfWeek: 1, periodStart: 1, periodEnd: 2, weeks: [1, 2, 3], room: null },
+  ]);
+  const rows = (await storage.collection<Row>('course_schedules').getAll()).filter(
+    (row) => row['course_id'] === 'c-1' && row['deleted_at'] === null,
+  );
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((row) => row['id'] === 's-1')?.['weeks_mask'], weeksToMask([1, 2, 3]));
+  assert.equal(rows.find((row) => row['id'] !== 's-1')?.['weeks_mask'], weeksToMask([9, 10]));
+  assert.equal((await storage.collection<Row>('events').get(String(cancel['id'])))?.['deleted_at'], null);
 });

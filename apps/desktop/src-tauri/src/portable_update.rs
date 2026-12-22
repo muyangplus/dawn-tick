@@ -3,8 +3,8 @@
 //! 便携版没有安装程序，只能由外部进程替换正在运行的 exe。流程：
 //! 1. 前端下载 zip 并通过 SHA-256 校验后调用 `prepare_portable_update`；
 //! 2. 这里校验 zip 必须含 `DawnTick.exe`、拒绝路径穿越，解压到 `<数据目录>/update-staging/`；
-//! 3. 在 `%TEMP%` 生成批处理脚本：循环等旧进程释放 exe → `copy /y` 覆盖 → `start` 新 exe
-//!    → 删除脚本与暂存目录；脚本以无窗口的独立进程启动；
+//! 3. 在 `%TEMP%` 生成批处理脚本：新 exe 复制到目标目录 → 等旧进程释放 exe → 改名顶替 → `start`
+//!    → 删除脚本与暂存目录；替换失败时重新启动原来的 exe。脚本以无窗口的独立进程启动，路径经环境变量传入；
 //! 4. 前端随后调用 `exit_for_update` 退出应用（不能先重启旧进程，否则旧二进制会重新占用文件）。
 //!
 //! 安全边界：zip 只允许来自临时目录或数据目录（与 `updater::run_installer` 同一白名单思路），
@@ -19,6 +19,8 @@ pub const PORTABLE_EXE_NAME: &str = "DawnTick.exe";
 const STAGING_DIR_NAME: &str = "update-staging";
 /// 等旧进程释放 exe 的最长轮次（每轮约 1 秒）：自动退出失败时给用户留手动退出的时间。
 const WAIT_ROUNDS: u32 = 300;
+/// 新 exe 复制到目标目录的最多轮次（每轮约 1 秒）：也覆盖了旧进程退出所需的时间。
+const COPY_ROUNDS: u32 = 10;
 
 /// zip 条目名 → 安全相对路径：拒绝绝对路径、盘符、`..` 与空名。
 pub fn entry_relative_path(name: &str) -> Result<PathBuf, String> {
@@ -108,38 +110,48 @@ pub fn extract_portable_zip(zip_path: &Path, staging: &Path) -> Result<PathBuf, 
     Ok(exe)
 }
 
-/// 批处理里的路径字面量：`%` 会被当变量展开，双写成 `%%`。
-fn batch_literal(path: &Path) -> String {
-    path.to_string_lossy().replace('%', "%%")
+/// 脚本读取路径用的环境变量。路径不写进脚本正文：cmd.exe 按系统 OEM 代码页读批处理，
+/// 中文路径写进去会乱码；变量值只展开一次，路径里的 `%` 也不会被二次解释。
+const ENV_SOURCE: &str = "DAWNTICK_UPDATE_SRC";
+const ENV_TARGET: &str = "DAWNTICK_UPDATE_DST";
+const ENV_STAGING: &str = "DAWNTICK_UPDATE_STAGING";
+
+/// 替换脚本用到的环境变量：暂存的新 exe、当前 exe、暂存目录。
+pub fn update_env<'a>(exe: &'a Path, staged_exe: &'a Path, staging: &'a Path) -> [(&'static str, &'a Path); 3] {
+    [(ENV_SOURCE, staged_exe), (ENV_TARGET, exe), (ENV_STAGING, staging)]
 }
 
-/// 生成替换脚本：等旧进程退出 → 覆盖当前 exe → 启动新 exe → 清理脚本与暂存目录。
+/// 生成替换脚本：新 exe 先落到目标目录 → 等旧进程退出 → 改名顶替 → 启动 → 清理。
 ///
-/// 失败分支不启动旧版本，保留暂存目录与脚本，用户下次更新会清空重建。
-pub fn update_script(exe: &Path, staged_exe: &Path, staging: &Path) -> String {
-    let src = batch_literal(staged_exe);
-    let dst = batch_literal(exe);
-    let staging = batch_literal(staging);
+/// - 正文只含 ASCII，路径全部取自 `update_env` 的变量，且都在引号里（`&`、括号、空格不会断开命令）；
+/// - 先复制成 `<exe>.new` 再改名：磁盘满或复制中断时当前 exe 保持完整；
+/// - 替换失败时重新启动原来的 exe，不让应用退出后就此消失。
+pub fn update_script() -> String {
     format!(
         "@echo off\r\n\
-setlocal\r\n\
-set \"SRC={src}\"\r\n\
-set \"DST={dst}\"\r\n\
-rem 旧进程退出前 exe 被占用，copy /y 会失败；每秒重试，最多约 {WAIT_ROUNDS} 秒\r\n\
+setlocal EnableExtensions DisableDelayedExpansion\r\n\
+rem copy next to the target first, so a failed copy never damages the current exe\r\n\
+for /l %%i in (1,1,{COPY_ROUNDS}) do (\r\n\
+  copy /b /y \"%{ENV_SOURCE}%\" \"%{ENV_TARGET}%.new\" >nul 2>nul && goto copied\r\n\
+  ping -n 2 127.0.0.1 >nul\r\n\
+)\r\n\
+goto failed\r\n\
+:copied\r\n\
+rem the running exe is locked until the old process exits: retry once per second\r\n\
 for /l %%i in (1,1,{WAIT_ROUNDS}) do (\r\n\
-  copy /y \"%SRC%\" \"%DST%\" >nul 2>nul\r\n\
-  if not errorlevel 1 goto replaced\r\n\
+  move /y \"%{ENV_TARGET}%.new\" \"%{ENV_TARGET}%\" >nul 2>nul && goto replaced\r\n\
   ping -n 2 127.0.0.1 >nul\r\n\
 )\r\n\
 goto failed\r\n\
 :replaced\r\n\
-start \"\" \"%DST%\"\r\n\
+start \"\" \"%{ENV_TARGET}%\"\r\n\
 goto cleanup\r\n\
 :failed\r\n\
-rem 替换失败：保留暂存目录与脚本，下次更新会清空重建\r\n\
-exit /b 1\r\n\
+rem keep running the old version\r\n\
+del /q \"%{ENV_TARGET}%.new\" >nul 2>nul\r\n\
+start \"\" \"%{ENV_TARGET}%\"\r\n\
 :cleanup\r\n\
-rmdir /s /q \"{staging}\" >nul 2>nul\r\n\
+rmdir /s /q \"%{ENV_STAGING}%\" >nul 2>nul\r\n\
 (goto) 2>nul & del \"%~f0\"\r\n"
     )
 }
@@ -160,16 +172,24 @@ pub fn staging_dir(data_dir: &Path) -> PathBuf {
 
 /// 以独立、无窗口的进程启动脚本：本进程退出不会带走它。
 #[cfg(windows)]
-fn launch_script(script: &Path) -> Result<(), String> {
+fn launch_script(script: &Path, env: &[(&str, &Path)]) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     /// `CREATE_NO_WINDOW`：不弹控制台窗口。
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // GUI 程序没有控制台，继承的标准句柄可能是无效句柄；必须显式给 null 句柄，
     // 否则 CreateProcess 会以 ERROR_INVALID_HANDLE（os error 6）失败（用户实际报错）。
+    let failed = |error: std::io::Error| crate::copy::update::script_launch_failed(error, script.to_string_lossy());
+    let (Some(dir), Some(name)) = (script.parent(), script.file_name()) else {
+        return Err(failed(std::io::ErrorKind::InvalidInput.into()));
+    };
     let mut command = std::process::Command::new("cmd.exe");
+    // 用工作目录 + 纯 ASCII 文件名定位脚本：临时目录（用户名）里的 `&`、`%` 不进命令行
     command
+        .arg("/D")
         .arg("/C")
-        .arg(script)
+        .arg(format!(".\\{}", name.to_string_lossy()))
+        .current_dir(dir)
+        .envs(env.iter().copied())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -177,11 +197,11 @@ fn launch_script(script: &Path) -> Result<(), String> {
     command
         .spawn()
         .map(|_| ())
-        .map_err(|error| crate::copy::update::script_launch_failed(error, script.to_string_lossy()))
+        .map_err(failed)
 }
 
 #[cfg(not(windows))]
-fn launch_script(_script: &Path) -> Result<(), String> {
+fn launch_script(_script: &Path, _env: &[(&str, &Path)]) -> Result<(), String> {
     Err(crate::copy::update::PORTABLE_UNSUPPORTED.to_string())
 }
 
@@ -204,9 +224,9 @@ fn prepare_portable_update_blocking(name: String, sha256: String) -> Result<Stri
     let staging = staging_dir(&crate::data_dir());
     let staged_exe = extract_portable_zip(&zip_path, &staging)?;
     let script = std::env::temp_dir().join(format!("dawn-tick-update-{}.cmd", random_suffix()));
-    std::fs::write(&script, update_script(&exe, &staged_exe, &staging))
+    std::fs::write(&script, update_script())
         .map_err(crate::copy::update::script_write_failed)?;
-    launch_script(&script)?;
+    launch_script(&script, &update_env(&exe, &staged_exe, &staging))?;
     crate::log_info(
         "update",
         format!(
@@ -289,6 +309,25 @@ mod tests {
     }
 
     #[test]
+    fn script_failure_restarts_old_exe() {
+        let script = update_script();
+        let failed = script.split(":failed\r\n").nth(1).expect("应有失败分支");
+        let failed = failed.split(":cleanup").next().unwrap();
+        assert!(failed.contains("start \"\" \"%DAWNTICK_UPDATE_DST%\""), "{failed}");
+        assert!(!script.contains("del /q \"%DAWNTICK_UPDATE_DST%\""), "不能删掉原 exe");
+    }
+
+    #[test]
+    fn script_quotes_every_path() {
+        // 目录名里的 & 和空格只有在引号里才是普通字符
+        for line in update_script().lines() {
+            for (at, _) in line.match_indices("%DAWNTICK_UPDATE_") {
+                assert_eq!(line[..at].matches('"').count() % 2, 1, "路径没加引号：{line}");
+            }
+        }
+    }
+
+    #[test]
     fn extraction_rejects_package_without_exe() {
         let dir = scratch_dir("portable-no-exe");
         let zip = write_zip(
@@ -348,27 +387,25 @@ mod tests {
 
     #[test]
     fn script_replaces_exe_and_cleans_up() {
-        let exe = Path::new(r"C:\Users\me\DawnTick\DawnTick.exe");
-        let staged = Path::new(r"C:\Users\me\DawnTick\update-staging\DawnTick.exe");
-        let staging = Path::new(r"C:\Users\me\DawnTick\update-staging");
-        let script = update_script(exe, staged, staging);
-        assert!(script.contains(r#"set "SRC=C:\Users\me\DawnTick\update-staging\DawnTick.exe""#), "{script}");
-        assert!(script.contains(r#"set "DST=C:\Users\me\DawnTick\DawnTick.exe""#), "{script}");
-        assert!(script.contains("copy /y \"%SRC%\" \"%DST%\""), "{script}");
-        assert!(script.contains("start \"\" \"%DST%\""), "{script}");
+        let script = update_script();
+        assert!(script.contains("copy /b /y \"%DAWNTICK_UPDATE_SRC%\" \"%DAWNTICK_UPDATE_DST%.new\""), "{script}");
+        assert!(script.contains("move /y \"%DAWNTICK_UPDATE_DST%.new\" \"%DAWNTICK_UPDATE_DST%\""), "{script}");
+        assert!(script.contains("start \"\" \"%DAWNTICK_UPDATE_DST%\""), "{script}");
         assert!(script.contains("rmdir /s /q"), "{script}");
         assert!(script.contains("del \"%~f0\""), "{script}");
         assert!(script.contains(&format!("for /l %%i in (1,1,{WAIT_ROUNDS})")), "{script}");
     }
 
     #[test]
-    fn script_escapes_percent_in_paths() {
-        // 批处理里 `%` 会被当变量展开，必须双写；否则路径含 % 时脚本会读错变量
-        let script = update_script(
-            Path::new(r"C:\100%\DawnTick.exe"),
-            Path::new(r"C:\100%\update-staging\DawnTick.exe"),
-            Path::new(r"C:\100%\update-staging"),
+    fn script_takes_paths_from_environment() {
+        // 路径含中文、`%`、`&` 时都不进脚本正文，由环境变量原样带过去
+        let exe = Path::new(r"D:\软件\100%&晓刻\DawnTick.exe");
+        let staged = Path::new(r"D:\软件\100%&晓刻\update-staging\DawnTick.exe");
+        let staging = Path::new(r"D:\软件\100%&晓刻\update-staging");
+        assert!(update_script().is_ascii());
+        assert_eq!(
+            update_env(exe, staged, staging),
+            [("DAWNTICK_UPDATE_SRC", staged), ("DAWNTICK_UPDATE_DST", exe), ("DAWNTICK_UPDATE_STAGING", staging)]
         );
-        assert!(script.contains(r"C:\100%%\DawnTick.exe"), "{script}");
     }
 }

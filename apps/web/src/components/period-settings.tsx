@@ -25,12 +25,14 @@ import {
   MIN_BREAK,
   MIN_DURATION,
   breakFieldError,
+  clockOrdered,
   durationFieldError,
   filterPresets,
   paramError,
   reflowedSlots,
   timeDraft,
   within,
+  type ClockPair,
   type RerollDraft,
 } from './period-settings-model.ts';
 import { Button } from './ui/button.tsx';
@@ -95,6 +97,8 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
   const [nightStart, setNightStart] = useState('19:00');
   const [nightCount, setNightCount] = useState(2);
   const [slots, setSlots] = useState<readonly TimeSlotRow[]>([]);
+  /** 正在编辑、还没写库的起止时间，按节次 id 记；先后不对时停在这里，等另一端改好 */
+  const [clockDrafts, setClockDrafts] = useState<Readonly<Record<string, ClockPair>>>({});
   const [message, setMessage] = useState<string | null>(null);
   const { busy, run } = useAction();
   /** 单节改动已生效，等待用户选择重排范围；null 表示没有待回答的询问 */
@@ -272,25 +276,56 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
   }
 
   /** 单节改起止时间先只改这一节并立即生效；改了结束时间的推算时长即重排用的新时长。 */
-  async function saveTime(slot: TimeSlotRow, changes: { startTime?: string; endTime?: string }): Promise<boolean> {
+  async function saveTime(slot: TimeSlotRow, pair: ClockPair): Promise<boolean> {
     setMessage(null);
     try {
-      await updateTimeSlot(storage, slot.id, changes);
-      logInfo('timetable', '节次时间已修改', { periodNo: slot.period_no, ...changes });
+      await updateTimeSlot(storage, slot.id, pair);
+      logInfo('timetable', '节次时间已修改', { periodNo: slot.period_no, ...pair });
       await reload();
       onChanged();
       return true;
     } catch (cause: unknown) {
       setMessage(errorMessage(cause));
       return false;
+    } finally {
+      // 保存期间又改了这一节：留着新的草稿
+      setClockDrafts((current) => {
+        if (current[slot.id] !== pair) return current;
+        const { [slot.id]: _saved, ...rest } = current;
+        return rest;
+      });
     }
   }
 
-  /** 时间输入框：立刻落库，失焦或回车时才弹「调整范围」。 */
-  function editTime(slot: TimeSlotRow, changes: { startTime?: string; endTime?: string }): void {
-    const field = changes.startTime !== undefined ? 'start' : 'end';
-    const value = changes.startTime ?? changes.endTime ?? '';
-    markPending(`time:${slot.id}:${field}=${value}`, timeDraft(slot, changes, duration), saveTime(slot, changes));
+  /**
+   * 时间输入框：起止先后正确就立刻落库，失焦或回车时才弹「调整范围」。
+   * 先后不对（如把上午的一节挪到晚上，先改了开始）时只留在界面上，等另一端改好再一起写。
+   */
+  function editTime(slot: TimeSlotRow, changes: Partial<ClockPair>): void {
+    const previous = clockDrafts[slot.id];
+    const pair: ClockPair = {
+      ...(previous ?? { startTime: slot.start_time, endTime: slot.end_time }),
+      ...changes,
+    };
+    setClockDrafts((current) => ({ ...current, [slot.id]: pair }));
+    if (!clockOrdered(pair)) {
+      pendingEdit.current = null;
+      return;
+    }
+    const edited: Partial<ClockPair> = {
+      ...(pair.startTime === slot.start_time ? {} : { startTime: pair.startTime }),
+      ...(pair.endTime === slot.end_time ? {} : { endTime: pair.endTime }),
+    };
+    // 改错后又改回原值：没写过库，丢掉草稿即可
+    if (previous !== undefined && !clockOrdered(previous) && Object.keys(edited).length === 0) {
+      setClockDrafts(({ [slot.id]: _reverted, ...rest }) => rest);
+      return;
+    }
+    markPending(
+      `time:${slot.id}:${pair.startTime}-${pair.endTime}`,
+      timeDraft(slot, { ...edited, ...changes }, duration),
+      saveTime(slot, pair),
+    );
   }
 
   /** 从改动的这一节起顺延重排；锚点之前的课次与各节原有的时段、备注原样保留。 */
@@ -474,44 +509,50 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
         <EmptyState size="sm" tone="muted" title={periodsCopy.empty} />
       ) : (
         <ul className="flex flex-col gap-1">
-          {slots.map((slot) => (
-            <li key={slot.id} className="flex min-h-tap items-center gap-2 text-sm">
-              <span className="tabular w-16 shrink-0 text-ink">{periodsCopy.period(slot.period_no)}</span>
-              <Input
-                type="time"
-                className="w-28"
-                aria-label={periodsCopy.startAria(slot.period_no)}
-                value={slot.start_time}
-                onChange={(event) => {
-                  if (!isClockText(event.target.value)) return;
-                  editTime(slot, { startTime: event.target.value });
-                }}
-                {...scopeTriggers}
-              />
-              <span className="text-muted">–</span>
-              <Input
-                type="time"
-                className="w-28"
-                aria-label={periodsCopy.endAria(slot.period_no)}
-                value={slot.end_time}
-                onChange={(event) => {
-                  if (!isClockText(event.target.value)) return;
-                  editTime(slot, { endTime: event.target.value });
-                }}
-                {...scopeTriggers}
-              />
-              <span className="ml-auto text-xs text-muted">{SECTION_LABEL[slot.section ?? 'am']}</span>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={periodsCopy.removeAria(slot.period_no)}
-                disabled={busy}
-                onClick={() => void remove(slot.period_no)}
-              >
-                <Trash2 className="size-4 text-danger-strong" aria-hidden />
-              </Button>
-            </li>
-          ))}
+          {slots.map((slot) => {
+            const clock = clockDrafts[slot.id] ?? { startTime: slot.start_time, endTime: slot.end_time };
+            return (
+              <li key={slot.id} className="flex min-h-tap flex-wrap items-center gap-2 text-sm">
+                <span className="tabular w-16 shrink-0 text-ink">{periodsCopy.period(slot.period_no)}</span>
+                <Input
+                  type="time"
+                  className="w-28"
+                  aria-label={periodsCopy.startAria(slot.period_no)}
+                  value={clock.startTime}
+                  onChange={(event) => {
+                    if (!isClockText(event.target.value)) return;
+                    editTime(slot, { startTime: event.target.value });
+                  }}
+                  {...scopeTriggers}
+                />
+                <span className="text-muted">–</span>
+                <Input
+                  type="time"
+                  className="w-28"
+                  aria-label={periodsCopy.endAria(slot.period_no)}
+                  value={clock.endTime}
+                  onChange={(event) => {
+                    if (!isClockText(event.target.value)) return;
+                    editTime(slot, { endTime: event.target.value });
+                  }}
+                  {...scopeTriggers}
+                />
+                <span className="ml-auto text-xs text-muted">{SECTION_LABEL[slot.section ?? 'am']}</span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={periodsCopy.removeAria(slot.period_no)}
+                  disabled={busy}
+                  onClick={() => void remove(slot.period_no)}
+                >
+                  <Trash2 className="size-4 text-danger-strong" aria-hidden />
+                </Button>
+                {!clockOrdered(clock) && (
+                  <InlineError className="w-full">{periodsCopy.clockUnsaved}</InlineError>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <span className="flex items-center gap-1 text-xs text-muted">

@@ -2,6 +2,7 @@
 
 缺少 PyYAML 时跳过（退出码 0），不阻断验证流程。
 """
+import re
 import sys
 from pathlib import Path
 
@@ -47,9 +48,31 @@ PUBLISH_VERSION_JSON_REQUIRED = [
     '--tag="$TAG"',
     '--commit="$BUILD_SHA"',
     '--out=out',
+    # 客户端经镜像取清单时要验签
+    'node tools/release/sign-manifest.mjs --out=out',
+    'UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}',
     # 校验清单覆盖全部产物（含 version.json）：`sha256sum * > SHA256SUMS.txt`
     'SHA256SUMS.txt',
 ]
+
+
+# 产物名前缀只由 plan.mjs 计算（-beta.N 标签带序号），工作流不自己拼
+PUBLISH_ARTIFACT_NAME_REQUIRED = [
+    'artifactPrefix: ${{ steps.compute.outputs.artifactPrefix }}',
+    'SUFFIX="${ARTIFACT_PREFIX:?',
+]
+
+
+# 第三方 action 一律固定到提交号，行尾注明对应版本；标签可以被上游改指向别的提交
+PINNED_ACTION = re.compile(r'uses:\s+[\w./-]+@[0-9a-f]{40}\s+#\s+\S+')
+
+
+def check_pinned_actions(name: str, text: str) -> list:
+    return [
+        f'{name}:{number} action 没有固定到提交号: {line.strip()}'
+        for number, line in enumerate(text.splitlines(), 1)
+        if re.match(r'\s*(-\s+)?uses:\s', line) and 'uses: ./' not in line and not PINNED_ACTION.search(line)
+    ]
 
 
 def check_publish_notes(text: str) -> list:
@@ -61,6 +84,7 @@ def check_publish_notes(text: str) -> list:
     problems += [f'publish.yml 滚动发布不应先删除: {item}' for item in PUBLISH_ROLLING_FORBIDDEN if item in text]
     problems += [f'publish.yml 便携包说明缺少: {item}' for item in PUBLISH_PORTABLE_README_REQUIRED if item not in text]
     problems += [f'publish.yml 便携包说明写错数据目录: {item}' for item in PUBLISH_PORTABLE_README_FORBIDDEN if item in text]
+    problems += [f'publish.yml 产物名没有取自 plan 的前缀: {item}' for item in PUBLISH_ARTIFACT_NAME_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少更新兜底清单的约束: {item}' for item in PUBLISH_VERSION_JSON_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少 assets 仓库同步的约束: {item}' for item in PUBLISH_ASSETS_REQUIRED if item not in text]
     problems += [f'publish.yml 仍在 CI 里直连 Gitee（已改为 assets 仓库 + Gitee 镜像）: {item}' for item in PUBLISH_ASSETS_FORBIDDEN if item in text]
@@ -80,6 +104,8 @@ def main() -> int:
         except yaml.YAMLError as error:
             failures.append(f'{name} 语法错误: {error}')
             continue
+
+        failures.extend(check_pinned_actions(name, text))
 
         triggers = data.get(True) or data.get('on') or {}
         trigger_names = set(triggers if isinstance(triggers, list) else triggers.keys())

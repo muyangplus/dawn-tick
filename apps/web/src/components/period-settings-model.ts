@@ -69,6 +69,17 @@ export function filterPresets<T extends { id: string; name: string; source?: str
   );
 }
 
+/** 一节正在编辑的起止时间：两端凑成先后正确的一对才写库。 */
+export interface ClockPair {
+  startTime: string;
+  endTime: string;
+}
+
+/** 结束是否晚于开始；两端都是补零的 HH:MM，按字面比较即可。 */
+export function clockOrdered(pair: ClockPair): boolean {
+  return pair.endTime > pair.startTime;
+}
+
 /** 一次时间改动对应的重排参数：改了结束时间就用推算出的时长，否则沿用设置里的时长。 */
 export function timeDraft(
   slot: Pick<TimeSlotRow, 'period_no' | 'start_time' | 'end_time'>,

@@ -85,7 +85,7 @@ test('识别星期表头表格', () => {
 });
 
 test('非课表页面给出提示且判为非课表', () => {
-  const result = extractTimetableFromHtml(OTHER_PAGE);
+  const result = extractTimetableFromHtml(OTHER_PAGE, { totalWeeks: 20 });
   assert.equal(result.shape, 'none');
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /未在页面中识别到课表/);
@@ -141,7 +141,7 @@ test('桌面注入脚本的诊断字段进入未识别提示', () => {
     v: BOOKMARKLET_VERSION,
     ...EXPECTED_DIAGNOSTICS,
   })}<<<END>>>${OTHER_PAGE}`;
-  const result = extractTimetableFromHtml(payload);
+  const result = extractTimetableFromHtml(payload, { totalWeeks: 20 });
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /表格 0 个/);
   assert.match(result.warnings.join('；'), /页面片段 2 段/);
@@ -161,7 +161,7 @@ test('课表在 iframe 里也能识别', () => {
 });
 
 test('解析某校真实课表单元格（校园+教室、教师、周次）', () => {
-  // 取自真实页面：属性顺序为 rowspan 在前，教室写作「石湖  石C6-403」，周次写作「(1-2节)1-15周」
+  // 结构取自真实页面，姓名为占位：属性顺序为 rowspan 在前，教室写作「石湖  石C6-403」，周次写作「(1-2节)1-15周」
   const page = `<table id="kbgrid_table_0" class="table table-hover table-bordered text-center timetable1"><tbody>
     <tr><td colspan="9"><div class="timetable_title"><h6 class="pull-left">2026-2027学年第1学期</h6>学生甲的课表</div></td></tr>
     <tr><td><span class="time">时间段</span></td><td><span class="time">节次</span></td><td><span class="time">星期一</span></td><td><span class="time">星期二</span></td><td><span class="time">星期三</span></td></tr>
@@ -205,7 +205,7 @@ test('解析某校真实课表单元格（校园+教室、教师、周次）', (
 });
 
 test('识别失败时给出页面诊断', () => {
-  const result = extractTimetableFromHtml(`<<<DAWNTICK>>>${OTHER_PAGE}<<<END>>>`);
+  const result = extractTimetableFromHtml(`<<<DAWNTICK>>>${OTHER_PAGE}<<<END>>>`, { totalWeeks: 20 });
   assert.equal(result.schedules.length, 0);
   assert.match(result.warnings.join('；'), /表格 \d+ 个/);
   assert.match(result.warnings.join('；'), /页面片段 \d+ 段/);
@@ -255,6 +255,7 @@ test('手动映射可覆盖启发式', () => {
 
 test('映射不匹配时给出提示', () => {
   const result = extractTimetableFromHtml(OTHER_PAGE, {
+    totalWeeks: 20,
     mapping: { headerRow: 0, dayStartColumn: 1, dayCount: 5, periodColumn: 0 },
   });
   assert.equal(result.schedules.length, 0);
@@ -319,4 +320,73 @@ test('课程名带「周」字不当周次行', () => {
   const zf = extractTimetableFromHtml(grid, { totalWeeks: 20 }).schedules[0];
   assert.equal(zf?.courseName, '周易');
   assert.deepEqual(zf?.weeks, [3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+/** 强智式星期表头表格：第 1 行标签为第1节，周一放给定内容。 */
+function firstPeriodCell(cell: string, totalWeeks = 20) {
+  return extractTimetableFromHtml(
+    `<table><tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th></tr><tr><td>第1节</td><td>${cell}</td><td></td><td></td></tr></table>`,
+    { totalWeeks },
+  );
+}
+
+test('格内节次只认「节」前的数字，不把周次当节次', () => {
+  const bracket = firstPeriodCell('大学物理<br>李四<br>1-16(周)[03-04节]<br>教A101').schedules;
+  assert.equal(bracket.length, 1);
+  assert.deepEqual([bracket[0]?.periodStart, bracket[0]?.periodEnd, bracket[0]?.weeks.length], [3, 4, 16]);
+
+  const spaced = firstPeriodCell('大学物理<br>李四<br>1-16周 3-4节<br>教A101').schedules[0];
+  assert.deepEqual([spaced?.periodStart, spaced?.periodEnd, spaced?.weeks.length], [3, 4, 16]);
+
+  const energy = firstPeriodCell('节能技术<br>李四<br>1-16周<br>教A101').schedules[0];
+  assert.deepEqual([energy?.periodStart, energy?.periodEnd, energy?.weeks.length], [1, 1, 16], '「节能」不是节次');
+});
+
+test('网页一格两门课：正方课程块与分隔线都拆开', () => {
+  const block = (name: string, weeks: string): string =>
+    `<div class="timetable_con"><span class="title">${name}</span><p>${weeks}</p><p>教A101</p></div>`;
+  const grid = extractTimetableFromHtml(
+    `<table id="kbgrid_table_0"><tr><td id="1-1" rowspan="2">${block('高等数学', '(1-2节)1-8周')}${block('大学物理', '(1-2节)9-16周')}</td></tr></table>`,
+    { totalWeeks: 20 },
+  );
+  assert.deepEqual(
+    grid.schedules.map((item) => [item.courseName, item.weeks[0], item.weeks.at(-1), item.periodStart, item.periodEnd]),
+    [['高等数学', 1, 8, 1, 2], ['大学物理', 9, 16, 1, 2]],
+  );
+
+  const ruled = firstPeriodCell('高等数学<br>张三<br>1-8周<br>教A101<hr>大学物理<br>李四<br>9-16周<br>教B202').schedules;
+  assert.deepEqual(ruled.map((item) => [item.courseName, item.room]), [['高等数学', '教A101'], ['大学物理', '教B202']]);
+});
+
+test('网页周次截到学期周数，认不出的给提示', () => {
+  assert.deepEqual(firstPeriodCell('高等数学<br>17-24周', 25).schedules[0]?.weeks, [17, 18, 19, 20, 21, 22, 23, 24]);
+  assert.deepEqual(firstPeriodCell('高等数学<br>10-24周', 16).schedules[0]?.weeks, [10, 11, 12, 13, 14, 15, 16]);
+  const unread = firstPeriodCell('高等数学<br>张三<br>0周<br>教A101', 16);
+  assert.equal(unread.schedules[0]?.weeks.length, 16);
+  assert.ok(unread.warnings.some((item) => item.includes('高等数学')), unread.warnings.join('；'));
+});
+
+test('花括号里的周次', () => {
+  assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周}<br>张三').schedules[0]?.weeks, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周|双周}<br>张三').schedules[0]?.weeks, [2, 4, 6, 8]);
+});
+
+test('网页格内同一门课分段换节次、周次写在课程名行', () => {
+  const split = firstPeriodCell('物理<br>1-8周(3-4节)<br>9-16周(5-6节)<br>张三').schedules;
+  assert.deepEqual(
+    split.map((item) => [item.courseName, item.periodStart, item.periodEnd, item.weeks[0], item.weeks.at(-1), item.teacher]),
+    [['物理', 3, 4, 1, 8, '张三'], ['物理', 5, 6, 9, 16, '张三']],
+  );
+  const inline = firstPeriodCell('高等数学(1-8周)<br>张三<br>教A101').schedules;
+  assert.deepEqual(inline.map((item) => [item.courseName, item.weeks, item.room]), [['高等数学', [1, 2, 3, 4, 5, 6, 7, 8], '教A101']]);
+});
+
+test('网页一格多门课行数对不上时提示核对', () => {
+  const generic = firstPeriodCell('高数<br>1-16周<br>张三<br>体育<br>操场<br>1-8周').warnings;
+  assert.ok(generic.some((item) => item.includes('核对')), generic.join('；'));
+  const grid = extractTimetableFromHtml(
+    '<table id="kbgrid_table_0"><tr><td id="1-1">高数<br>1-16周<br>张三<br>体育<br>操场<br>1-8周</td></tr></table>',
+    { totalWeeks: 20 },
+  ).warnings;
+  assert.ok(grid.some((item) => item.includes('核对')), grid.join('；'));
 });

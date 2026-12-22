@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 
 const OUT_DIR = process.argv[2] ?? 'apps/desktop/src-tauri/icons';
 
-/** 生成纯色圆角方块图标：主色取自 docs/06 的青春活力主题。 */
+/** 生成纯色圆角方块图标：主色取自「青春活力」主题。 */
 function pixel(x, y, size) {
   const cx = x - (size - 1) / 2;
   const cy = y - (size - 1) / 2;

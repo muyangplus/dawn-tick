@@ -24,7 +24,7 @@ export const remindersCopy = {
   },
   batteryLine: (state: string) => `后台运行：${state}`,
   classReminderLabel: '课前提醒',
-  classReminderDescription: '所有课程默认提醒',
+  classReminderDescription: '所有课程默认提醒，可在课程详情里单独设置',
   leadLabel: '默认提前',
   leadAria: (minutes: number) => `提前 ${COUNT('minute', minutes)}`,
   leadOption: (minutes: number) => COUNT('minute', minutes),

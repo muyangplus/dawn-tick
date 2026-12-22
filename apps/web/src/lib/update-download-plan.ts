@@ -12,6 +12,8 @@ export interface UpdateDownloadTarget {
   kind: 'installer' | 'portable';
   /** 清单里的绝对地址：version.json 的文件名由客户端拼成同源 assets raw URL */
   url: string;
+  /** 镜像地址：先用它下载，失败或校验不符时改用 `url` */
+  mirrorUrl?: string | null;
   /** 落盘文件名：固定名，重复下载覆盖旧安装包 */
   fileName: string;
   /** 清单给出的字节数：服务端没给 content-length 时用它显示进度 */
@@ -133,6 +135,7 @@ function downloadTarget(
     platform,
     kind,
     url: asset.url,
+    ...(asset.mirrorUrl === undefined ? {} : { mirrorUrl: asset.mirrorUrl }),
     fileName,
     size: asset.size ?? null,
     assetName: asset.name ?? fileNameFromUrl(asset.url),

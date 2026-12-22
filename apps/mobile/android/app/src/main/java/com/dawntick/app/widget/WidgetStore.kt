@@ -3,6 +3,7 @@ package com.dawntick.app.widget
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.dawntick.app.diag.NativeLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -15,6 +16,14 @@ data class WidgetLesson(
     val room: String?,
     val startsAt: Long,
     val endsAt: Long,
+)
+
+/** 某一天的课；没课的日子也有一项。 */
+data class WidgetDay(
+    /** 快照时区的日期 `YYYY-MM-DD`。 */
+    val date: String,
+    val week: Int,
+    val lessons: List<WidgetLesson>,
 )
 
 data class WidgetGridLesson(
@@ -54,15 +63,22 @@ data class WidgetColors(
 data class WidgetSnapshot(
     val updatedAt: Long,
     val week: Int,
-    /** 快照写入时的时区；小组件目前按设备时区渲染，保留字段供后续按快照时区格式化。 */
+    /** [grid] 所在周的周一；旧快照为空，见 [WidgetClock.week]。 */
+    val weekStart: String,
+    /** 课表时区：日期与时刻都按它换算，见 [WidgetClock.zoneOf]。 */
     val timeZone: String,
     val background: String,
     val colors: WidgetColors?,
-    /** 当前正在进行中的课程，没有进行中的课程时为 null。 */
+    /** 从写入当天起连续 7 天的课；旧快照没有这一列，为空。 */
+    val days: List<WidgetDay>,
+    /** 以下三项是写入时刻的结果，显示时由 [WidgetClock] 按当前时刻重新判断。 */
     val current: WidgetLesson?,
     val next: WidgetLesson?,
     val today: List<WidgetLesson>,
     val grid: List<WidgetGridLesson>,
+    /** 下一周的周次与课；旧快照没有，周次为 0。 */
+    val nextWeek: Int,
+    val nextGrid: List<WidgetGridLesson>,
     val exams: List<WidgetExam>,
 )
 
@@ -236,26 +252,15 @@ object WidgetStore {
     private fun parseSnapshot(json: String): WidgetSnapshot {
         val root = JSONObject(json)
 
-        val today = mutableListOf<WidgetLesson>()
-        root.optJSONArray("today")?.let { array ->
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { today.add(parseLesson(it)) }
-            }
-        }
-
-        val grid = mutableListOf<WidgetGridLesson>()
-        root.optJSONArray("grid")?.let { array ->
+        val days = mutableListOf<WidgetDay>()
+        root.optJSONArray("days")?.let { array ->
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                grid.add(
-                    WidgetGridLesson(
-                        title = item.optString("title"),
-                        room = item.optString("room").ifEmpty { null },
-                        color = item.optString("color"),
-                        dayOfWeek = item.optInt("dayOfWeek", 1),
-                        periodStart = item.optInt("periodStart", 1),
-                        periodEnd = item.optInt("periodEnd", 1),
-                        cancelled = item.optBoolean("cancelled", false),
+                days.add(
+                    WidgetDay(
+                        date = item.optString("date"),
+                        week = item.optInt("week", 0),
+                        lessons = parseLessons(item.optJSONArray("lessons")),
                     ),
                 )
             }
@@ -279,15 +284,41 @@ object WidgetStore {
         return WidgetSnapshot(
             updatedAt = root.optLong("updatedAt", 0L),
             week = root.optInt("week", 0),
+            weekStart = root.optString("weekStart", ""),
             timeZone = root.optString("timeZone", ""),
             background = root.optString("background", "light"),
             colors = root.optJSONObject("colors")?.let { parseColors(it) },
+            days = days,
             current = root.optJSONObject("current")?.let { parseLesson(it) },
             next = root.optJSONObject("next")?.let { parseLesson(it) },
-            today = today,
-            grid = grid,
+            today = parseLessons(root.optJSONArray("today")),
+            grid = parseGrid(root.optJSONArray("grid")),
+            nextWeek = root.optInt("nextWeek", 0),
+            nextGrid = parseGrid(root.optJSONArray("nextGrid")),
             exams = exams,
         )
+    }
+
+    private fun parseLessons(array: JSONArray?): List<WidgetLesson> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { parseLesson(it) } }
+    }
+
+    private fun parseGrid(array: JSONArray?): List<WidgetGridLesson> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { item ->
+                WidgetGridLesson(
+                    title = item.optString("title"),
+                    room = if (item.isNull("room")) null else item.optString("room").ifEmpty { null },
+                    color = item.optString("color"),
+                    dayOfWeek = item.optInt("dayOfWeek", 1),
+                    periodStart = item.optInt("periodStart", 1),
+                    periodEnd = item.optInt("periodEnd", 1),
+                    cancelled = item.optBoolean("cancelled", false),
+                )
+            }
+        }
     }
 
     private fun parseLesson(item: JSONObject): WidgetLesson = WidgetLesson(

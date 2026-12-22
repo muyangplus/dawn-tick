@@ -1,4 +1,4 @@
-import { addDays, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
+import { addDays, weekOfDate, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
 import type { AppData } from './data.ts';
 import { parseHex } from './design/contrast.ts';
 import { resolveTokens } from './design/tokens.ts';
@@ -34,6 +34,16 @@ export interface WidgetLesson {
   endsAt: number;
 }
 
+/** 某一天的课；没课的日子也有一项，小组件据此区分「没课」与「快照没覆盖到」。 */
+export interface WidgetDay {
+  /** 快照时区的日期 `YYYY-MM-DD`。 */
+  date: string;
+  /** 当天所属周次，早于第 1 周时为 1。 */
+  week: number;
+  /** 按开始时间升序，不含停课。 */
+  lessons: WidgetLesson[];
+}
+
 export interface WidgetGridLesson {
   title: string;
   room: string | null;
@@ -56,15 +66,24 @@ export interface WidgetExam {
 export interface WidgetSnapshot {
   updatedAt: number;
   week: number;
+  /** `grid` 所在周的周一（快照时区）；小组件据此判断本周还是下周。 */
+  weekStart: string;
   timeZone: string;
   background: AppSettings['widgetBackground'];
   /** 主题语义色（含卡面底色与强调色）；旧版快照可能没有该字段，Android 侧回退内置常量。 */
   colors?: WidgetColors | null;
-  /** 正在上的那一节课：有它时前端显示剩余时间，没有时看 next */
+  /** 从写入当天起连续 7 天的课：小组件按显示时刻自己选今天、正在上与下一节。 */
+  days: WidgetDay[];
+  /** 写入时刻正在上的课；`current` / `next` / `today` 供没有 `days` 的旧版 APK 读取。 */
   current: WidgetLesson | null;
+  /** 写入时刻的下一节课；新版 APK 在 7 天内都没课时也用它。 */
   next: WidgetLesson | null;
   today: WidgetLesson[];
+  /** 写入当天所在周要上的课。 */
   grid: WidgetGridLesson[];
+  /** 下一周的周次与课：过了周日没打开应用时一周概览改用这份。 */
+  nextWeek: number;
+  nextGrid: WidgetGridLesson[];
   exams: WidgetExam[];
 }
 
@@ -117,21 +136,14 @@ export function buildWidgetColors(settings: AppSettings): WidgetColors {
   };
 }
 
-/** Android 主屏小组件读取的快照，避免小组件侧重复实现课表逻辑。 */
-export function buildWidgetSnapshot(
-  data: AppData,
-  settings: AppSettings,
-  now: number = Date.now(),
-): WidgetSnapshot {
-  const toLesson = (item: AppData['todayLessons'][number]): WidgetLesson => ({
-    title: item.courseName,
-    room: item.room,
-    startsAt: item.startAt,
-    endsAt: item.endAt,
-  });
+/** 快照覆盖的天数（含写入当天）：几天不打开应用，小组件仍能显示当天的课。 */
+export const WIDGET_SNAPSHOT_DAYS = 7;
 
-  // 一周概览只放本周（今天所在的周一至周日）实际要上的课：别周的虚线课与已调走的原位置都不进
-  const monday = weekStart(data.today);
+/**
+ * 从 `monday` 起一周实际要上的课：别周的虚线课与已调走的原位置都不进。
+ * 按日期筛选，`data` 的窗口多出几天或被学期边界夹住都不影响结果。
+ */
+function weekGrid(data: AppData, monday: string, settings: AppSettings): WidgetGridLesson[] {
   const sunday = addDays(monday, 6);
   const grid: WidgetGridLesson[] = [];
   for (const lessons of data.grid.values()) {
@@ -151,17 +163,54 @@ export function buildWidgetSnapshot(
       });
     }
   }
+  return grid;
+}
+
+/**
+ * Android 主屏小组件读取的快照，避免小组件侧重复实现课表逻辑。
+ * `data` 的窗口要覆盖今天所在周，`nextWeekData` 的窗口要覆盖下一周。
+ */
+export function buildWidgetSnapshot(
+  data: AppData,
+  settings: AppSettings,
+  now: number = Date.now(),
+  nextWeekData: AppData = data,
+): WidgetSnapshot {
+  const weekOn = (date: string): number =>
+    data.semester === null ? data.week : Math.max(1, weekOfDate(date, data.semester.start_date));
+  const toLesson = (item: AppData['todayLessons'][number]): WidgetLesson => ({
+    title: item.courseName,
+    room: item.room,
+    startsAt: item.startAt,
+    endsAt: item.endAt,
+  });
+
+  const days = Array.from({ length: WIDGET_SNAPSHOT_DAYS }, (_, offset): WidgetDay => {
+    const date = addDays(data.today, offset);
+    return {
+      date,
+      week: weekOn(date),
+      lessons: (data.lessonsByDate.get(date) ?? []).map(toLesson).sort((left, right) => left.startsAt - right.startsAt),
+    };
+  });
+
+  const monday = weekStart(data.today);
+  const nextMonday = addDays(monday, 7);
 
   return {
     updatedAt: now,
     week: data.week,
+    weekStart: monday,
     timeZone: data.timeZone,
     background: settings.widgetBackground,
     colors: buildWidgetColors(settings),
+    days,
     current: data.currentLesson === undefined ? null : toLesson(data.currentLesson),
     next: data.nextLesson === undefined ? null : toLesson(data.nextLesson),
     today: data.todayLessons.map(toLesson),
-    grid,
+    grid: weekGrid(data, monday, settings),
+    nextWeek: weekOn(nextMonday),
+    nextGrid: weekGrid(nextWeekData, nextMonday, settings),
     exams: data.exams.map((exam) => ({
       title: exam.title,
       date: exam.on_date ?? '',
@@ -175,8 +224,9 @@ export async function writeWidgetSnapshot(
   storage: Storage,
   data: AppData,
   settings: AppSettings,
+  nextWeekData: AppData = data,
 ): Promise<void> {
-  await writeMetaJson(storage, WIDGET_SNAPSHOT_KEY, buildWidgetSnapshot(data, settings), { scope: 'widget' });
+  await writeMetaJson(storage, WIDGET_SNAPSHOT_KEY, buildWidgetSnapshot(data, settings, Date.now(), nextWeekData), { scope: 'widget' });
   try {
     const plugin = await loadPlugin<WidgetRefreshPlugin>(PLUGIN_NAMES.widgetRefresh);
     if (plugin !== null) await plugin.refresh();

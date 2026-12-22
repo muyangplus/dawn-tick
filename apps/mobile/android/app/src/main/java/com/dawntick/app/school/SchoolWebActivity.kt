@@ -2,10 +2,11 @@ package com.dawntick.app.school
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.os.Message
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -24,9 +25,8 @@ import org.json.JSONObject
 class SchoolWebActivity : AppCompatActivity() {
     private lateinit var webView: WebView
 
-    /** 最近一次由注入脚本交回的内容，取消时为空串。 */
-    @Volatile
-    private var payload: String = ""
+    /** 承接 target=_blank 的临时 WebView：不显示，只用来拿到新窗口要打开的地址。 */
+    private var popup: WebView? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,19 +60,7 @@ class SchoolWebActivity : AppCompatActivity() {
         webView.addJavascriptInterface(Bridge(), "DawnTickImport")
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                // 非 http/https（自定义 scheme、intent:// 等）一律不加载。
-                val target = request.url
-                val scheme = target.scheme?.lowercase()
-                if (scheme != "http" && scheme != "https") {
-                    NativeLog.warn(
-                        this@SchoolWebActivity,
-                        "import",
-                        "SchoolWebActivity 已拦截非 http(s) 跳转 scheme=${scheme ?: "(无)"} " +
-                            "url=${NativeLog.redactUrl(target.toString())}",
-                    )
-                    return true
-                }
-                return false
+                return !isAllowedNavigation(request.url)
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -124,7 +112,7 @@ class SchoolWebActivity : AppCompatActivity() {
                 view: WebView,
                 isDialog: Boolean,
                 isUserGesture: Boolean,
-                resultMsg: android.os.Message,
+                resultMsg: Message,
             ): Boolean {
                 // 教务菜单多用 window.open/target=_blank 打开子页面，默认会被静默拒绝。
                 // 改为在当前 WebView 内跳转，登录会话与「导入到晓刻」按钮都保留。
@@ -137,36 +125,9 @@ class SchoolWebActivity : AppCompatActivity() {
                     )
                     return false
                 }
-                val child = transport.webView
-                if (child == null) {
-                    NativeLog.warn(
-                        this@SchoolWebActivity,
-                        "import",
-                        "SchoolWebActivity.onCreateWindow 缺少子 WebView，新窗口已忽略",
-                    )
-                    return false
-                }
-                child.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        childView: WebView,
-                        request: WebResourceRequest,
-                    ): Boolean {
-                        val scheme = request.url.scheme?.lowercase()
-                        if (scheme != "http" && scheme != "https") {
-                            NativeLog.warn(
-                                this@SchoolWebActivity,
-                                "import",
-                                "SchoolWebActivity 已拦截新窗口非 http(s) 跳转 " +
-                                    "url=${NativeLog.redactUrl(request.url.toString())}",
-                            )
-                            return true
-                        }
-                        val target = request.url.toString()
-                        view.post { view.loadUrl(target) }
-                        return true
-                    }
-                }
-                return false
+                transport.webView = createPopup()
+                resultMsg.sendToTarget()
+                return true
             }
         }
         setContentView(webView)
@@ -186,6 +147,68 @@ class SchoolWebActivity : AppCompatActivity() {
         webView.loadUrl(url)
     }
 
+    /** 只放行 http/https；自定义 scheme、intent:// 等一律不加载。主窗口与新窗口共用。 */
+    private fun isAllowedNavigation(target: Uri): Boolean {
+        val scheme = target.scheme?.lowercase()
+        if (scheme == "http" || scheme == "https") return true
+        NativeLog.warn(
+            this,
+            "import",
+            "SchoolWebActivity 已拦截非 http(s) 跳转 scheme=${scheme ?: "(无)"} " +
+                "url=${NativeLog.redactUrl(target.toString())}",
+        )
+        return false
+    }
+
+    /**
+     * 建一个临时 WebView 接住新窗口：第一个 http(s) 地址转给主窗口，随后销毁自己。
+     * 不挂 JS 接口，也不加进布局。
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createPopup(): WebView {
+        closePopup()
+        val child = WebView(this)
+        popup = child
+        // 有的页面先打开空白窗口，再由脚本写入地址
+        child.settings.javaScriptEnabled = true
+        child.webViewClient = object : WebViewClient() {
+            private var forwarded = false
+
+            private fun forward(target: Uri) {
+                if (forwarded || !isAllowedNavigation(target)) return
+                forwarded = true
+                val url = target.toString()
+                child.stopLoading()
+                // 不能在自己的回调里销毁自己，放到下一轮
+                webView.post {
+                    if (isDestroyed) return@post
+                    if (popup === child) closePopup()
+                    webView.loadUrl(url)
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                forward(request.url)
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                // 部分导航（如表单提交）不经过 shouldOverrideUrlLoading
+                if (url.isNullOrEmpty() || url.startsWith("about:")) return
+                forward(Uri.parse(url))
+            }
+        }
+        return child
+    }
+
+    private fun closePopup() {
+        popup?.apply {
+            stopLoading()
+            destroy()
+        }
+        popup = null
+    }
+
     /** 注入脚本交回内容的 JS 接口。 */
     private inner class Bridge {
         @JavascriptInterface
@@ -195,8 +218,8 @@ class SchoolWebActivity : AppCompatActivity() {
     }
 
     private fun finishWith(value: String) {
-        payload = value
-        setResult(Activity.RESULT_OK, Intent().putExtra("payload", value))
+        SchoolPayloadHolder.put(value)
+        setResult(Activity.RESULT_OK)
         finish()
     }
 
@@ -214,6 +237,7 @@ class SchoolWebActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        closePopup()
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("DawnTickImport")
             webView.stopLoading()

@@ -324,3 +324,59 @@ test('全天事件不当成课程', () => {
   assert.equal(imported.length, 0);
   assert.ok(warnings.some((warning) => warning.includes('全天')));
 });
+
+const weeklyMaster = [
+  'BEGIN:VEVENT',
+  'UID:w1',
+  'SUMMARY:高等数学',
+  'DTSTART;TZID=Asia/Shanghai:20260907T080000',
+  'DTEND;TZID=Asia/Shanghai:20260907T094000',
+  'RRULE:FREQ=WEEKLY;COUNT=4',
+  'END:VEVENT',
+];
+
+/** 课程、星期、节次、周次，按星期排序。 */
+function weekly(text: string) {
+  const { schedules: found, warnings } = icsToSchedules(parseIcs(text), semester, timeSlots);
+  return {
+    warnings,
+    rows: found
+      .map((item) => [item.courseName, item.dayOfWeek, item.periodStart, item.periodEnd, item.weeks] as const)
+      .sort((left, right) => left[1] - right[1]),
+  };
+}
+
+test('单次改期替换原来那次，与事件先后无关', () => {
+  const moved = [
+    'BEGIN:VEVENT',
+    'UID:w1',
+    'SUMMARY:高等数学',
+    'RECURRENCE-ID;TZID=Asia/Shanghai:20260914T080000',
+    'DTSTART;TZID=Asia/Shanghai:20260916T100000',
+    'DTEND;TZID=Asia/Shanghai:20260916T114000',
+    'END:VEVENT',
+  ];
+  const expected = [['高等数学', 1, 1, 2, [1, 3, 4]], ['高等数学', 3, 3, 4, [2]]];
+  assert.deepEqual(weekly(calendarOf(...weeklyMaster, ...moved)).rows, expected);
+  assert.deepEqual(weekly(calendarOf(...moved, ...weeklyMaster)).rows, expected);
+});
+
+test('改期只影响同一 UID 的事件', () => {
+  const other = weeklyMaster.map((line) => (line === 'UID:w1' ? 'UID:w2' : line === 'SUMMARY:高等数学' ? 'SUMMARY:大学物理' : line));
+  const cancelled = ['BEGIN:VEVENT', 'UID:w1', 'SUMMARY:高等数学', 'STATUS:CANCELLED', 'RECURRENCE-ID:20260914T000000Z', 'DTSTART:20260914T000000Z', 'END:VEVENT'];
+  const rows = weekly(calendarOf(...weeklyMaster, ...other, ...cancelled)).rows;
+  assert.deepEqual(new Map(rows.map((row) => [row[0], row[4]])), new Map([['高等数学', [1, 3, 4]], ['大学物理', [1, 2, 3, 4]]]));
+});
+
+test('整件取消的事件不导入', () => {
+  const text = calendarOf(...weeklyMaster.slice(0, -1), 'STATUS:CANCELLED', 'END:VEVENT');
+  assert.deepEqual(weekly(text).rows, []);
+});
+
+test('没有 DTEND 时按 DURATION 算结束', () => {
+  const withDuration = (duration: string): string =>
+    calendarOf(...weeklyMaster.map((line) => (line.startsWith('DTEND') ? `DURATION:${duration}` : line)));
+  assert.deepEqual(weekly(withDuration('PT1H40M')).rows, [['高等数学', 1, 1, 2, [1, 2, 3, 4]]]);
+  const bad = parseIcs(withDuration('一小时'));
+  assert.ok(bad.warnings.some((item) => item.includes('DURATION')), bad.warnings.join('；'));
+});

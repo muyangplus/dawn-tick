@@ -10,9 +10,7 @@ import {
   pruneSuppression,
   takeDue,
   type DonePlan,
-  type DoneRecord,
   type MutePlan,
-  type MuteRecord,
   type ReminderActionTarget,
   type SnoozePlan,
   type Suppression,
@@ -33,6 +31,7 @@ import {
   type DeliveryItem,
   type SnoozedDelivery,
 } from './reminder-collect.ts';
+import { createReminderMemory, type ReminderMemory } from './reminder-memory.ts';
 import { reminderCopy } from './copy/reminder.ts';
 
 const SCAN_INTERVAL_MS = 30_000;
@@ -84,6 +83,8 @@ export interface ReminderSchedulerOptions {
   onPermission: (permission: NotifyPermission) => void;
   clock?: SchedulerClock;
   bridge?: ReminderBridgeLike;
+  /** 重建调度器时沿用的状态；不给则从空状态开始 */
+  memory?: ReminderMemory;
 }
 
 /**
@@ -96,19 +97,10 @@ export interface ReminderSchedulerOptions {
 export class ReminderScheduler {
   private readonly bridge: ReminderBridgeLike;
   private readonly clock: SchedulerClock;
-  private readonly handled = new Set<string>();
   /** 下个扫描间隔内到点的提醒：按到点时刻单独定时，不等下一轮扫描 */
   private readonly pending = new Map<string, unknown>();
-  /** 上一轮成功扫描的时刻；两轮之间到点的提醒由下一轮补投 */
-  private lastScanAt: number | null = null;
-  /** Android 原生贪睡：通知 id → 再次提醒时刻；对账时不撤销 */
-  private nativeSnoozes = new Map<number, number>();
-  private readonly deliveries = new Map<string, DeliveryItem>();
-  private readonly trayPinned = new Map<string, DeliveryItem>();
+  private readonly memory: ReminderMemory;
   private lastScan: DeliveryItem[] = [];
-  private snoozes: SnoozedDelivery[] = [];
-  private mutes: MuteRecord[] = [];
-  private doneRecords: DoneRecord[] = [];
   private traySignature = '';
   private timer: unknown = null;
   private stopped = false;
@@ -118,6 +110,7 @@ export class ReminderScheduler {
     this.options = options;
     this.clock = options.clock ?? SYSTEM_CLOCK;
     this.bridge = options.bridge ?? new ReminderBridge();
+    this.memory = options.memory ?? createReminderMemory();
   }
 
   async start(): Promise<void> {
@@ -164,27 +157,28 @@ export class ReminderScheduler {
   }
 
   private suppression(now: number): Suppression {
-    const next = pruneSuppression({ mutes: this.mutes, done: this.doneRecords }, now);
-    this.mutes = [...next.mutes];
-    this.doneRecords = [...next.done];
+    const next = pruneSuppression({ mutes: this.memory.mutes, done: this.memory.doneRecords }, now);
+    this.memory.mutes = [...next.mutes];
+    this.memory.doneRecords = [...next.done];
     return next;
   }
 
   private pruneRefs(now: number): void {
     const cutoff = now - ACTION_KEEP_MS;
-    for (const [key, item] of this.deliveries) {
-      if (item.triggerAt < cutoff) this.deliveries.delete(key);
+    for (const [key, item] of this.memory.deliveries) {
+      if (item.triggerAt < cutoff) this.memory.deliveries.delete(key);
     }
-    for (const [key, item] of this.trayPinned) {
-      if (item.triggerAt < cutoff) this.trayPinned.delete(key);
+    for (const [key, item] of this.memory.trayPinned) {
+      if (item.triggerAt < cutoff) this.memory.trayPinned.delete(key);
     }
-    this.snoozes = this.snoozes.filter((item) => item.triggerAt >= cutoff);
+    for (const [key, triggerAt] of this.memory.handled) if (triggerAt < cutoff) this.memory.handled.delete(key);
+    this.memory.snoozes = this.memory.snoozes.filter((item) => item.triggerAt >= cutoff);
   }
 
   private async syncTray(): Promise<void> {
     if (!isDesktopApp()) return;
     const merged = new Map<string, DeliveryItem>();
-    for (const item of this.trayPinned.values()) merged.set(item.key, item);
+    for (const item of this.memory.trayPinned.values()) merged.set(item.key, item);
     for (const item of this.lastScan) if (!merged.has(item.key)) merged.set(item.key, item);
     const items: TrayReminder[] = [...merged.values()]
       .slice(0, TRAY_LIMIT)
@@ -195,25 +189,29 @@ export class ReminderScheduler {
     await this.bridge.syncTray(items);
   }
 
-  private async applySnooze(plan: SnoozePlan, entry: DeliveryItem | undefined): Promise<void> {
+  private async applySnooze(
+    plan: SnoozePlan,
+    entry: DeliveryItem | undefined,
+    notificationId: number,
+  ): Promise<void> {
     if (entry !== undefined) {
       const next = { ...entry, triggerAt: plan.triggerAt };
-      this.deliveries.set(entry.key, next);
-      this.trayPinned.set(entry.key, next);
+      this.memory.deliveries.set(entry.key, next);
+      this.memory.trayPinned.set(entry.key, next);
     }
     // Android 的贪睡已由原生广播按同一 id 重排，这里不再 schedule（避免覆盖原生标题），只记下以免对账撤销
-    if (isAndroidApp()) this.nativeSnoozes.set(entry?.notificationId ?? hashKey(plan.id), plan.triggerAt);
+    if (isAndroidApp()) this.memory.nativeSnoozes.set(notificationId, plan.triggerAt);
     if (isDesktopApp()) {
       const snoozed: SnoozedDelivery = {
         key: entry?.key ?? plan.id,
-        notificationId: entry?.notificationId ?? hashKey(plan.id),
+        notificationId,
         kind: plan.kind,
         targetId: plan.targetId,
         title: entry?.title ?? reminderCopy.defaultTitle,
         detail: entry?.detail ?? '',
         triggerAt: plan.triggerAt,
       };
-      this.snoozes = [...this.snoozes.filter((item) => item.key !== snoozed.key), snoozed];
+      this.memory.snoozes = [...this.memory.snoozes.filter((item) => item.key !== snoozed.key), snoozed];
       await this.syncTray();
     }
     toast.success(reminderCopy.snoozed(plan.minutes));
@@ -221,18 +219,18 @@ export class ReminderScheduler {
   }
 
   private async applyMute(plan: MutePlan, source: ReminderActionSource): Promise<void> {
-    this.mutes = [
-      ...this.mutes.filter((record) => record.targetId !== plan.targetId),
+    this.memory.mutes = [
+      ...this.memory.mutes.filter((record) => record.targetId !== plan.targetId),
       { targetId: plan.targetId, until: plan.until },
     ];
-    for (const item of [...this.deliveries.values()]) {
+    for (const item of [...this.memory.deliveries.values()]) {
       if (item.targetId !== plan.targetId || item.triggerAt >= plan.until) continue;
-      this.handled.delete(item.key);
-      this.deliveries.delete(item.key);
-      this.trayPinned.delete(item.key);
+      this.memory.handled.delete(item.key);
+      this.memory.deliveries.delete(item.key);
+      this.memory.trayPinned.delete(item.key);
       await this.bridge.cancel(item.notificationId);
     }
-    this.snoozes = this.snoozes.filter(
+    this.memory.snoozes = this.memory.snoozes.filter(
       (item) => item.targetId !== plan.targetId || item.triggerAt >= plan.until,
     );
     if (source === 'desktop') await this.bridge.clearTray(plan.id);
@@ -258,14 +256,14 @@ export class ReminderScheduler {
       toast.error(reminderCopy.doneFailed);
       return;
     }
-    this.doneRecords = [
-      ...this.doneRecords.filter((record) => record.targetId !== plan.targetId),
+    this.memory.doneRecords = [
+      ...this.memory.doneRecords.filter((record) => record.targetId !== plan.targetId),
       { targetId: plan.targetId, until: plan.suppressUntil },
     ];
-    for (const item of [...this.deliveries.values()]) {
+    for (const item of [...this.memory.deliveries.values()]) {
       if (item.targetId !== plan.targetId) continue;
-      this.deliveries.delete(item.key);
-      this.trayPinned.delete(item.key);
+      this.memory.deliveries.delete(item.key);
+      this.memory.trayPinned.delete(item.key);
       await this.bridge.cancel(item.notificationId);
     }
     if (source === 'desktop') await this.bridge.clearTray(plan.id);
@@ -283,8 +281,8 @@ export class ReminderScheduler {
       }
       const entry =
         source === 'android'
-          ? [...this.deliveries.values()].find((item) => item.notificationId === Number(payload.id))
-          : this.deliveries.get(String(payload.id));
+          ? [...this.memory.deliveries.values()].find((item) => item.notificationId === Number(payload.id))
+          : this.memory.deliveries.get(String(payload.id));
       const kind = entry?.kind ?? normalizeReminderKind(payload.kind) ?? 'class';
       const targetId = entry?.targetId ?? payload.targetId ?? '';
       const now = this.clock.now();
@@ -300,7 +298,12 @@ export class ReminderScheduler {
         if (source === 'desktop') await this.bridge.clearTray(String(payload.id));
         return;
       }
-      if (plan.action === 'snooze') await this.applySnooze(plan, entry);
+      if (plan.action === 'snooze') {
+        // 冷启动时还没扫描出条目：安卓的 payload.id 就是通知 id，桌面的是 key
+        const notificationId =
+          entry?.notificationId ?? (source === 'android' ? Number(payload.id) : hashKey(String(payload.id)));
+        await this.applySnooze(plan, entry, notificationId);
+      }
       else if (plan.action === 'mute') await this.applyMute(plan, source);
       else await this.applyDone(plan, source);
     } catch (cause: unknown) {
@@ -312,11 +315,15 @@ export class ReminderScheduler {
     }
   }
 
+  private isHandled(item: DeliveryItem): boolean {
+    return this.memory.handled.get(item.key) === item.triggerAt;
+  }
+
   private async deliverOnce(item: DeliveryItem): Promise<void> {
-    if (this.stopped || this.handled.has(item.key)) return;
+    if (this.stopped || this.isHandled(item)) return;
     if (isReminderSuppressed(item, this.suppression(this.clock.now()))) return;
-    this.handled.add(item.key);
-    this.trayPinned.set(item.key, item);
+    this.memory.handled.set(item.key, item.triggerAt);
+    this.memory.trayPinned.set(item.key, item);
     try {
       await this.bridge.deliver(item);
     } catch (cause: unknown) {
@@ -334,13 +341,13 @@ export class ReminderScheduler {
   private async reconcileNative(now: number): Promise<void> {
     const native = await this.bridge.pending();
     if (native === null) return;
-    for (const [id, until] of this.nativeSnoozes) if (until <= now) this.nativeSnoozes.delete(id);
+    for (const [id, until] of this.memory.nativeSnoozes) if (until <= now) this.memory.nativeSnoozes.delete(id);
     const desired = new Map<number, DeliveryItem>();
     for (const item of this.lastScan) if (item.triggerAt > now) desired.set(item.notificationId, item);
     let cancelled = 0;
     let scheduled = 0;
-    for (const [id, at] of native) {
-      if (at <= now || this.nativeSnoozes.has(id)) continue;
+    for (const [id, { at, snoozed }] of native) {
+      if (at <= now || snoozed || this.memory.nativeSnoozes.has(id)) continue;
       const want = desired.get(id);
       if (want !== undefined && want.triggerAt === at) continue;
       if (want === undefined) {
@@ -349,7 +356,9 @@ export class ReminderScheduler {
       }
     }
     for (const [id, item] of desired) {
-      if (native.get(id) === item.triggerAt || this.nativeSnoozes.has(id)) continue;
+      const current = native.get(id);
+      if (current?.at === item.triggerAt || this.memory.nativeSnoozes.has(id)) continue;
+      if (current !== undefined && current.snoozed && current.at > now) continue;
       if (await this.bridge.schedule(item)) scheduled += 1;
     }
     if (cancelled > 0 || scheduled > 0) logDebug('reminder', '原生排定已对账', { cancelled, scheduled });
@@ -360,7 +369,7 @@ export class ReminderScheduler {
     // Android 由原生闹钟按同一 id 投递，补投会让同一条再响一次；其它平台补上两轮扫描之间到点的提醒
     const since = isAndroidApp()
       ? undefined
-      : Math.max(this.lastScanAt ?? now - SCAN_INTERVAL_MS, now - CATCH_UP_MS);
+      : Math.max(this.memory.lastScanAt ?? now - SCAN_INTERVAL_MS, now - CATCH_UP_MS);
     const items = await collect(
       this.options.storage,
       this.options.semesterId,
@@ -369,7 +378,6 @@ export class ReminderScheduler {
       since === undefined ? { now } : { now, since },
     );
     if (this.stopped) return;
-    this.lastScanAt = now;
     this.options.onUpcoming(items.filter((item) => item.triggerAt >= now).map((item) => item.occurrence));
     const state = this.suppression(now);
     this.lastScan = items.filter((item) => !isReminderSuppressed(item, state));
@@ -377,8 +385,8 @@ export class ReminderScheduler {
 
     // 贪睡队列到点再投递；Android 由原生闹钟负责，这里只兜底其它平台
     if (!isAndroidApp()) {
-      const { due, rest } = takeDue(this.snoozes, now);
-      this.snoozes = rest;
+      const { due, rest } = takeDue(this.memory.snoozes, now);
+      this.memory.snoozes = rest;
       for (const item of due) {
         await notifyNow(item.title, item.detail);
         logInfo('reminder', '贪睡提醒已再次投递', { key: item.key, title: item.title });
@@ -394,11 +402,11 @@ export class ReminderScheduler {
     }
 
     for (const item of this.lastScan) {
-      this.deliveries.set(item.key, item);
-      if (this.handled.has(item.key)) continue;
+      this.memory.deliveries.set(item.key, item);
+      if (this.isHandled(item)) continue;
       if (item.triggerAt <= now) {
         // Android 到点由原生闹钟投递，页面不再重复弹
-        if (isAndroidApp()) this.handled.add(item.key);
+        if (isAndroidApp()) this.memory.handled.set(item.key, item.triggerAt);
         else await this.deliverOnce(item);
         continue;
       }
@@ -412,6 +420,10 @@ export class ReminderScheduler {
         this.pending.set(item.key, handle);
       }
     }
+
+    // 本轮投递到一半就被停掉时不推进，剩下的由接手的调度器补投
+    if (this.stopped) return;
+    this.memory.lastScanAt = now;
 
     await this.syncTray();
     if (isAndroidApp()) {

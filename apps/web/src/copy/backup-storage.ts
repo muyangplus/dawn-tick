@@ -26,8 +26,18 @@ export const storageCopy = {
   saving: '正在保存存储位置…',
   saveWhat: '保存存储位置',
   saveNext: '请检查路径后重试',
-  saved: (copied: number) => (copied > 0 ? `已保存存储位置，复制了 ${copied} 个数据文件` : '已保存存储位置'),
-  savedTo: (dir: string, copied: number) => `已写入 ${dir}${copied > 0 ? `，复制了 ${copied} 个数据文件` : ''}`,
+  saved: '已保存存储位置，重启时带上现有数据',
+  savedUse: '已保存存储位置，重启后使用那里的数据库',
+  savedCurrent: '已在使用这个存储位置',
+  savedTo: (dir: string) => `已保存：${dir}`,
+
+  existingTitle: '新位置已有数据库',
+  existingDescription: (file: string, sizeKb: number) => `${file}（${sizeKb} KB）`,
+  existingUseHint: '使用已有数据：当前数据留在原位置',
+  existingReplaceHint: '用当前数据替换：已有数据库改名留在同一目录',
+  existingUseButton: '使用已有数据',
+  existingReplaceButton: '用当前数据替换',
+  existingCancelButton: '取消',
 
   transferTitle: '导出与导入',
 

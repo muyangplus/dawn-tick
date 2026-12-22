@@ -19,6 +19,8 @@ internal data class ReminderRecord(
     val at: Long,
     val kind: String,
     val targetId: String,
+    /** `at` 是贪睡后的时刻：前端对账时不撤销、不改回原时刻。 */
+    val snoozed: Boolean = false,
 )
 
 internal data class PendingAction(
@@ -77,6 +79,8 @@ internal object ReminderStore {
         at = json.optLong("at"),
         kind = json.optString("kind", "class"),
         targetId = json.optString("targetId"),
+        // 旧版本写入的记录没有这个字段
+        snoozed = json.optBoolean("snoozed", false),
     )
 
     private fun toJson(record: ReminderRecord) = JSONObject()
@@ -86,6 +90,7 @@ internal object ReminderStore {
         .put("at", record.at)
         .put("kind", record.kind)
         .put("targetId", record.targetId)
+        .put("snoozed", record.snoozed)
 
     private fun actionOf(json: JSONObject) = PendingAction(
         id = json.optLong("id"),
@@ -122,6 +127,15 @@ internal object ReminderStore {
     fun remove(context: Context, id: Long) {
         val items = list(context).filterNot { it.id == id }
         writeArray(context, KEY_REMINDERS, items.map { toJson(it) })
+    }
+
+    /** 清理触发时刻早于 `before` 的记录，返回剩下的。 */
+    @Synchronized
+    fun pruneBefore(context: Context, before: Long): List<ReminderRecord> {
+        val items = list(context)
+        val kept = items.filter { it.at >= before }
+        if (kept.size != items.size) writeArray(context, KEY_REMINDERS, kept.map { toJson(it) })
+        return kept
     }
 
     /** 移除同一目标在 `before` 之前的所有提醒，返回被移除的记录（用于取消闹钟与通知）。 */

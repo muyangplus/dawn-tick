@@ -21,6 +21,7 @@ import { PendingRestartBar } from '../components/pending-restart-bar.tsx';
 import { ImportFlow } from './import-flow.tsx';
 import { featureVisible } from '../channel.ts';
 import { AiCard } from './settings/ai-card.tsx';
+import { McpBlock } from './settings/mcp-block.tsx';
 import { AppearanceCard } from './settings/appearance-card.tsx';
 import { RemindersCard } from './settings/reminders-card.tsx';
 import { SemestersCard } from './settings/semesters-card.tsx';
@@ -199,6 +200,7 @@ export function SettingsView({
             content: (
               <Card className="p-4">
                 <AiCard storage={storage} settings={settings} onPatch={onPatch} />
+                {featureVisible('mcp') && <McpBlock storage={storage} />}
               </Card>
             ),
           },

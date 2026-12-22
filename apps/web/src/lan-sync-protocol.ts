@@ -138,6 +138,7 @@ export interface Pairing {
  *
  * `createdAt` 是首次配对时间（刷新令牌不重置），`lastUsedAt` 由每次鉴权请求刷新，
  * `expiresAt` 是当前令牌的到期时间（刷新即顺延）。
+ * `previousHash` 是上一次刷新前的令牌：刷新响应可能丢在路上，新令牌第一次用到之前旧的仍可用。
  */
 export interface TrustedToken {
   tokenHash: string;
@@ -145,6 +146,7 @@ export interface TrustedToken {
   createdAt: number;
   lastUsedAt: number;
   expiresAt: number;
+  previousHash?: string;
 }
 
 /** 新签发的令牌：明文给客户端，`record` 落服务端 `app_meta`。 */
@@ -190,7 +192,13 @@ export function issueTrustedToken(
 export interface TokenCheck {
   ok: boolean;
   record: TrustedToken | null;
+  /** 请求带来的令牌哈希：等于 `record.previousHash` 时说明对方还没用上新令牌 */
+  tokenHash: string | null;
   error: string | null;
+}
+
+function matchesToken(record: TrustedToken, tokenHash: string): boolean {
+  return record.tokenHash === tokenHash || record.previousHash === tokenHash;
 }
 
 /** 校验 `Authorization: Bearer …`：先找哈希，再判到期；错误文案可直接展示。 */
@@ -200,17 +208,20 @@ export function findTrustedToken(
   now = Date.now(),
 ): TokenCheck {
   const token = bearerToken(authorization);
-  if (token === null) return { ok: false, record: null, error: lanSyncCopy.tokenMissing };
+  if (token === null) return { ok: false, record: null, tokenHash: null, error: lanSyncCopy.tokenMissing };
   const tokenHash = hashToken(token);
-  const record = tokens.find((item) => item.tokenHash === tokenHash) ?? null;
-  if (record === null) return { ok: false, record: null, error: lanSyncCopy.pairingInvalid };
+  const record = tokens.find((item) => matchesToken(item, tokenHash)) ?? null;
+  if (record === null) return { ok: false, record: null, tokenHash, error: lanSyncCopy.pairingInvalid };
   if (tokenExpired(record, now)) {
-    return { ok: false, record: null, error: lanSyncCopy.pairingExpired };
+    return { ok: false, record: null, tokenHash, error: lanSyncCopy.pairingExpired };
   }
-  return { ok: true, record, error: null };
+  return { ok: true, record, tokenHash, error: null };
 }
 
-/** 鉴权通过后刷新最后使用时间；没变化时返回原数组，避免无意义落盘。 */
+/**
+ * 鉴权通过后刷新最后使用时间；没变化时返回原数组，避免无意义落盘。
+ * 用的是当前令牌时，上一枚令牌同时作废。
+ */
 export function touchTrustedToken(
   tokens: readonly TrustedToken[],
   tokenHash: string,
@@ -218,15 +229,19 @@ export function touchTrustedToken(
 ): TrustedToken[] {
   let changed = false;
   const next = tokens.map((item) => {
-    if (item.tokenHash !== tokenHash) return item;
+    if (!matchesToken(item, tokenHash)) return item;
     changed = true;
-    return { ...item, lastUsedAt: now };
+    const { previousHash, ...rest } = item;
+    return item.tokenHash === tokenHash || previousHash === undefined
+      ? { ...rest, lastUsedAt: now }
+      : { ...rest, lastUsedAt: now, previousHash };
   });
   return changed ? next : [...tokens];
 }
 
 /**
- * 刷新令牌：旧哈希作废、换发新明文，到期时间顺延 180 天；
+ * 刷新令牌：换发新明文，到期时间顺延 180 天；请求所带的令牌（`presentedHash`）留到
+ * 新令牌第一次使用，丢了响应的客户端拿它再刷新一次即可。
  * `createdAt` 与设备名保留，`lastUsedAt` 记为本次刷新时间。
  */
 export function rotateTrustedToken(
@@ -234,10 +249,12 @@ export function rotateTrustedToken(
   record: TrustedToken,
   now = Date.now(),
   token = randomSessionToken(),
+  presentedHash = record.tokenHash,
 ): IssuedToken & { tokens: TrustedToken[] } {
   const next: TrustedToken = {
     ...record,
     tokenHash: hashToken(token),
+    previousHash: presentedHash,
     lastUsedAt: now,
     expiresAt: now + LAN_PAIRING_TTL_MS,
   };
@@ -274,6 +291,8 @@ function isRecord(value: unknown): value is TrustedToken {
   return (
     typeof record.tokenHash === 'string' &&
     /^[0-9a-f]{64}$/.test(record.tokenHash) &&
+    (record.previousHash === undefined ||
+      (typeof record.previousHash === 'string' && /^[0-9a-f]{64}$/.test(record.previousHash))) &&
     typeof record.name === 'string' &&
     record.name.trim() !== '' &&
     record.name.length <= TRUSTED_TOKEN_NAME_MAX &&

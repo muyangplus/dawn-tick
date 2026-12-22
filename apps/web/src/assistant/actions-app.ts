@@ -39,7 +39,7 @@ type SettingKey = keyof AppSettings;
 /** 不开放的设置：密码与密钥不读不写；开机自启要经系统注册 */
 export const AI_HIDDEN_SETTINGS: readonly SettingKey[] = ['webdavPassword', 'aiApiKey'];
 /** 改了接口或同步地址，下一次请求就会把密钥或密码发到新地址，同样只能在设置页改。 */
-export const AI_LOCKED_SETTINGS: readonly SettingKey[] = [...AI_HIDDEN_SETTINGS, 'autoStart', 'aiBaseUrl', 'webdavUrl', 'webdavUser'];
+export const AI_LOCKED_SETTINGS: readonly SettingKey[] = [...AI_HIDDEN_SETTINGS, 'autoStart', 'aiBaseUrl', 'webdavUrl', 'webdavUser', 'githubMirror'];
 
 interface SettingSpec {
   description: string;

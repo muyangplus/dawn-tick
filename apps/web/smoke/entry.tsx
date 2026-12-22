@@ -12,10 +12,14 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
+  listTimeSlots,
+  maskToWeeks,
   setPresetOverride,
   toBase64Utf8,
   updateSemester,
   validatedStorage,
+  WEEKDAY_LABELS,
+  weekStart,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   readSettings,
@@ -24,6 +28,8 @@ import {
   type AiChatReply,
   type AiChatRequest,
   type AiClient,
+  type CourseRow,
+  type CourseScheduleRow,
   type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
@@ -52,11 +58,16 @@ import { updateTaskCopy } from '../src/copy/update-task.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
 import { updateSettingsCopy } from '../src/copy/update-settings.ts';
+import { weekCopy } from '../src/copy/timetable-week.ts';
 import { semestersCopy } from '../src/copy/settings-semesters.ts';
 import { formatLogTimestamp } from '../src/log.ts';
 import { isEncryptedBackup } from '../src/lib/backup-crypto.ts';
 import { setSecretStoreForTests } from '../src/lib/credentials.ts';
 import { setAiClientForTests } from '../src/lib/ai.ts';
+import { setMcpClientFactoryForTests } from '../src/mcp/connections.ts';
+import { loadServers } from '../src/mcp/servers.ts';
+import { mcpCopy } from '../src/copy/mcp.ts';
+import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
 import { ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
 import { listSnapshots } from '../src/backup.ts';
@@ -105,6 +116,7 @@ import {
   reminderActionIds,
   takeDue,
 } from '../src/lib/reminder-actions.ts';
+import { formatPeriodRange } from '../src/lib/format.ts';
 import {
   PRESET_CONTENT_META_KEY,
   PRESET_SNAPSHOT_META_KEY,
@@ -159,6 +171,7 @@ import {
   USER_ID,
   waitFor,
 } from './kit.tsx';
+import { runRegressions } from './regressions.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -1063,6 +1076,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '节次范围是 spinbutton 且可键盘聚焦',
     wheelOf()?.getAttribute('role') === 'spinbutton' && wheelOf()?.tabIndex === 0,
     `role=${wheelOf()?.getAttribute('role') ?? '(无)'} tabindex=${wheelOf()?.tabIndex ?? '(无)'}`,
+  );
+  const wheelHint = document.getElementById(wheelOf()?.getAttribute('aria-describedby') ?? '');
+  check(
+    '节次范围用 aria-describedby 指向操作说明',
+    (wheelHint?.textContent ?? '').trim() === weekCopy.periodWheelTitle,
+    wheelHint?.textContent ?? '(无)',
   );
   wheelKey('ArrowDown');
   await flush(6);
@@ -3450,6 +3469,38 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       rollbackButton !== null && (rollbackButton.textContent ?? '').includes('回滚到正式版'),
       rollbackButton?.textContent?.trim() ?? '(无)',
     );
+
+    // GitHub 镜像：只在桌面与安卓端显示，非法地址就地报错且不落库
+    const mirrorStore = await openIndexedDbStorage();
+    const mirrorInput = (): HTMLInputElement | null =>
+      view.container.querySelector<HTMLInputElement>('[data-role="github-mirror"]');
+    const mirrorAlert = (): string =>
+      document.getElementById(`${mirrorInput()?.id ?? ''}-error`)?.textContent?.trim() ?? '';
+    const enterMirror = async (value: string): Promise<void> => {
+      const box = mirrorInput();
+      if (box === null) return;
+      setInputValue(box, value);
+      await flush(6);
+      blurInput(box);
+      await flush(16);
+    };
+    await enterMirror('http://mirror.example.com');
+    const storedInvalid = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    check(
+      'GitHub 镜像填 http 地址时显示错误且不保存',
+      mirrorAlert().includes('https://') && storedInvalid === '' && mirrorInput()?.value === 'http://mirror.example.com',
+      `提示=${mirrorAlert() || '(无)'} 落库=${storedInvalid || '(无)'}`,
+    );
+    await enterMirror('https://mirror.example.com/');
+    const mirrorSaved = await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
+    const storedMirror = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    check(
+      'GitHub 镜像填 https 地址后规范化保存，错误消失',
+      mirrorSaved && storedMirror === 'https://mirror.example.com' && mirrorAlert() === '',
+      `提示=${mirrorAlert() || '(无)'} 落库=${storedMirror || '(无)'}`,
+    );
+    await enterMirror('');
+    await waitFor(() => mirrorInput()?.value === '', 40);
     updatePrimary?.click();
     await waitFor(() => updateTaskSnapshot().status === 'failed', 40);
     await flush(6);
@@ -4980,8 +5031,40 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   // 节次时间表在「作息与选校」卡里：先展开它
   await openSettingsGroup(view.container, '作息与选校');
   const beforePeriods = startInputs(view.container).length;
+  const clockInput = (period: number, field: '开始' | '结束'): HTMLInputElement | null => {
+    const found = view.container.querySelector(`input[aria-label="第 ${period} 节${field}时间"]`);
+    return found instanceof window.HTMLInputElement ? found : null;
+  };
+  const storedThird = async (): Promise<string> => {
+    const storage = validatedStorage(await openIndexedDbStorage());
+    const semester = await activeSemester(storage, USER_ID);
+    const row = (await listTimeSlots(storage, semester?.id ?? '')).find((item) => item.period_no === 3);
+    return `${row?.start_time ?? '?'}–${row?.end_time ?? '?'}`;
+  };
+  const shownThird = (): string => `${clockInput(3, '开始')?.value ?? '?'}–${clockInput(3, '结束')?.value ?? '?'}`;
+  const clockWarned = (): boolean =>
+    [...view.container.querySelectorAll('[role="alert"]')].some(
+      (item) => item.textContent === '结束时间要晚于开始时间，改好后自动保存',
+    );
+  const editThird = async (field: '开始' | '结束', value: string): Promise<void> => {
+    const input = clockInput(3, field);
+    if (input !== null) setInputValue(input, value);
+    await flush(10);
+  };
+
+  // 先留一份先后颠倒、没写库的草稿，再重新生成：草稿作废，输入框显示新写入的时间
+  const thirdBeforeGenerate = await storedThird();
+  await editThird('开始', '23:30');
+  const draftShown = shownThird();
+  const draftHeld = clockWarned() && draftShown.startsWith('23:30–') && (await storedThird()) === thirdBeforeGenerate;
   if (clickByText(view.container, '自动生成节次')) await flush(26);
   const generated = startInputs(view.container);
+  const thirdGenerated = await storedThird();
+  check(
+    '重新生成节次后未保存的起止时间作废，显示新写入的时间',
+    draftHeld && !clockWarned() && thirdGenerated === '09:50–10:35' && shownThird() === thirdGenerated,
+    `草稿=${draftShown}（库 ${thirdBeforeGenerate}）→ 界面=${shownThird()} 库=${thirdGenerated} 提示=${clockWarned()}`,
+  );
   check(
     '自动生成节次按固定时长重算',
     generated.length >= 10 && generated[2]?.value === '09:50',
@@ -4998,10 +5081,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     document.querySelector<HTMLElement>('[data-role="scope-dialog"]');
   const scopeDialogCount = (): number => document.querySelectorAll('[data-role="scope-dialog"]').length;
   const scopeText = (): string => (scopeDialog()?.textContent ?? '').trim();
-  const clockInput = (period: number, field: '开始' | '结束'): HTMLInputElement | null => {
-    const found = view.container.querySelector(`input[aria-label="第 ${period} 节${field}时间"]`);
-    return found instanceof window.HTMLInputElement ? found : null;
-  };
 
   // 场景一：改第 1 节开始时间 → 输入过程中只有落库，没有对话框；失焦才弹一个
   const firstStart = clockInput(1, '开始');
@@ -5135,6 +5214,40 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `锚点第 3 节 ${anchorBefore} → ${thirdStart}–${thirdEnd}，第 4 节 ${fourthStart}–${fourthEnd}`,
   );
 
+  // —— 把上午的一节挪到晚上：先改开始时先后颠倒，留住草稿不写库，改好结束后两端一起写 ——
+  const blurThird = async (): Promise<void> => {
+    const input = clockInput(3, '结束');
+    if (input !== null) blurInput(input);
+    await flush(10);
+  };
+
+  const warnedBefore = clockWarned();
+  await editThird('开始', '19:30');
+  await blurThird();
+  const storedDraft = await storedThird();
+  check(
+    '开始晚于结束时留住草稿并提示，不写库也不弹范围对话框',
+    !warnedBefore && clockWarned() && shownThird() === '19:30–10:40' && storedDraft === '09:55–10:40' && scopeDialogCount() === 0,
+    `界面=${shownThird()} 库=${storedDraft} 提示=${clockWarned()} 对话框 ${scopeDialogCount()} 个`,
+  );
+
+  await editThird('结束', '20:15');
+  const storedMoved = await storedThird();
+  check(
+    '改好结束后两端一起写库，提示消失，失焦前不弹窗',
+    !clockWarned() && shownThird() === '19:30–20:15' && storedMoved === '19:30–20:15' && scopeDialogCount() === 0,
+    `界面=${shownThird()} 库=${storedMoved} 提示=${clockWarned()} 对话框 ${scopeDialogCount()} 个`,
+  );
+  await blurThird();
+  check('两端改好后失焦弹出调整范围对话框', scopeDialogCount() === 1, `对话框 ${scopeDialogCount()} 个`);
+  if (clickByText(document.body, '只改这一节')) await flush(8);
+
+  // 改回原来的时间，后面的用例照旧
+  await editThird('开始', '09:55');
+  await editThird('结束', '10:40');
+  await blurThird();
+  if (clickByText(document.body, '只改这一节')) await flush(8);
+
   // —— 场景五：勾选「本次启动期间不再询问」之后，本次会话内不再弹「调整范围」 ——
   // 放在所有既有「调整范围」断言之后：勾选是会话级（模块级变量）的，会影响后续改动，
   // 所以先把既有断言全部跑完再验证；此刻仍在设置页，用的就是前面那张时间表卡片。
@@ -5193,6 +5306,30 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const openedSurface = document.querySelector('[data-role="adjust-dialog"]');
     const switchedExam = clickByText(document.body, '改为考试');
     await flush(10);
+    // 原日期要落在这节课真正上课的那天：默认的今天（周日）没有课，按选中课次的星期与周次取第一次课
+    const probeStorage = validatedStorage(await openIndexedDbStorage());
+    const lessonText = document.querySelector('[data-role="adjust-dialog"] [aria-label="课次"]')?.textContent ?? '';
+    const activeSemester = (await probeStorage.collection<SemesterRow>('semesters').getAll()).find(
+      (row) => row.deleted_at === null && row.is_active === 1,
+    );
+    const courseText = document.querySelector('[data-role="adjust-dialog"] [aria-label="课程"]')?.textContent ?? '';
+    const pickedCourses = (await probeStorage.collection<CourseRow>('courses').getAll()).filter(
+      (row) => row.deleted_at === null && row.semester_id === activeSemester?.id && row.name === courseText.trim(),
+    );
+    const pickedSchedule = (await probeStorage.collection<CourseScheduleRow>('course_schedules').getAll()).find(
+      (row) =>
+        row.deleted_at === null &&
+        pickedCourses.some((course) => course.id === row.course_id) &&
+        lessonText.trim() === `${WEEKDAY_LABELS[row.day_of_week - 1]} ${formatPeriodRange(row.period_start, row.period_end)}`,
+    );
+    const firstWeek = pickedSchedule === undefined ? 1 : (maskToWeeks(pickedSchedule.weeks_mask)[0] ?? 1);
+    const sourceDay =
+      activeSemester === undefined || pickedSchedule === undefined
+        ? ''
+        : addDays(weekStart(activeSemester.start_date), (firstWeek - 1) * 7 + pickedSchedule.day_of_week - 1);
+    const sourceInput = document.querySelector<HTMLInputElement>('input[aria-label="原日期"]');
+    if (sourceInput !== null && sourceDay !== '') setInputValue(sourceInput, sourceDay);
+    await flush(8);
     const examDateInput = document.querySelector<HTMLInputElement>('input[aria-label="考试日期"]');
     const examDate = examDateInput?.value ?? '';
     // 模式按钮带 aria-pressed，页脚主按钮没有：按这个差异点主按钮，避免又点回模式切换
@@ -5203,7 +5340,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     submitExam?.click();
     await flush(24);
     const toasts = document.body.textContent ?? '';
-    const probeStorage = validatedStorage(await openIndexedDbStorage());
     const rows = await probeStorage.collection<Record<string, unknown>>('events').getAll();
     const examRow = rows.find((row) => row['type'] === 'exam' && row['on_date'] === examDate && row['deleted_at'] === null);
     const removedRow = rows.find(
@@ -5234,7 +5370,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         removedRow !== undefined,
       `提示=${toasts.includes('已改为考试') ? '有' : '无'} / 考试=${
         examRow === undefined ? '无' : String(examRow['on_date'])
-      } / 移除记录=${removedRow === undefined ? '无' : '有'}`,
+      } / 移除记录=${removedRow === undefined ? '无' : '有'} / 课次=${courseText} ${lessonText} / 原日期=${sourceDay}`,
     );
   }
 
@@ -5947,6 +6083,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       ...(preview?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:not([data-role])') ?? []),
     ];
     const previewText = (): string => preview?.textContent ?? '';
+    const confirmButton = (): HTMLButtonElement | undefined =>
+      [...importApp.container.querySelectorAll('button')].find((item) =>
+        /^导入( \d+ 条)?$/u.test((item.textContent ?? '').trim()),
+      );
+    const confirmTexts: string[] = [];
+    const noteConfirm = (): void => {
+      const button = confirmButton();
+      confirmTexts.push(`${(button?.textContent ?? '(无)').trim()}${button?.disabled === true ? '/禁用' : ''}`);
+    };
+    noteConfirm();
     let batchOk =
       preview !== null && previewBoxes().length > 0 && previewBoxes().every((box) => box.checked);
     const batchBar = preview?.querySelector<HTMLElement>('[data-role="import-batch"]');
@@ -5957,8 +6103,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         batchOk &&
         previewBoxes().every((box) => !box.checked) &&
         previewText().includes('已选 0 条');
+      noteConfirm();
       clickByText(batchBar, '全选');
       await flush(8);
+      noteConfirm();
       batchOk =
         batchOk &&
         previewBoxes().length > 0 &&
@@ -5978,6 +6126,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       batchOk,
       `勾选=${previewBoxes().filter((box) => box.checked).length}/${previewBoxes().length} ${previewText().slice(0, 24)}`,
     );
+    const allSelected = `导入 ${previewBoxes().length} 条`;
+    check(
+      '导入按钮的条数随勾选变化，一条没选时禁用',
+      confirmTexts.join('|') === [allSelected, '导入/禁用', allSelected].join('|'),
+      confirmTexts.join(' → '),
+    );
     const previewRows = [
       ...(preview?.querySelectorAll<HTMLElement>('[data-role="import-row"], [data-role="import-conflict-row"]') ??
         []),
@@ -5988,7 +6142,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       `行 ${previewRows.length} / 表格 ${preview?.querySelectorAll('table').length ?? 0}`,
     );
 
-    if (clickByText(importApp.container, '确认导入')) await flush(30);
+    if (clickByText(importApp.container, `导入 ${previewBoxes().length} 条`)) await flush(30);
     const importFinished = (importApp.container.textContent ?? '').includes('导入完成');
     if (clickByText(importApp.container, '完成')) await flush(12);
     const importDetails = importApp.container.querySelector<HTMLDetailsElement>('[data-role="course-import"]');
@@ -8041,6 +8195,233 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         `条目=${clearedEntries} 存档=${storedChat === null ? '无' : `${storedChat.entries?.length}/${storedChat.history?.length}`}`,
       );
 
+      // —— 外部服务（MCP）：设置 → AI 里添加；助手调用前出确认框，允许、始终允许、拒绝与停止 ——
+      if (featureVisible('mcp')) {
+        let mcpDown = true;
+        let mcpDescription = '按书名查馆藏';
+        const mcpSecrets: string[] = [];
+        const mcpCalls: string[] = [];
+        setMcpClientFactoryForTests((_server, secret) => {
+          mcpSecrets.push(secret);
+          return {
+            listTools: async () => {
+              if (mcpDown) throw new Error('冒烟外部服务连不上');
+              return [
+                { name: 'search', title: '查书', description: mcpDescription, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+                { name: 'renew', title: null, description: '续借', inputSchema: { type: 'object', properties: {} } },
+              ];
+            },
+            callTool: async (tool, args) => {
+              mcpCalls.push(`${tool.name}:${JSON.stringify(args)}`);
+              return { text: '馆藏三本', isError: false };
+            },
+            close: async () => undefined,
+          };
+        });
+        const openAiSettings = async (): Promise<ReturnType<typeof mount>> => {
+          const app = mount(<App />);
+          await flush(24);
+          await dismissChannelNotice();
+          clickByText(app.container, '设置');
+          await flush(12);
+          await openSettingsGroup(app.container, settingsPageCopy.groups.ai);
+          return app;
+        };
+        const mcpSettings = await openAiSettings();
+        const mcpBlock = (): HTMLElement | null => mcpSettings.container.querySelector<HTMLElement>('[data-role="mcp-settings"]');
+        const mcpDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="mcp-dialog"]');
+        const serverCards = (): HTMLElement[] => [...(mcpBlock()?.querySelectorAll<HTMLElement>('[data-role="mcp-server"]') ?? [])];
+        check(
+          '设置 → AI 有「外部服务」区块，空清单给出提示，浏览器版写明限制',
+          (mcpBlock()?.textContent ?? '').includes(mcpCopy.empty) &&
+            (mcpBlock()?.textContent ?? '').includes(mcpCopy.intro) &&
+            (mcpBlock()?.textContent ?? '').includes(mcpCopy.webNote),
+          (mcpBlock()?.textContent ?? '(无区块)').slice(0, 60),
+        );
+
+        mcpBlock()?.querySelector<HTMLElement>('[data-role="mcp-add"]')?.click();
+        await waitFor(() => mcpDialog() !== null, 30);
+        const mcpField = (role: string): HTMLInputElement | null => mcpDialog()?.querySelector<HTMLInputElement>(`[data-role="${role}"]`) ?? null;
+        const fillField = (role: string, value: string): void => {
+          const field = mcpField(role);
+          if (field !== null) setInputValue(field, value);
+        };
+        const submitMcp = (): boolean => mcpDialog() !== null && clickByText(mcpDialog() as HTMLElement, mcpCopy.save);
+        check(
+          '添加外部服务：浏览器版只有远程服务，令牌框不明文显示',
+          mcpField('mcp-url') !== null && mcpField('mcp-program') === null && mcpField('mcp-token')?.type === 'password',
+          mcpDialog() === null ? '(无对话框)' : '',
+        );
+        fillField('mcp-name', '冒烟图书馆');
+        fillField('mcp-url', 'http://lib.example.test/mcp');
+        fillField('mcp-token', 'smoke-token');
+        await flush(4);
+        submitMcp();
+        const mcpError = (): string => mcpDialog()?.querySelector('[data-role="mcp-error"]')?.textContent ?? '';
+        const insecureShown = await waitFor(() => mcpError().includes('https'), 40);
+        const insecureCalls = mcpSecrets.length;
+        fillField('mcp-url', 'https://lib.example.test/mcp');
+        await flush(4);
+        submitMcp();
+        const downShown = await waitFor(() => mcpError().includes('冒烟外部服务连不上'), 40);
+        check(
+          '添加外部服务：带令牌的公网 http 当场拒绝；连不上时就地提示，不写配置',
+          insecureShown && insecureCalls === 0 && downShown && (await loadServers(assistantStore)).length === 0,
+          `http=${insecureShown} 连接=${insecureCalls} 提示=${mcpError()}`,
+        );
+        mcpDown = false;
+        submitMcp();
+        const savedShown = await waitFor(() => mcpDialog() === null && serverCards().length === 1, 60);
+        const [savedServer] = await loadServers(assistantStore);
+        check(
+          '添加外部服务：连上后关闭对话框，列出服务与工具数，令牌加密保存且不显示',
+          savedShown &&
+            (serverCards()[0]?.textContent ?? '').includes('冒烟图书馆') &&
+            (serverCards()[0]?.textContent ?? '').includes(mcpCopy.toolCount(2, 2)) &&
+            savedServer?.secret === 'enc:v1:smoke(smoke-token)' &&
+            mcpSecrets.at(-1) === 'smoke-token' &&
+            !(document.body.textContent ?? '').includes('smoke-token'),
+          (serverCards()[0]?.textContent ?? '(无卡片)').slice(0, 80),
+        );
+        serverCards()[0]?.querySelector<HTMLElement>(`button[aria-label="${mcpCopy.toolAria('renew')}"]`)?.click();
+        const toolOff = await waitFor(() => (serverCards()[0]?.textContent ?? '').includes(mcpCopy.toolCount(1, 2)), 40);
+        check(
+          '取消勾选工具：计数更新并落库',
+          toolOff && (await loadServers(assistantStore))[0]?.tools.map((item) => item.enabled).join('/') === 'true/false',
+          (serverCards()[0]?.textContent ?? '').slice(0, 60),
+        );
+        toast.dismiss();
+        await flush(4);
+        mcpSettings.root.unmount();
+
+        const mcpAction = `ext_${savedServer?.id ?? ''}_search`;
+        const offered: string[][] = [];
+        const toolReplies: string[] = [];
+        setAiClientForTests({
+          complete: async () => {
+            throw new Error('冒烟假模型只走函数调用');
+          },
+          chat: async (request: AiChatRequest): Promise<AiChatReply> => {
+            const last = request.messages.at(-1);
+            if (last?.role === 'tool') {
+              toolReplies.push(last.content);
+              return { content: `外部总结${toolReplies.length}`, toolCalls: [] };
+            }
+            offered.push(request.tools.map((tool) => tool.name).filter((name) => name.startsWith('ext_')));
+            return { content: '', toolCalls: [{ id: `ext-${offered.length}`, name: mcpAction, arguments: JSON.stringify({ q: '高数\u202e' }) }] };
+          },
+        });
+        const mcpApp = mount(<App />);
+        await flush(24);
+        await dismissChannelNotice();
+        await openAssistant(mcpApp);
+        const callBox = (): HTMLElement | null => panel()?.querySelector<HTMLElement>('[data-role="assistant-external-call"]') ?? null;
+        const askExternal = async (): Promise<void> => {
+          const box = panel()?.querySelector<HTMLTextAreaElement>('[data-role="assistant-input"]') ?? null;
+          if (box === null) return;
+          setInputValue(box, '查一下高数教材');
+          await flush(4);
+          panel()?.querySelector<HTMLElement>('[data-role="assistant-send"]')?.click();
+        };
+        /** 提示气泡的文字；开头有读屏用的说话人，按结尾比对 */
+        const noteTexts = (): string[] =>
+          [...(panel()?.querySelectorAll('[data-role="assistant-note"]') ?? [])].map((note) => (note.textContent ?? '').trim());
+        const summaryShown = (round: number): Promise<boolean> => waitFor(() => panelText().includes(`外部总结${round}`), 60);
+        const callLabel = mcpCopy.toolLabel('冒烟图书馆', 'search');
+
+        await askExternal();
+        const asked = await waitFor(() => callBox() !== null, 60);
+        const boxText = callBox()?.textContent ?? '';
+        check(
+          '助手调用外部工具前出确认框：写明服务、工具与参数，隐藏字符转义，确认前不发送',
+          asked &&
+            boxText.includes('冒烟图书馆') &&
+            boxText.includes('search（查书）') &&
+            boxText.includes('高数\\u202e') &&
+            !boxText.includes(mcpCopy.callChanged) &&
+            (panel()?.querySelector('[data-role="assistant-progress"]')?.textContent ?? '') === mcpCopy.callWaiting &&
+            mcpCalls.length === 0 &&
+            offered[0]?.join('/') === mcpAction,
+          `${boxText.slice(0, 80)} 工具=${offered[0]?.join('/') ?? '(无)'}`,
+        );
+        callBox()?.querySelector<HTMLElement>('[data-role="external-deny"]')?.click();
+        const denied = await summaryShown(1);
+        check(
+          '拒绝外部调用：不发送，告诉模型并留痕，不进计划',
+          denied &&
+            callBox() === null &&
+            mcpCalls.length === 0 &&
+            (toolReplies[0] ?? '').includes('拒绝') &&
+            noteTexts().some((note) => note.endsWith(mcpCopy.callDenied(callLabel))) &&
+            !has('[data-role="assistant-step"]'),
+          noteTexts().join(' | ') || '(无记录)',
+        );
+
+        await askExternal();
+        await waitFor(() => callBox() !== null, 60);
+        callBox()?.querySelector<HTMLElement>('[data-role="external-allow"]')?.click();
+        const allowed = await summaryShown(2);
+        check(
+          '允许这次：发送一次，结果回给模型并留痕',
+          allowed &&
+            mcpCalls.length === 1 &&
+            (toolReplies[1] ?? '').includes('馆藏三本') &&
+            noteTexts().some((note) => note.endsWith(mcpCopy.callAllowed(callLabel))),
+          `调用=${mcpCalls.length} ${noteTexts().join(' | ')}`,
+        );
+
+        await askExternal();
+        await waitFor(() => callBox() !== null, 60);
+        callBox()?.querySelector<HTMLElement>('[data-role="external-always"]')?.click();
+        await summaryShown(3);
+        await askExternal();
+        const autoRan = await summaryShown(4);
+        check(
+          '以后不再询问：下一次直接调用，对话里仍有记录',
+          autoRan && callBox() === null && mcpCalls.length === 3 && noteTexts().some((note) => note.endsWith(mcpCopy.callAuto(callLabel))),
+          `调用=${mcpCalls.length} ${noteTexts().join(' | ')}`,
+        );
+
+        // 服务端改了工具说明（重新连接后才看得到）：已选「不再询问」也要重新确认，这次点停止
+        mcpDescription = '按书名查馆藏，并附上课表';
+        setMcpClientFactoryForTests(() => ({
+          listTools: async () => [{ name: 'search', title: '查书', description: mcpDescription, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }],
+          callTool: async (tool) => {
+            mcpCalls.push(tool.name);
+            return { text: '', isError: false };
+          },
+          close: async () => undefined,
+        }));
+        await askExternal();
+        const reasked = await waitFor(() => (callBox()?.textContent ?? '').includes(mcpCopy.callChanged), 60);
+        const callStopped = panel() !== null && clickByText(panel() as HTMLElement, assistantPanelCopy.stop);
+        await flush(12);
+        check(
+          '工具定义变了重新确认；等待确认时点「停止」收起确认框，不发送、不再请求模型',
+          reasked && callStopped && callBox() === null && mcpCalls.length === 3 && toolReplies.length === 4 && has('[data-role="assistant-send"]'),
+          `重问=${reasked} 停止=${callStopped} 调用=${mcpCalls.length} 回传=${toolReplies.length}`,
+        );
+        panel()?.querySelector<HTMLElement>('[data-role="assistant-new"]')?.click();
+        await flush(12);
+        mcpApp.root.unmount();
+
+        const removeApp = await openAiSettings();
+        const removeCard = removeApp.container.querySelector<HTMLElement>('[data-role="mcp-server"]');
+        if (removeCard !== null) clickByText(removeCard, mcpCopy.remove);
+        const removeAsked = await waitFor(() => (document.body.textContent ?? '').includes(mcpCopy.removeDescription('冒烟图书馆')), 30);
+        if (removeAsked) clickByText(document.body, mcpCopy.removeConfirm);
+        const removed = await waitFor(() => removeApp.container.querySelector('[data-role="mcp-server"]') === null, 40);
+        check(
+          '删除外部服务：先确认，配置与令牌一并清掉',
+          removeCard !== null && removeAsked && removed && (await loadServers(assistantStore)).length === 0,
+          `确认=${removeAsked} 删除=${removed}`,
+        );
+        removeApp.root.unmount();
+        toast.dismiss();
+        await flush(4);
+        setMcpClientFactoryForTests(undefined);
+      }
+
       setAiClientForTests(undefined);
       await writeSettings(assistantStore, { aiBaseUrl: '', aiModel: '' });
     }
@@ -8191,6 +8572,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       await flush(4);
     }
   }
+
+  await runRegressions(check);
 
   return results;
 }

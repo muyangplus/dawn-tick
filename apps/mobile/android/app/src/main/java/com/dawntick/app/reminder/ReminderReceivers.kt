@@ -32,11 +32,16 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** 开机/应用更新后系统会清掉 AlarmManager 闹钟：把持久化里的提醒重新排一遍。 */
+/**
+ * 开机/应用更新后系统会清掉 AlarmManager 闹钟：把持久化里的提醒重新排一遍。
+ * 关机期间错过的只补最近 [ReminderActionTable.BOOT_GRACE_MS] 内的；过了动作时效的记录顺手清掉。
+ */
 class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val records = ReminderStore.list(context)
+        val now = System.currentTimeMillis()
+        val kept = ReminderStore.pruneBefore(context, now - ReminderActionTable.ACTION_KEEP_MS)
+        val records = kept.filter { it.at > now - ReminderActionTable.BOOT_GRACE_MS }
         for (record in records) {
             ReminderAlarms.schedule(context, record)
         }
@@ -83,7 +88,10 @@ internal object ReminderActionHandler {
     }
 
     private fun snooze(context: Context, record: ReminderRecord) {
-        val next = record.copy(at = System.currentTimeMillis() + ReminderActionTable.SNOOZE_MINUTES * 60_000L)
+        val next = record.copy(
+            at = System.currentTimeMillis() + ReminderActionTable.SNOOZE_MINUTES * 60_000L,
+            snoozed = true,
+        )
         ReminderStore.put(context, next)
         ReminderAlarms.schedule(context, next)
         ReminderNotifier.cancel(context, record.id)

@@ -17,6 +17,7 @@ mod widget_window;
 mod storage;
 mod backup;
 mod logging;
+mod mcp_stdio;
 mod import_window;
 mod startup;
 mod shell;
@@ -44,6 +45,7 @@ use lan_discovery::lan_discovery_scan;
 use lan_http::lan_http_request;
 use lan_network::lan_network_list;
 use lan_sync::{lan_sync_poll, lan_sync_respond, lan_sync_start, lan_sync_stop};
+use mcp_stdio::{mcp_stdio_send, mcp_stdio_start, mcp_stdio_stop};
 use paths::reveal_path;
 use portable_update::{exit_for_update, prepare_portable_update};
 use reminder_actions::{clear_pending_reminder, set_pending_reminders};
@@ -68,6 +70,9 @@ pub const SCHEMA_DUE_AT_ANY_SQL: &str =
 /// 006：把迁移版本写进 app_meta，与其余端口径一致。
 pub const SCHEMA_VERSION_SQL: &str =
     include_str!("../../../../packages/core/src/schema/006_schema_version.sql");
+/// 007：提醒最多提前 7 天（提醒表重建）。
+pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/007_reminder_advance.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -147,8 +152,12 @@ pub fn run() {
     if empty > 0 {
         log_warn("backup", format!("已清理空快照 count={empty}"));
     }
-    if let Some(notice) = repair_database(&data_dir()) {
-        set_recovery_notice(notice);
+    let repaired = repair_database(&data_dir());
+    // 排队的换位置请求：上面的恢复与自检先作用在原位置，再把结果搬过去
+    let moved = apply_pending_move();
+    let notices: Vec<String> = [repaired, moved].into_iter().flatten().collect();
+    if !notices.is_empty() {
+        set_recovery_notice(notices.join("\n"));
     }
 
     // 旧的 window.json 不再使用（窗口几何改存数据库），顺手清掉
@@ -249,7 +258,10 @@ pub fn run() {
             set_pending_reminders,
             clear_pending_reminder,
             secret_encrypt,
-            secret_decrypt
+            secret_decrypt,
+            mcp_stdio_start,
+            mcp_stdio_send,
+            mcp_stdio_stop
         ])
         .plugin(
             tauri_plugin_sql::Builder::default()
@@ -292,6 +304,12 @@ pub fn run() {
                             sql: SCHEMA_VERSION_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 7,
+                            description: "reminder_advance",
+                            sql: SCHEMA_REMINDER_ADVANCE_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),
@@ -328,6 +346,11 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if webview.label() == MAIN_WINDOW && payload.event() == tauri::webview::PageLoadEvent::Started {
+                std::thread::spawn(mcp_stdio::stop_all);
+            }
+        })
         .on_window_event(|window, event| {
             // 只处理主窗口：悬浮窗（mini）与导入窗口（import）不参与几何记忆
             if window.label() != MAIN_WINDOW {
@@ -362,4 +385,4 @@ pub fn run() {
 }
 
 #[cfg(test)]
-mod tests;
+mod test_support;

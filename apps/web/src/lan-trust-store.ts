@@ -46,6 +46,7 @@ export function sameTrustedTokens(
     if (a === undefined || b === undefined) return false;
     if (
       a.tokenHash !== b.tokenHash ||
+      a.previousHash !== b.previousHash ||
       a.name !== b.name ||
       a.createdAt !== b.createdAt ||
       a.lastUsedAt !== b.lastUsedAt ||

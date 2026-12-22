@@ -67,6 +67,9 @@ export const NATIVE_COMMANDS = [
   'clear_pending_reminder',
   'secret_encrypt',
   'secret_decrypt',
+  'mcp_stdio_start',
+  'mcp_stdio_send',
+  'mcp_stdio_stop',
 ] as const;
 
 /** 已注册的 Tauri 命令名。 */

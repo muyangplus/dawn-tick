@@ -1,8 +1,8 @@
 import type { ImportedSchedule } from './apply.ts';
 import { MAX_PERIODS } from '../timetable.ts';
-import { looksLikeRoom } from './csv.ts';
+import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
+import { looksLikeRoom, periodsBeforeMark } from './csv.ts';
 import { attribute, findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells } from './html-grid.ts';
-import { parseWeeksText } from './weeks-text.ts';
 
 export interface JwglxtCell {
   dayOfWeek: number;
@@ -29,7 +29,7 @@ export function parseTimetableCells(html: string): JwglxtCell[] {
       dayOfWeek: day,
       periodNo: period,
       rowSpan: rowSpanOf(`<x ${match[2] ?? ''}>`),
-      raw: stripTags(match[5] ?? '', { spanBreaks: true }),
+      raw: stripTags(markCourseBlocks(match[5] ?? ''), { spanBreaks: true }),
     });
   }
   if (cells.length > 0) return cells;
@@ -44,7 +44,7 @@ export function parseTimetableCells(html: string): JwglxtCell[] {
       dayOfWeek: cell.dayOfWeek,
       periodNo: cell.periodStart,
       rowSpan: cell.periodEnd - cell.periodStart + 1,
-      raw: stripTags(cell.slot.cell.html, { spanBreaks: true }),
+      raw: stripTags(markCourseBlocks(cell.slot.cell.html), { spanBreaks: true }),
     });
   }
   return cells;
@@ -74,26 +74,24 @@ export function parseTimetable(
       .split(/\r?\n/)
       .map((line) => line.replace(/\s+/g, ' ').trim())
       .filter((line) => line.length > 0);
-    if (lines.length === 0) continue;
-
-    const name = lines[0] ?? '';
-    if (name.length === 0) continue;
-    // 首行是课程名（如「周易」），不当周次行
-    const weeksText = lines.slice(1).find((line) => /周|单|双/.test(line)) ?? null;
-    const others = lines.slice(1).filter((line) => line !== weeksText);
-    const room = others.find((line) => looksLikeRoom(line)) ?? null;
-    const teacher = others.find((line) => line !== room) ?? null;
-
-    parsed.push({
-      dayOfWeek: cell.dayOfWeek,
-      periodStart: cell.periodNo,
-      periodEnd: cell.periodNo + Math.max(1, cell.rowSpan) - 1,
-      name,
-      teacher,
-      room,
-      weeksText,
-      weeks: weeksText === null ? null : parseWeeksText(weeksText, totalWeeks),
-    });
+    const parts = splitCourseCell(lines, totalWeeks);
+    for (const part of parts) {
+      const check = part.guessed === true ? cellWarning(part) : null;
+      if (check !== null) warnings.push(check);
+      const room = part.details.find((line) => looksLikeRoom(line)) ?? null;
+      // 一格多门课时各自的节次写在块里，单门课以网格与跨行为准
+      const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
+      parsed.push({
+        dayOfWeek: cell.dayOfWeek,
+        periodStart: own?.periodStart ?? cell.periodNo,
+        periodEnd: own?.periodEnd ?? cell.periodNo + Math.max(1, cell.rowSpan) - 1,
+        name: part.name,
+        teacher: part.details.find((line) => line !== room) ?? null,
+        room,
+        weeksText: part.weeksText,
+        weeks: part.weeks,
+      });
+    }
   }
 
   if (parsed.length === 0) {
@@ -126,7 +124,7 @@ export function parseTimetable(
         room: start.room,
         teacher: start.teacher,
       });
-      if (start.weeks === null) warnings.push(`${start.name} 未标注周次，按全周导入`);
+      if (start.weeks === null) warnings.push(cellWarning(start) ?? `${start.name} 未标注周次，按全周导入`);
     };
 
     for (const cell of sorted.slice(1)) {

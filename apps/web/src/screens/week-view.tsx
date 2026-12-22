@@ -15,6 +15,7 @@ import { useEmptySlot } from './timetable/use-empty-slot.ts';
 import { WeekEmptyState } from './timetable/week-empty-state.tsx';
 import { GridPads, PeriodAxis, WeekHeaderRow } from './timetable/week-grid-chrome.tsx';
 import { EmptySlotPlaceholder } from './timetable/empty-slot-placeholder.tsx';
+import { lessonBox, overlapLanes, swipeDirection, type TouchPoint } from './timetable/lesson-layout.ts';
 import { DragGhost, LessonBlock } from './timetable/lesson-block.tsx';
 import { weekCopy } from '../copy/timetable-week.ts';
 
@@ -57,7 +58,7 @@ export function WeekView({
   compact,
 }: WeekViewProps) {
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const touchStart = useRef<number | null>(null);
+  const touchStart = useRef<TouchPoint | null>(null);
   const columns = useRef(new Map<string, HTMLElement>());
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowHeight = useRowHeight(sectionRef, data);
@@ -143,17 +144,21 @@ export function WeekView({
       aria-label={weekCopy.viewAria}
       className="flex flex-col gap-2"
       onTouchStart={(event) => {
-        touchStart.current = event.touches[0]?.clientX ?? null;
+        const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+        touchStart.current = touch === undefined ? null : { x: touch.clientX, y: touch.clientY };
+        // 新的一次触摸：上一次拖动没等到 click 的抑制标记不能留到现在
+        suppressNextClick.current = false;
       }}
       onTouchEnd={(event) => {
         const start = touchStart.current;
-        const end = event.changedTouches[0]?.clientX ?? null;
+        const touch = event.changedTouches[0];
         touchStart.current = null;
-        if (start === null || end === null) return;
-        const delta = end - start;
-        if (Math.abs(delta) < 60) return;
-        if (delta > 0) onPrevWindow();
-        else onNextWindow();
+        if (start === null || touch === undefined) return;
+        // 松手前在拖课程卡：这次位移是调课，不翻页
+        if (session.current?.active === true || suppressNextClick.current) return;
+        const direction = swipeDirection(start, { x: touch.clientX, y: touch.clientY });
+        if (direction === 'prev') onPrevWindow();
+        if (direction === 'next') onNextWindow();
       }}
     >
       {/* 空态判据＝窗口内没有任何可见课程：非本周虚线课算可见，只有非本周 / 学期外 / 真空课表分开说 */}
@@ -193,6 +198,8 @@ export function WeekView({
               const weekday = WEEKDAY_LABELS[nextDayOfWeek(columnDate) - 1] ?? '';
               const week = data.semester === null ? null : Math.max(1, weekOfDate(columnDate, data.semester.start_date));
               const dayLessons = shownLessons.filter((lesson) => lesson.date === columnDate);
+              const boxes = dayLessons.map((lesson) => lessonBox(lesson, { slots, metrics, rowHeight, gridHeight }));
+              const lanes = overlapLanes(boxes);
               const isDropColumn = drag !== null && drag.date === columnDate;
               const placeholder = empty !== null && empty.date === columnDate ? empty : null;
               const placeholderClash =
@@ -290,18 +297,16 @@ export function WeekView({
                     />
                   )}
 
-                  {dayLessons.map((lesson) => (
+                  {dayLessons.map((lesson, index) => (
                     <LessonBlock
-                      key={`${lesson.courseId}-${lesson.periodStart}`}
+                      key={`${lesson.scheduleId}-${lesson.date}-${lesson.periodStart}${lesson.movedIn ? '-in' : ''}`}
                       lesson={lesson}
                       weekday={weekday}
                       week={week}
                       holidayFirstDay={holidayFirstDay}
                       holidayName={holidayName}
-                      slots={slots}
-                      metrics={metrics}
-                      rowHeight={rowHeight}
-                      gridHeight={gridHeight}
+                      box={boxes[index]!}
+                      lane={lanes[index]!}
                       dimmed={drag?.cell === lesson}
                       onPointerDown={onLessonPointerDown}
                       onPointerMove={onLessonPointerMove}

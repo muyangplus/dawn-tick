@@ -15,6 +15,7 @@ import {
   describeWeeks,
   validatedStorage,
   weeksToMask,
+  type EventRow,
   type ManagedCourse,
   type SemesterRow,
   type Storage,
@@ -22,6 +23,7 @@ import {
 import { createStorage } from '@dawn-tick/core/testing';
 import { weekDateOf } from '../src/data.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
+import { eventRowOf } from './kit/app-data.ts';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import {
   applyCancel,
@@ -31,6 +33,7 @@ import {
   applyMove,
   applySwap,
   examClockOf,
+  makeupDaysOf,
   overlapAt,
   periodsValid,
   planCancel,
@@ -40,6 +43,7 @@ import {
   planMove,
   planSwap,
   semesterDateError,
+  writeReschedule,
 } from '../src/screens/timetable/move-controller.ts';
 
 const USER_ID = 'u1';
@@ -280,7 +284,7 @@ test('applyMove：每周改排课本身，其余记一条调课', async () => {
   assert.equal(schedules[0]?.['period_start'], 5);
   assert.equal(schedules[0]?.['period_end'], 6);
 
-  const sourceDate = weekDateOf(semester, 2, 1);
+  const sourceDate = weekDateOf(semester, 2, 3);
   const dated = planMove({
     semester,
     schedule: { ...schedule, dayOfWeek: 3, periodStart: 5, periodEnd: 6 },
@@ -1067,4 +1071,145 @@ test('applyCancelBatch：结课写本周停课，截短排课、删掉截掉周�
   for (const dropped of [dropMonday, dropWednesday]) {
     assert.notEqual((await events.get(String(dropped['id'])))?.['deleted_at'] ?? null, null);
   }
+});
+
+async function liveReschedules(storage: Storage): Promise<EventRow[]> {
+  return (await storage.collection<EventRow>('events').getAll()).filter(
+    (row) => row.deleted_at === null && row.type === 'reschedule',
+  );
+}
+
+test('C8 再次调课只留最新一条；新记录写失败时旧的还在', async () => {
+  const storage = await open('rewrite-reschedule');
+  const { semester, math } = await seed(storage);
+  const monday = math.schedules[0]!;
+  const base = {
+    userId: USER_ID,
+    semesterId: semester.id,
+    refScheduleId: monday.id,
+    onDate: START,
+    action: 'move' as const,
+    title: '调课：高等数学',
+    newPeriodStart: 1,
+    newPeriodEnd: 2,
+  };
+  await writeReschedule(storage, { ...base, newDate: '2026-03-03' });
+  await assert.rejects(writeReschedule(storage, { ...base, newDate: '2026-03-04', newPeriodEnd: 0 }));
+  assert.deepEqual((await liveReschedules(storage)).map((row) => row.new_date), ['2026-03-03']);
+  await writeReschedule(storage, { ...base, newDate: '2026-03-04' });
+  assert.deepEqual((await liveReschedules(storage)).map((row) => row.new_date), ['2026-03-04']);
+  // 别的日期各记各的
+  await writeReschedule(storage, { ...base, onDate: '2026-03-09', newDate: '2026-03-10' });
+  assert.equal((await liveReschedules(storage)).length, 2);
+});
+
+test('C9 原日期没有这节课时，改期、停课、改考试都拒绝', async () => {
+  const storage = await open('no-lesson-on-source');
+  const { semester, math } = await seedTwoSchedules('no-lesson-on-source', storage);
+  const wednesday = scheduleOn(math, 3);
+  const slots = await listTimeSlots(storage, semester.id);
+  /** 周三单周的课：周二不上，第 2 周的周三也不上 */
+  for (const sourceDate of ['2026-03-03', '2026-03-11']) {
+    const expected = { ok: false, message: adjustCopy.noLessonOnSource(sourceDate) };
+    const shared = { semester, schedule: wednesday, sourceDate };
+    const move = { ...shared, newDate: '2026-03-13', targetWeek: '', periodStart: 3, periodEnd: 4 };
+    assert.deepEqual(planMove({ ...move, scope: 'date' }), expected);
+    assert.equal(planMove({ ...move, scope: 'weekly' }).ok, true, '每周改期不看原日期');
+    assert.deepEqual(planCancel(shared), expected);
+    assert.deepEqual(
+      planExam({
+        ...shared,
+        courseId: math.id,
+        courseName: math.name,
+        date: '2026-03-13',
+        periodStart: 3,
+        periodEnd: 4,
+        note: '',
+        slots,
+        timeZone: TIME_ZONE,
+      }),
+      expected,
+    );
+  }
+  assert.equal(planCancel({ semester, schedule: wednesday, sourceDate: '2026-03-04' }).ok, true);
+});
+
+test('C9 补课日按它顶替的星期认课', async () => {
+  const { semester, math } = await seedTwoSchedules('makeup-source');
+  // 第 1 周的周六补周三的课
+  const saturday = '2026-03-07';
+  const makeupDays = makeupDaysOf([
+    eventRowOf({ id: 'm-1', type: 'makeup', on_date: saturday, as_day_of_week: 3 }),
+    eventRowOf({ id: 'm-2', type: 'makeup', on_date: '2026-03-08', as_day_of_week: 1, deleted_at: 1 }),
+  ]);
+  assert.deepEqual([...makeupDays], [[saturday, 3]]);
+  const wednesday = scheduleOn(math, 3);
+  assert.equal(planCancel({ semester, schedule: wednesday, sourceDate: saturday, makeupDays }).ok, true);
+  assert.equal(planCancel({ semester, schedule: wednesday, sourceDate: saturday }).ok, false);
+  assert.equal(planCancel({ semester, schedule: scheduleOn(math, 1), sourceDate: saturday, makeupDays }).ok, false);
+});
+
+test('C8 一段日期停课盖过调走的课次：只剩停课，落点上不再有课', async () => {
+  const storage = await open('cancel-over-move');
+  const { semester, math } = await seedTwoSchedules('cancel-over-move', storage);
+  const monday = scheduleOn(math, 1);
+  await writeReschedule(storage, {
+    userId: USER_ID,
+    semesterId: semester.id,
+    refScheduleId: monday.id,
+    onDate: START,
+    action: 'move',
+    title: '调课：高等数学',
+    newDate: '2026-03-06',
+    newPeriodStart: 1,
+    newPeriodEnd: 2,
+  });
+  const planned = planCancelBatch({
+    semester,
+    course: math,
+    schedule: monday,
+    range: 'range',
+    target: 'schedule',
+    from: START,
+    to: '2026-03-09',
+    cancelledKeys: new Map(),
+  });
+  assert.ok(planned.ok);
+  const input = { userId: USER_ID, semesterId: semester.id, courseName: math.name, totalWeeks: TOTAL_WEEKS };
+  assert.equal(await applyCancelBatch(storage, planned, input), 2);
+  assert.deepEqual(
+    (await liveReschedules(storage)).map((row) => [row.on_date, row.action]).sort(),
+    [[START, 'cancel'], ['2026-03-09', 'cancel']],
+  );
+});
+
+test('结课删掉原课次被截掉的调课，保留周次与其他排课的记录不动', async () => {
+  const { storage, semester, math } = await seedTwoSchedules('', validatedStorage(createStorage()));
+  const monday = scheduleOn(math, 1);
+  const wednesday = scheduleOn(math, 3);
+  const move = async (scheduleId: string, onDate: string, newDate: string): Promise<void> => {
+    await createReschedule(storage, {
+      userId: USER_ID, semesterId: semester.id, refScheduleId: scheduleId, onDate, action: 'move', newDate, newPeriodStart: 1, newPeriodEnd: 2,
+    });
+  };
+  const keptWeek = weekDateOf(semester, 3, 1);
+  const cutWeek = weekDateOf(semester, 8, 1);
+  const otherSchedule = weekDateOf(semester, 9, 3);
+  // 第 3 周的课推迟到结课之后仍要上；第 8 周的课提前到结课之前，原课次已截掉
+  await move(monday.id, keptWeek, weekDateOf(semester, 10, 2));
+  await move(monday.id, cutWeek, weekDateOf(semester, 5, 5));
+  await move(wednesday.id, otherSchedule, weekDateOf(semester, 9, 4));
+
+  const from = weekDateOf(semester, 6, 1);
+  const planned = planCancelBatch({
+    semester, course: math, schedule: monday, range: 'from', target: 'schedule', from, to: from, cancelledKeys: new Map(),
+  });
+  assert.ok(planned.ok);
+  await applyCancelBatch(storage, planned, {
+    userId: USER_ID, semesterId: semester.id, courseName: math.name, totalWeeks: TOTAL_WEEKS,
+  });
+  assert.deepEqual(
+    (await liveReschedules(storage)).map((row) => [row.on_date, row.action]).sort(),
+    [[keptWeek, 'move'], [from, 'cancel'], [otherSchedule, 'move']].sort(),
+  );
 });

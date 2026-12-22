@@ -68,6 +68,11 @@ export function supportsNativeHttp(): boolean {
   return isDesktopApp();
 }
 
+/** 能否启动本机的 MCP 程序（仅 Windows 端）。 */
+export function canRunLocalMcp(): boolean {
+  return isDesktopApp();
+}
+
 /** 应用关闭后仍能送达的提醒：仅 Android 的原生通知调度。 */
 export function supportsBackgroundReminders(): boolean {
   return isAndroidApp();

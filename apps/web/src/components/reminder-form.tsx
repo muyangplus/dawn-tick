@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BellRing, Trash2 } from 'lucide-react';
-import { deleteReminder, listRemindersFor, setReminder, type Storage } from '@dawn-tick/core';
+import { deleteReminder, listRemindersFor, REMINDER_ADVANCE_MAX, setReminder, type Storage } from '@dawn-tick/core';
 import { Button } from './ui/button.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
 import { SwitchField } from './ui/controls.tsx';
@@ -78,9 +78,10 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     });
   }
 
-  async function remove(): Promise<void> {
-    if (reminderId === null) return;
-    await run({
+  /** 删除单独提醒；取消确认或删除失败返回 false。 */
+  async function remove(): Promise<boolean> {
+    if (reminderId === null) return true;
+    const result = await run({
       scope: 'reminder',
       label: courseReminderCopy.deleting,
       ok: courseReminderCopy.deleted,
@@ -97,6 +98,13 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
         onChanged();
       },
     });
+    return result.ok;
+  }
+
+  /** 切回全局配置要先删掉单独提醒；没删成就把开关拨回来，否则界面与实际生效的提醒对不上。 */
+  async function changeUseGlobal(checked: boolean): Promise<void> {
+    setUseGlobal(checked);
+    if (checked && !(await remove())) setUseGlobal(false);
   }
 
   return (
@@ -109,10 +117,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
         icon={BellRing}
         description={useGlobal ? undefined : courseReminderCopy.customDescription}
         checked={useGlobal}
-        onCheckedChange={(checked) => {
-          setUseGlobal(checked);
-          if (checked && reminderId !== null) void remove();
-        }}
+        onCheckedChange={(checked) => void changeUseGlobal(checked)}
         ariaLabel={courseReminderCopy.useGlobalLabel}
       />
       {!useGlobal && (
@@ -149,7 +154,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
                 id="advance-minutes"
                 type="number"
                 min={1}
-                max={1440}
+                max={REMINDER_ADVANCE_MAX}
                 className={cn('w-24')}
                 value={advance}
                 onChange={(event) => setAdvance(Number(event.target.value))}

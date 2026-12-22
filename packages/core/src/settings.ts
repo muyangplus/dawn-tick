@@ -1,6 +1,7 @@
 import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours, type QuietHours } from './quiet-hours.ts';
 import { DEFAULT_TIME_ZONE } from './time.ts';
 import type { Storage } from './storage.ts';
+import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ThemePreset = 'vivid' | 'fresh' | 'mono' | 'muted';
@@ -95,6 +96,8 @@ export interface AppSettings {
   releaseNotesOnUpdate: boolean;
   /** 更新下载源：自动探测 / 国内 Gitee / 国际 GitHub；旧库缺键按 auto */
   downloadSource: DownloadSourceChoice;
+  /** GitHub 源的镜像加速地址；空串为直连 */
+  githubMirror: string;
   /** 待办排序：按开始时间 / 按类型 */
   todoSort: TodoSort;
   /** 开发者特性：默认关闭；打开后按开发版特性运行（更新渠道不受影响） */
@@ -161,6 +164,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCheckUpdate: true,
   releaseNotesOnUpdate: true,
   downloadSource: 'auto',
+  githubMirror: '',
   todoSort: 'start',
   devFeatures: false,
   logEnabled: true,
@@ -280,6 +284,12 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   autoCheckUpdate: flag('auto_check_update'),
   releaseNotesOnUpdate: flag('release_notes_on_update'),
   downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
+  githubMirror: {
+    key: 'github_mirror',
+    parse: (raw, fallback) => (raw !== undefined && checkGithubMirror(raw) === null ? normalizeGithubMirror(raw) : fallback),
+    encode: normalizeGithubMirror,
+    check: checkGithubMirror,
+  },
   todoSort: oneOf('todo_sort', TODO_SORTS, '待办排序'),
   devFeatures: flag('dev_features'),
   logEnabled: flag('log_enabled'),

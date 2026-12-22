@@ -55,7 +55,7 @@ const GITHUB_API_ACCEPT = 'application/vnd.github+json';
 /** 两个下载源互为回退。 */
 const OTHER_SOURCE: Record<DownloadSource, DownloadSource> = { github: 'gitee', gitee: 'github' };
 
-/** 内置预设的版本号：来自 core 的 `preset-version.json`（当前 = 预设仓库 0.1.0）。 */
+/** 内置预设的版本号：来自 core 的 `preset-version.json`（与预设仓库发布版一致）。 */
 export const BUILTIN_PRESET_VERSION: string = CORE_BUILTIN_PRESET_VERSION;
 
 /** 本版应用能消费的快照数据格式版本；高于它的快照一律拒收。 */

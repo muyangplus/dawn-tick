@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ManagedCourse } from '@dawn-tick/core';
-import { adjustmentEditTarget, adjustmentSummary } from '../src/screens/timetable/lesson-adjustment.ts';
+import { adjustTargetOf, adjustmentEditTarget, adjustmentSummary, moveRecordOf } from '../src/screens/timetable/lesson-adjustment.ts';
 import { eventRowOf, lessonCellOf } from './kit/app-data.ts';
 
 const COURSES: ManagedCourse[] = [
@@ -99,4 +99,34 @@ test('adjustmentEditTarget：排课已删或记录缺字段时返回 null', () =
   assert.equal(adjustmentEditTarget({ ...cancelEvent, ref_schedule_id: null }, COURSES), null);
   assert.equal(adjustmentEditTarget({ ...cancelEvent, on_date: null }, COURSES), null);
   assert.equal(adjustmentEditTarget(cancelEvent, []), null);
+});
+
+test('C7 拖动已调过的课次：改原记录，原日期取记录里的', () => {
+  const cell = lessonCellOf({ scheduleId: 's-1', courseId: 'c-1', date: '2026-09-23', periodStart: 5, periodEnd: 6, movedIn: true, adjustId: 'e-move' });
+  const source = { reschedules: [moveEvent], courses: COURSES };
+  const dragged = adjustTargetOf(cell, '2026-09-23', source, { date: '2026-09-25', periodStart: 3 });
+  assert.equal(dragged.date, '2026-09-21');
+  assert.equal(dragged.replaceEventId, 'e-move');
+  assert.equal(dragged.mode, 'move');
+  assert.deepEqual(dragged.drop, { date: '2026-09-25', periodStart: 3, periodEnd: 4 });
+  assert.equal(dragged.room, '教一-101');
+
+  const opened = adjustTargetOf(cell, '2026-09-23', source);
+  assert.equal(opened.date, '2026-09-21');
+  assert.deepEqual(opened.drop, { date: '2026-09-23', periodStart: 5, periodEnd: 6 });
+});
+
+test('C7 没调过的课次原样预填，不替换任何记录', () => {
+  const target = adjustTargetOf(lessonCellOf(), '2026-09-21', { reschedules: [moveEvent], courses: COURSES });
+  assert.equal(target.date, '2026-09-21');
+  assert.equal(target.courseName, '高等数学');
+  assert.equal(target.replaceEventId, undefined);
+  assert.equal(target.drop, undefined);
+});
+
+test('C7 按落点认调课记录：同一排课别的节次不算', () => {
+  const at = (date: string, periodStart: number) => moveRecordOf([cancelEvent, moveEvent], { scheduleId: 's-1', date, periodStart });
+  assert.equal(at('2026-09-23', 5)?.id, 'e-move');
+  assert.equal(at('2026-09-23', 1), undefined);
+  assert.equal(at('2026-09-21', 1), undefined);
 });

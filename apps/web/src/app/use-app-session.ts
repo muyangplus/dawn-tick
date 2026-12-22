@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
-import { createSnapshot, pruneSnapshots } from '../backup.ts';
+import { createSafetySnapshot } from '../backup.ts';
 import { downloadAndApply, type ApplyMode } from '../webdav.ts';
 import { defaultWindowStart, loadAppData, type AppData } from '../data.ts';
 import { STORAGE_READ_ONLY_MESSAGE, isFallbackStorage, readOnlyStorage } from '../db/fallback.ts';
@@ -22,8 +22,10 @@ import { toast } from '../components/ui/toaster.tsx';
 import type { RemoteBackupInfo } from '../components/app-dialogs.tsx';
 import { runBootstrap, startDailyMaintenance, type BootFailure } from './bootstrap.ts';
 import { useReminders } from '../useReminders.ts';
+import { errorMessage } from '../lib/errors.ts';
 import { textForLog } from '../lib/log-redact.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
+import { snapshotsCopy } from '../copy/backup-snapshots.ts';
 
 /** 改变课表窗口排法的设置：改完后窗口回到默认起点。 */
 const VIEW_SETTING_KEYS: readonly (keyof AppSettings)[] = ['viewDays', 'weekStartsToday', 'hideWeekends'];
@@ -36,6 +38,12 @@ async function currentWeekData(storage: Storage, settings: AppSettings, loaded: 
   const covered = loaded.windowDates.includes(monday) && loaded.windowDates.includes(sunday);
   if (covered) return loaded;
   return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday });
+}
+
+/** 下一周的整周数据：几天不打开应用、过了周日，小组件的一周概览仍有课可显示。 */
+async function nextWeekData(storage: Storage, settings: AppSettings, loaded: AppData): Promise<AppData> {
+  const monday = addDays(weekStart(loaded.today), 7);
+  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday, reuseSnapshot: true });
 }
 
 export type TimetableMode = 'week' | 'today';
@@ -179,7 +187,12 @@ export function useAppSession(): AppSession {
       });
       // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；临时回退库只读，不写快照
       if (!explicit && !isFallbackStorage(target)) {
-        await writeWidgetSnapshot(target, await currentWeekData(target, current, next), current);
+        await writeWidgetSnapshot(
+          target,
+          await currentWeekData(target, current, next),
+          current,
+          await nextWeekData(target, current, next),
+        );
         await notifyWidgetWindows();
       }
       return next;
@@ -302,8 +315,12 @@ export function useAppSession(): AppSession {
     async (applyMode: ApplyMode): Promise<void> => {
       if (storage === null) return;
       if (!guardWrite('应用远端备份')) return;
-      const safe = await createSnapshot(storage);
-      await pruneSnapshots(storage, settings.backupKeep);
+      try {
+        await createSafetySnapshot(storage, settings.backupKeep);
+      } catch (cause: unknown) {
+        toast.error(fail(appShellCopy.session.downloadFailed.what, errorMessage(cause), snapshotsCopy.safetyNext).text);
+        return;
+      }
       const result = await downloadAndApply(storage, settings, applyMode, remoteNewer?.name);
       if (!result.ok) {
         toast.error(
@@ -315,7 +332,7 @@ export function useAppSession(): AppSession {
       setRemoteNewer(null);
       if (applyMode === 'settings') {
         await reloadSettings();
-        toast.success(appShellCopy.session.settingsApplied(safe !== null));
+        toast.success(appShellCopy.session.settingsApplied(true));
         return;
       }
       await reloadSettings();

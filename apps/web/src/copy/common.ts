@@ -1,6 +1,6 @@
 /**
  * 通用文案：跨页面复用的量词、句式与枚举。各页面文案在 `copy/<页面>.ts`。
- * 破坏性操作句式固定为 docs/04-界面与文案规范.md:108-109 的「将删除「X」及 …，不可撤销」。
+ * 破坏性操作句式固定为 docs/development/writing.md 的「将删除「X」及 …，不可撤销」。
  */
 
 /**
@@ -46,4 +46,23 @@ export function fail(what: string, reason?: string | null, next?: string): strin
   const detail = reason === undefined || reason === null || reason.trim() === '' ? '' : `：${reason.trim()}`;
   const step = next === undefined || next.trim() === '' ? '' : next.trim();
   return `${what}失败${detail}。${step}`;
+}
+
+/** 重试无效时的退路：`请重试；仍失败请重启应用`。 */
+export function retryThen(next: string, retry = '请重试'): string {
+  return `${retry}；仍失败请${next}`;
+}
+
+/**
+ * 同 `fail`，但原因里已经写明下一步时不再追加 `next`。
+ * 用于协议层与对端返回的错误：它们有的自带「请…」，有的只有原因。
+ */
+export function failOnce(what: string, reason: string | null | undefined, next: string): string {
+  const guided = /(^|[：，。；])请(?!求)/u.test(reason ?? '');
+  return fail(what, reason, guided ? '' : next);
+}
+
+/** 新课与已有课时间重叠、两门都保留时的提示。 */
+export function overlapKept(name: string, range: string): string {
+  return `与「${name}」${range}重叠，两门课都已保留`;
 }

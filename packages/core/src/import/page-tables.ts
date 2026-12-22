@@ -1,9 +1,9 @@
 import { readSystemsConfig, type SchoolSystemId, type SystemConfig } from '../config/index.ts';
 import type { ImportedSchedule } from './apply.ts';
-import { looksLikeRoom, matchWeekday } from './csv.ts';
+import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
+import { looksLikeRoom, matchWeekday, periodsBeforeMark } from './csv.ts';
 import { findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells, type HtmlTable } from './html-grid.ts';
 import { parseTimetable, parseTimetableCells } from './jwglxt.ts';
-import { looksLikeWeeks, parseWeeksText } from './weeks-text.ts';
 
 export type PageShape = 'grid' | 'weekday-table' | 'none';
 
@@ -15,7 +15,8 @@ export interface PageExtractResult {
 }
 
 export interface PageExtractOptions {
-  totalWeeks?: number;
+  /** 学期总周数：没写周次的课按它铺满，写了的截到它以内 */
+  totalWeeks: number;
   /** 手动指定映射，给出后不再走启发式 */
   mapping?: PageMapping;
 }
@@ -125,50 +126,47 @@ function activePageHints(): PageHintsState {
 const LOOSE_TABLE_ID_PATTERN = /id\s*=\s*["'][^"']*(kb|skb|timetable)/i;
 
 function cellLines(html: string): string[] {
-  return stripTags(html)
-    .split(/\n|@|;|\|/)
+  // 花括号里的竖线是周次的一部分：「{第1-16周|单周}」
+  return stripTags(markCourseBlocks(html))
+    .split(/\n|@|;|\|(?![^{}\n]*\})/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 }
 
-function pickTeacher(lines: readonly string[], used: readonly (string | null)[]): string | null {
-  for (const line of lines) {
-    if (used.includes(line)) continue;
-    if (looksLikeWeeks(line)) continue;
+function pickTeacher(details: readonly string[]): string | null {
+  for (const line of details) {
     if (looksLikeRoom(line)) continue;
     if (/^[\u4e00-\u9fa5·]{2,6}$/.test(line) || /^[A-Za-z][A-Za-z .]{1,20}$/.test(line)) return line;
   }
   return null;
 }
 
-function buildSchedule(
+/** 一个课程格里的排课：可能有多门课；周次认不出的按全周导入并记警告。 */
+function buildSchedules(
   rawHtml: string,
   dayOfWeek: number,
   periodStart: number,
   periodEnd: number,
   totalWeeks: number,
-): ImportedSchedule | null {
-  const lines = cellLines(rawHtml);
-  if (lines.length === 0) return null;
-  const name = lines[0] ?? '';
-  if (name.length === 0 || name.length > 60) return null;
-  if (matchWeekday(name) !== null) return null;
-
-  // 首行是课程名（如「周易」），不当周次行
-  const weeksLine = lines.slice(1).find((line) => looksLikeWeeks(line)) ?? null;
-  const weeks = weeksLine === null ? null : parseWeeksText(weeksLine, totalWeeks);
-  const room = lines.find((line) => line !== name && looksLikeRoom(line)) ?? null;
-  const teacher = pickTeacher(lines, [name, room, weeksLine]);
-
-  return {
-    courseName: name,
-    dayOfWeek,
-    periodStart,
-    periodEnd,
-    weeks: weeks ?? Array.from({ length: totalWeeks }, (_item, index) => index + 1),
-    room,
-    teacher,
-  };
+  warnings: string[],
+): ImportedSchedule[] {
+  const parts = splitCourseCell(cellLines(rawHtml), totalWeeks).filter(
+    (part) => part.name.length <= 60 && matchWeekday(part.name) === null,
+  );
+  return parts.map((part) => {
+    const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
+    const unread = cellWarning(part);
+    if (unread !== null) warnings.push(unread);
+    return {
+      courseName: part.name,
+      dayOfWeek,
+      periodStart: own?.periodStart ?? periodStart,
+      periodEnd: own?.periodEnd ?? periodEnd,
+      weeks: part.weeks ?? Array.from({ length: totalWeeks }, (_item, index) => index + 1),
+      room: part.details.find((line) => looksLikeRoom(line)) ?? null,
+      teacher: pickTeacher(part.details),
+    };
+  });
 }
 
 /**
@@ -219,6 +217,11 @@ export function inspectPage(html: string, options: { limit?: number } = {}): Pag
   return { tables, system: detectSystem(page) };
 }
 
+interface TableSchedules {
+  schedules: ImportedSchedule[];
+  warnings: string[];
+}
+
 /** 一张星期表头表格里的课程。 */
 function schedulesOf(
   table: HtmlTable,
@@ -226,26 +229,25 @@ function schedulesOf(
   days: ReadonlyMap<number, number>,
   periodColumn: number | null,
   totalWeeks: number,
-): ImportedSchedule[] {
-  const schedules: ImportedSchedule[] = [];
-  for (const cell of weekdayTableCells(table, headerRow, days, periodColumn)) {
-    const schedule = buildSchedule(cell.slot.cell.html, cell.dayOfWeek, cell.periodStart, cell.periodEnd, totalWeeks);
-    if (schedule !== null) schedules.push(schedule);
-  }
-  return schedules;
+): TableSchedules {
+  const warnings: string[] = [];
+  const schedules = weekdayTableCells(table, headerRow, days, periodColumn).flatMap((cell) =>
+    buildSchedules(cell.slot.cell.html, cell.dayOfWeek, cell.periodStart, cell.periodEnd, totalWeeks, warnings),
+  );
+  return { schedules, warnings: [...new Set(warnings)] };
 }
 
 /** 按用户指定的映射解析：表头行 + 星期列区间 + 节次列。 */
-function extractByMapping(html: string, mapping: PageMapping, totalWeeks: number): ImportedSchedule[] {
+function extractByMapping(html: string, mapping: PageMapping, totalWeeks: number): TableSchedules {
   const days = new Map<number, number>();
   for (let offset = 0; offset < mapping.dayCount; offset += 1) {
     days.set(mapping.dayStartColumn + offset, Math.min(7, offset + 1));
   }
-  let best: ImportedSchedule[] = [];
+  let best: TableSchedules = { schedules: [], warnings: [] };
   for (const table of parseHtmlTables(html)) {
     if (table.rows[mapping.headerRow] === undefined) continue;
-    const schedules = schedulesOf(table, mapping.headerRow, days, mapping.periodColumn, totalWeeks);
-    if (schedules.length > best.length) best = schedules;
+    const found = schedulesOf(table, mapping.headerRow, days, mapping.periodColumn, totalWeeks);
+    if (found.schedules.length > best.schedules.length) best = found;
   }
   return best;
 }
@@ -254,8 +256,8 @@ function extractByMapping(html: string, mapping: PageMapping, totalWeeks: number
  * 从任意教务页面识别课表：先按正方式「日-节」网格，再按「星期表头」表格。
  * 只依赖页面结构，不绑定具体学校；给出 mapping 时按用户指定的映射解析。
  */
-export function extractTimetableFromHtml(html: string, options: PageExtractOptions = {}): PageExtractResult {
-  const totalWeeks = options.totalWeeks ?? 20;
+export function extractTimetableFromHtml(html: string, options: PageExtractOptions): PageExtractResult {
+  const { totalWeeks } = options;
   const warnings: string[] = [];
   const diagnostics = parsePageDiagnostics(html);
   const page = stripPageMarkers(html);
@@ -264,13 +266,13 @@ export function extractTimetableFromHtml(html: string, options: PageExtractOptio
   if (options.mapping !== undefined) {
     const mapped = extractByMapping(page, options.mapping, totalWeeks);
     const tableCount = parseHtmlTables(page).length;
-    if (mapped.length === 0) {
+    if (mapped.schedules.length === 0) {
       warnings.push('按指定映射未解析到课程，请检查表头行与星期列');
       return { schedules: [], warnings, shape: 'none', tables: tableCount };
     }
     return {
-      schedules: mapped,
-      warnings: [`按手动映射解析（${system.label}）`],
+      schedules: mapped.schedules,
+      warnings: [...mapped.warnings, `按手动映射解析（${system.label}）`],
       shape: 'weekday-table',
       tables: tableCount,
     };
@@ -293,14 +295,14 @@ export function extractTimetableFromHtml(html: string, options: PageExtractOptio
     .map((table, index) => ({ table, index, score: tableScore(table.html) }))
     .sort((left, right) => right.score - left.score || left.index - right.index)
     .map((item) => item.table);
-  let best: { schedules: ImportedSchedule[]; headerRow: number } | null = null;
+  let best: (TableSchedules & { headerRow: number }) | null = null;
 
   for (const table of tables) {
     const header = findWeekdayHeader(table);
     if (header === null) continue;
-    const schedules = schedulesOf(table, header.row, header.days, null, totalWeeks);
-    if (best === null || schedules.length > best.schedules.length) {
-      best = { schedules, headerRow: header.row };
+    const found = schedulesOf(table, header.row, header.days, null, totalWeeks);
+    if (best === null || found.schedules.length > best.schedules.length) {
+      best = { ...found, headerRow: header.row };
     }
   }
 
@@ -321,6 +323,7 @@ export function extractTimetableFromHtml(html: string, options: PageExtractOptio
     );
     return { schedules: [], warnings, shape: 'none', tables: tableCount };
   }
+  warnings.push(...best.warnings);
   if (best.headerRow > 0) warnings.push('表头不在首行，已按识别到的星期列解析');
   if (system.id !== 'unknown') warnings.push(`页面形态：${system.label}`);
   return { schedules: best.schedules, warnings, shape: 'weekday-table', tables: tables.length };

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   breakFieldError,
+  clockOrdered,
   durationFieldError,
   filterPresets,
   paramError,
@@ -52,4 +53,21 @@ test('顺延结果只换起止时间，保留时段与备注，缺时段按开�
   const out = reflowedSlots(rows, [{ periodNo: 2, start: '13:00', end: '13:45' }]);
   assert.deepEqual(out[0], { periodNo: 1, startTime: '08:00', endTime: '08:45', section: 'am', label: '早读' });
   assert.deepEqual(out[1], { periodNo: 2, startTime: '13:00', endTime: '13:45', section: 'pm', label: null });
+});
+
+test('结束晚于开始才算先后正确，相等不算', () => {
+  assert.equal(clockOrdered({ startTime: '09:55', endTime: '10:40' }), true);
+  assert.equal(clockOrdered({ startTime: '19:30', endTime: '10:45' }), false);
+  assert.equal(clockOrdered({ startTime: '10:00', endTime: '10:00' }), false);
+  assert.equal(clockOrdered({ startTime: '23:30', endTime: '00:15' }), false);
+});
+
+test('两端一起改时按新的起止推算时长与时段', () => {
+  const slot = { period_no: 3, start_time: '10:00', end_time: '10:45' };
+  assert.deepEqual(timeDraft(slot, { startTime: '19:30', endTime: '20:20' }, 45), {
+    periodNo: 3,
+    section: 'night',
+    durationMinutes: 50,
+    durationFromEdit: true,
+  });
 });

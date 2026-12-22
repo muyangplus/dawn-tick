@@ -25,6 +25,7 @@ import {
   type ManagedCourse,
   type ManagedSchedule,
   type SemesterRow,
+  MAX_PERIODS,
 } from '@dawn-tick/core';
 import {
   applyCancelBatch,
@@ -48,7 +49,7 @@ import {
   type SwapPlan,
 } from '../screens/timetable/move-controller.ts';
 
-const MAX_PERIOD = 20;
+const MAX_PERIOD = MAX_PERIODS;
 
 interface LessonRef {
   semester: SemesterRow;

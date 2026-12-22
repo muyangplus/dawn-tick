@@ -1,6 +1,8 @@
 /** 调课弹窗：五种调课操作、各自的字段，以及计划校验的提示。 */
 
-const RETRY_NEXT = '请重试；仍失败请重新打开调课弹窗';
+import { retryThen, overlapKept } from './common.ts';
+
+const RETRY_NEXT = retryThen('重新打开调课弹窗');
 
 export const adjustCopy = {
   title: '调课',
@@ -32,7 +34,7 @@ export const adjustCopy = {
   descriptionExtra: '只加这一次，可在课程管理里删除',
   fallbackCourseName: '课程',
 
-  overlapToast: (name: string, range: string) => `与「${name}」${range}重叠，两门课都已保留`,
+  overlapToast: overlapKept,
 
   weeklyBusy: '正在改为每周…',
   weeklyDone: (weekday: string, range: string) => `已改为每周 ${weekday} ${range}`,
@@ -140,6 +142,7 @@ export const adjustCopy = {
   pickDate: (label: string) => `请先选择${label}`,
   dateOutOfSemester: (label: string, first: string, last: string) =>
     `${label}不在学期内，请选 ${first} 至 ${last} 之间的日期`,
+  noLessonOnSource: (date: string) => `${date} 没有这节课，请换原日期或课次`,
   pickMoveSource: '请先选课程与要调整的课次',
   pickCancelSource: '请先选课程与要停的课次',
   pickExamSource: '请先选课程与要改成考试的课次',

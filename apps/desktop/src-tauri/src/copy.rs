@@ -253,6 +253,22 @@ pub(crate) mod storage {
     }
 
     pub const CONFIG_WRITE_FAILED: &str = "保存存储位置失败：配置文件写不进去";
+
+    pub fn copy_failed(error: impl Display) -> String {
+        format!("数据库复制到新位置失败（{error}）")
+    }
+
+    pub const COPY_UNHEALTHY: &str = "复制到新位置的数据库未通过自检";
+    pub const TARGET_HAS_DATABASE: &str = "新位置已有数据库";
+    pub const NO_CURRENT_DATABASE: &str = "当前位置没有数据库";
+
+    pub fn source_unavailable(dir: &str) -> String {
+        format!("原位置 {dir} 当前不可用")
+    }
+
+    pub fn move_failed(error: impl Display) -> String {
+        format!("更改存储位置失败：{error}。仍在使用原位置，数据未改动，请到设置里重新保存")
+    }
 }
 
 /// 内嵌教务窗口。
@@ -542,4 +558,36 @@ pub(crate) mod lan_sync {
     pub const BAD_PATH: &str = "请求路径不正确";
     pub const BAD_CONTENT_LENGTH: &str = "Content-Length 不正确";
     pub const BODY_TOO_LARGE: &str = "请求体超过 5MB 上限";
+}
+
+/// MCP 本机程序。
+pub mod mcp {
+    use std::fmt::Display;
+
+    pub const PROGRAM_MISSING: &str = "未填写程序";
+    pub const ELEVATED: &str = "晓刻正以管理员身份运行，不启动本机程序。以普通方式重新打开晓刻后再试";
+    pub const TOO_MANY: &str = "运行中的本机程序过多，先停用几个";
+    pub const NOT_RUNNING: &str = "本机程序没有在运行";
+    pub const NO_RESPONSE: &str = "本机程序没有在限定时间内响应";
+    pub const BAD_LINE: &str = "发给本机程序的内容不能换行";
+
+    pub fn program_not_found(program: impl Display) -> String {
+        format!("找不到程序：{program}")
+    }
+
+    pub fn start_failed(error: impl Display) -> String {
+        format!("启动本机程序失败：{error}")
+    }
+
+    pub fn write_failed(error: impl Display) -> String {
+        format!("写入本机程序失败：{error}")
+    }
+
+    pub fn exited(detail: &str) -> String {
+        if detail.is_empty() {
+            "本机程序已退出".to_string()
+        } else {
+            format!("本机程序已退出：{detail}")
+        }
+    }
 }
