@@ -23,6 +23,12 @@ export interface TrayReminder {
   kind: string;
 }
 
+/** 原生排定的一条：`snoozed` 表示时刻来自通知上的贪睡，不与扫描结果对账。 */
+export interface NativeReminder {
+  at: number;
+  snoozed: boolean;
+}
+
 export type ReminderActionListener = (
   payload: ReminderActionPayload,
   source: ReminderActionSource,
@@ -117,14 +123,15 @@ export class ReminderBridge {
     await notifyNow(item.title, item.detail);
   }
 
-  /** 原生已排定的提醒 `通知 id → at`；插件不可用时返回 null。 */
-  async pending(): Promise<Map<number, number> | null> {
+  /** 原生已排定的提醒，按通知 id 索引；插件不可用时返回 null。 */
+  async pending(): Promise<Map<number, NativeReminder> | null> {
     if (this.plugin === null) return null;
     try {
       const result = await this.plugin.pending();
-      const out = new Map<number, number>();
+      const out = new Map<number, NativeReminder>();
       for (const row of result.reminders ?? []) {
-        if (typeof row.id === 'number' && typeof row.at === 'number') out.set(row.id, row.at);
+        if (typeof row.id !== 'number' || typeof row.at !== 'number') continue;
+        out.set(row.id, { at: row.at, snoozed: row.snoozed === true });
       }
       return out;
     } catch (cause: unknown) {

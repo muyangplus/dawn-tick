@@ -97,7 +97,8 @@ function stubBridge(
       log.cancelled.push(id);
       native?.delete(id);
     },
-    pending: async () => (native === null ? null : new Map(native)),
+    pending: async () =>
+      native === null ? null : new Map([...native].map(([id, at]) => [id, { at, snoozed: false }])),
     pollActions: async () => [],
     syncTray: async () => {},
     clearTray: async () => {},
