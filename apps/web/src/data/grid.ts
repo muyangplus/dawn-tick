@@ -232,6 +232,8 @@ export function buildGrid(input: GridInput): GridResult {
     const entryDate = entry.on_date;
     if (entryDate === null) continue;
     // 节次：实验直接存了节次；日程/作业/考试按开始时间落到重叠的节次上
+    // 按节次上课的实验占满节次格；旧数据里存的 09:00 只是表单默认值，不能当上课时间
+    const byPeriod = entry.type === 'lab' && entry.period_start !== null && entry.start_time === null;
     const clockStart =
       entry.start_time ?? (entry.start_at === null ? null : formatTime(entry.start_at, input.timeZone));
     const clockEnd =
@@ -276,8 +278,8 @@ export function buildGrid(input: GridInput): GridResult {
         eventLabel: EVENT_LABEL[entry.type] ?? formatCopy.eventBadgeFallback,
         courseLabel: entry.subject === null ? null : courseById.get(entry.subject)?.name ?? null,
         eventId: entry.id,
-        customStart: clockStart,
-        customEnd: clockEnd,
+        customStart: byPeriod ? null : clockStart,
+        customEnd: byPeriod ? null : clockEnd,
       });
       grid.set(key, list);
     }

@@ -493,7 +493,7 @@ test('update_event：只改传了的字段，其余列与提醒不动', async ()
   const seeded = await seed();
   const before = await seededTodo(seeded);
   const { preview, result } = await call(seeded.context, 'update_event', { id: before.id, title: '交实验报告' });
-  assert.equal(preview, '修改为待办「交实验报告」2026-03-10 14:00-15:30，关联「高等数学」');
+  assert.equal(preview, '修改待办「交报告」：标题 交报告 → 交实验报告');
   assert.equal(result, '已修改「交实验报告」');
   const after = await reload(seeded.storage, before.id);
   assert.equal(after.title, '交实验报告');
@@ -667,7 +667,7 @@ test('update_event：不传 advanceMinutes 不动提醒，-1 删除，其他值�
   assert.equal(await loadEventAdvance(seeded.storage, before.id), 1440);
 
   const { preview } = await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: -1 });
-  assert.match(preview, /，不提醒$/);
+  assert.equal(preview, '修改待办「交报告」：提醒 提前 1440 分钟提醒 → 不提醒');
   assert.equal(await loadEventAdvance(seeded.storage, before.id), null);
 });
 

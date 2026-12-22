@@ -566,6 +566,7 @@ export function App() {
         storage={screenStorage}
         userId={USER_ID}
         semesterId={data.semester.id}
+        semester={data.semester}
         timeZone={data.timeZone}
         kind={actions.eventFormKind}
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}

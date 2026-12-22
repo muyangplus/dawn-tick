@@ -11,6 +11,7 @@ import {
   applyExtra,
   applyMove,
   applySwap,
+  makeupDaysOf,
   overlapAt,
   planCancel,
   planCancelBatch,
@@ -100,6 +101,7 @@ export function AdjustDialog({
       },
     });
   const semester = data.semester;
+  const makeupDays = useMemo(() => makeupDaysOf(data.reschedules), [data.reschedules]);
 
   const course = useMemo(() => data.courses.find((item) => item.id === courseId), [data.courses, courseId]);
   const schedules = course?.schedules ?? [];
@@ -154,6 +156,7 @@ export function AdjustDialog({
       targetWeek,
       periodStart,
       periodEnd,
+      makeupDays,
     });
     if (!planned.ok) {
       toast.error(planned.message);
@@ -214,9 +217,10 @@ export function AdjustDialog({
   }
 
   async function submitCancelBatch(): Promise<void> {
+    // 正在修改的那条会被替换掉，不算已停课：原日期要重新写进这一批
     const cancelledKeys = new Map(
       data.reschedules
-        .filter((row) => row.action === 'cancel' && row.ref_schedule_id !== null && row.on_date !== null)
+        .filter((row) => row.id !== replaceEventId && row.action === 'cancel' && row.ref_schedule_id !== null && row.on_date !== null)
         .map((row) => [`${row.ref_schedule_id}|${row.on_date}`, row.id] as const),
     );
     const planned = planCancelBatch({
@@ -282,7 +286,7 @@ export function AdjustDialog({
       await submitCancelBatch();
       return;
     }
-    const planned = planCancel({ semester, schedule, sourceDate });
+    const planned = planCancel({ semester, schedule, sourceDate, makeupDays });
     if (!planned.ok) {
       toast.error(planned.message);
       return;
@@ -320,6 +324,7 @@ export function AdjustDialog({
       note: examNote,
       slots: data.slots,
       timeZone: data.timeZone,
+      makeupDays,
     });
     if (!planned.ok) {
       toast.error(planned.message);
