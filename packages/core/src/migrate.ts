@@ -54,6 +54,11 @@ async function columnsOf(db: SqlDriver, table: string): Promise<Set<string>> {
   return new Set(rows.map((row) => row.name));
 }
 
+async function tableSql(db: SqlDriver, table: string): Promise<string> {
+  const row = await db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [table]);
+  return row?.sql ?? '';
+}
+
 /**
  * 按表结构推断实际已应用到哪个迁移（006 只写版本键、可重放，不需要识别）。
  * 用于修复被改小的 `schema_version`：例如旧版本备份把它当设置导回来后，
@@ -61,11 +66,12 @@ async function columnsOf(db: SqlDriver, table: string): Promise<Set<string>> {
  */
 export async function probeSchemaVersion(db: SqlDriver): Promise<string> {
   if (!(await hasTable(db, 'users'))) return '';
+  const reminders = await tableSql(db, 'reminders');
+  if (/advance_minutes\s+BETWEEN\s+0\s+AND\s+10080/i.test(reminders)) return '007_reminder_advance';
   const events = await columnsOf(db, 'events');
   const schedules = await columnsOf(db, 'course_schedules');
   if (events.has('show_in_timetable')) {
-    const table = await db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'");
-    return /CHECK\s*\(\s*due_at/i.test(table?.sql ?? '') ? '004_timetable_entries' : '005_due_at_any';
+    return /CHECK\s*\(\s*due_at/i.test(await tableSql(db, 'events')) ? '004_timetable_entries' : '005_due_at_any';
   }
   if (schedules.has('start_time')) return '003_custom_time';
   if (events.has('countdown')) return '002_event_kinds';

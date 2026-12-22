@@ -68,6 +68,9 @@ pub const SCHEMA_DUE_AT_ANY_SQL: &str =
 /// 006：把迁移版本写进 app_meta，与其余端口径一致。
 pub const SCHEMA_VERSION_SQL: &str =
     include_str!("../../../../packages/core/src/schema/006_schema_version.sql");
+/// 007：提醒最多提前 7 天（提醒表重建）。
+pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/007_reminder_advance.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -290,6 +293,12 @@ pub fn run() {
                             version: 6,
                             description: "schema_version",
                             sql: SCHEMA_VERSION_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                        tauri_plugin_sql::Migration {
+                            version: 7,
+                            description: "reminder_advance",
+                            sql: SCHEMA_REMINDER_ADVANCE_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
                     ],
