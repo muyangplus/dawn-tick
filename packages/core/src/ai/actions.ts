@@ -1,11 +1,12 @@
 /**
  * AI 助手的操作清单：每个功能登记为一个动作。
- * 查询类直接执行把结果交回模型；写入与高危类只进计划，用户确认后才执行。
+ * 查询类直接执行把结果交回模型；写入与高危类只进计划，用户确认后才执行；
+ * 外部类（MCP 工具）逐次征得用户同意后执行，结果交回模型。
  * 上下文类型由登记方决定：core 的动作只用存储，web 的动作再带上界面与平台能力。
  */
 import type { AiToolSpec } from './client.ts';
 
-export type AiActionRisk = 'query' | 'write' | 'danger';
+export type AiActionRisk = 'query' | 'write' | 'danger' | 'external';
 
 export type AiArgs = Readonly<Record<string, unknown>>;
 
@@ -19,9 +20,9 @@ export interface AiAction<C, P = unknown> {
   risk: AiActionRisk;
   /** 校验并规范参数；不合法时抛 `AiArgError`，消息回给模型改正 */
   parse(args: AiArgs, context: C): P | Promise<P>;
-  /** 计划卡片上的一行说明；查询类不用 */
+  /** 计划卡片或确认框上的一行说明；查询类不用 */
   preview(params: P, context: C): string | Promise<string>;
-  /** 查询类返回可 JSON 化的结果；写入类返回一句执行结果 */
+  /** 查询类与外部类返回可 JSON 化的结果；写入类返回一句执行结果 */
   run(params: P, context: C): Promise<unknown>;
 }
 
@@ -40,7 +41,10 @@ export class AiArgError extends Error {
 export function actionTools<C>(actions: readonly AiAction<C>[]): AiToolSpec[] {
   return actions.map((action) => ({
     name: action.name,
-    description: action.risk === 'query' ? action.description : `${action.description}（写入：进入待执行计划，用户确认后执行）`,
+    description:
+      action.risk === 'query' || action.risk === 'external'
+        ? action.description
+        : `${action.description}（写入：进入待执行计划，用户确认后执行）`,
     parameters: action.parameters,
   }));
 }

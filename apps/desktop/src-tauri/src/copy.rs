@@ -559,3 +559,35 @@ pub(crate) mod lan_sync {
     pub const BAD_CONTENT_LENGTH: &str = "Content-Length 不正确";
     pub const BODY_TOO_LARGE: &str = "请求体超过 5MB 上限";
 }
+
+/// MCP 本机程序。
+pub mod mcp {
+    use std::fmt::Display;
+
+    pub const PROGRAM_MISSING: &str = "未填写程序";
+    pub const ELEVATED: &str = "晓刻正以管理员身份运行，不启动本机程序。以普通方式重新打开晓刻后再试";
+    pub const TOO_MANY: &str = "运行中的本机程序过多，先停用几个";
+    pub const NOT_RUNNING: &str = "本机程序没有在运行";
+    pub const NO_RESPONSE: &str = "本机程序没有在限定时间内响应";
+    pub const BAD_LINE: &str = "发给本机程序的内容不能换行";
+
+    pub fn program_not_found(program: impl Display) -> String {
+        format!("找不到程序：{program}")
+    }
+
+    pub fn start_failed(error: impl Display) -> String {
+        format!("启动本机程序失败：{error}")
+    }
+
+    pub fn write_failed(error: impl Display) -> String {
+        format!("写入本机程序失败：{error}")
+    }
+
+    pub fn exited(detail: &str) -> String {
+        if detail.is_empty() {
+            "本机程序已退出".to_string()
+        } else {
+            format!("本机程序已退出：{detail}")
+        }
+    }
+}

@@ -36,6 +36,9 @@ import {
   type ChatEntry,
   type PlanCard,
 } from '../assistant/panel-model.ts';
+import { mcpCopy } from '../copy/mcp.ts';
+import { loadExternalTools, type CallDecision, type CallPrompt } from '../mcp/assistant-tools.ts';
+import { AssistantExternalCall } from './assistant-external-call.tsx';
 import { AssistantRichText } from './assistant-rich-text.tsx';
 import { Button } from './ui/button.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
@@ -81,6 +84,8 @@ export function AssistantPanel(props: AssistantPanelProps) {
   const [failedText, setFailedText] = useState<string | null>(null);
   /** 本机保存的对话已读回；读回之前不写，免得空对话盖掉存档 */
   const [hydrated, setHydrated] = useState(false);
+  /** 等用户确认的外部调用 */
+  const [call, setCall] = useState<{ prompt: CallPrompt; decide: (decision: CallDecision) => void } | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const history = useRef<AiChatMessage[]>([]);
   const mode = useRef<AssistantMode | undefined>(undefined);
@@ -129,7 +134,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
   useEffect(() => {
     if (!open) return;
     endRef.current?.scrollIntoView?.({ block: 'end' });
-  }, [open, entries, cards.length, draft, progress]);
+  }, [open, entries, cards.length, draft, progress, call]);
 
   const context = useMemo<AssistantContext>(() => {
     const host = createAssistantHost({
@@ -166,6 +171,26 @@ export function AssistantPanel(props: AssistantPanelProps) {
     setEntries((list) => [...list, { id, role, text, turn: entryTurn }]);
   }
 
+  /** 显示确认框并等用户选；点了停止按拒绝处理。 */
+  function askCall(prompt: CallPrompt, signal: AbortSignal): Promise<CallDecision> {
+    return new Promise((resolve) => {
+      const decide = (decision: CallDecision): void => {
+        signal.removeEventListener('abort', onAbort);
+        setCall(null);
+        resolve(decision);
+      };
+      const onAbort = (): void => decide('deny');
+      if (signal.aborted) {
+        resolve('deny');
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+      setDraft('');
+      setProgress(mcpCopy.callWaiting);
+      setCall({ prompt, decide });
+    });
+  }
+
   /** 发送一句话；`retry` 时重发上一次失败的话，不再重复显示用户气泡。 */
   async function send(raw: string = input, retry = false): Promise<void> {
     const text = raw.trim();
@@ -182,9 +207,19 @@ export function AssistantPanel(props: AssistantPanelProps) {
     abort.current = controller;
     try {
       const client = await loadAiClient(storage);
+      const external = await loadExternalTools<AssistantContext>(storage, {
+        signal: controller.signal,
+        ask: (prompt) => askCall(prompt, controller.signal),
+        onDecision: (kind, label) => {
+          if (controller.signal.aborted) return;
+          push('note', kind === 'auto' ? mcpCopy.callAuto(label) : kind === 'allowed' ? mcpCopy.callAllowed(label) : mcpCopy.callDenied(label));
+          setProgress(kind === 'denied' ? copy.thinking : copy.calling(label));
+        },
+      });
       const result = await runAssistantTurn({
         client,
-        actions: ASSISTANT_ACTIONS,
+        actions: [...ASSISTANT_ACTIONS, ...external.actions],
+        approve: external.approve,
         context,
         history: history.current,
         userText: text,
@@ -200,7 +235,8 @@ export function AssistantPanel(props: AssistantPanelProps) {
         signal: controller.signal,
         onCall: (name, risk) => {
           setDraft('');
-          setProgress(risk === 'query' ? copy.querying(actionLabel(name)) : risk === null ? copy.calling(name) : copy.planning(actionLabel(name)));
+          if (risk === 'external') setProgress(mcpCopy.connecting);
+          else setProgress(risk === 'query' ? copy.querying(actionLabel(name)) : risk === null ? copy.calling(name) : copy.planning(actionLabel(name)));
         },
         onText: (partial) => {
           if (!controller.signal.aborted) setDraft(partial);
@@ -416,6 +452,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
                 <AssistantRichText text={draft} />
               </div>
             )}
+            {call !== null && <AssistantExternalCall prompt={call.prompt} onDecide={call.decide} />}
             {progress !== null && <p className="text-xs text-muted" data-role="assistant-progress">{progress}</p>}
             <div ref={endRef} aria-hidden />
           </div>

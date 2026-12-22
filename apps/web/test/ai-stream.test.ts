@@ -100,6 +100,23 @@ test('非 2xx 的 status：ok 为 false，text() 读出错误正文', async () =
   assert.equal(await response.text(), '{"error":"bad key"}');
 });
 
+test('响应头随 status 给出，按名取值不分大小写；没有时为 null', async () => {
+  const fake = fakePlugin();
+  const fetch = pluginStreamFetch(fake.plugin, ids('r1', 'r2'));
+  const first = fetch('u', INIT);
+  await flush();
+  fake.emit({ id: 'r1', type: 'status', status: 200, headers: { 'mcp-session-id': 's1' } });
+  const { headers } = await first;
+  assert.equal(headers?.get('Mcp-Session-Id'), 's1');
+  assert.equal(headers?.get('mcp-session-id'), 's1');
+  assert.equal(headers?.get('x-none'), null);
+
+  const second = fetch('u', INIT);
+  await flush();
+  fake.emit({ id: 'r2', type: 'status', status: 200 });
+  assert.equal((await second).headers?.get('mcp-session-id'), null, '旧版插件不带响应头');
+});
+
 test('缺 status 字段时按 0 处理，ok 为 false', async () => {
   const fake = fakePlugin();
   const fetch = pluginStreamFetch(fake.plugin, ids('r1'));

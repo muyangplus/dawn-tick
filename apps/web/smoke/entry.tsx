@@ -64,6 +64,10 @@ import { formatLogTimestamp } from '../src/log.ts';
 import { isEncryptedBackup } from '../src/lib/backup-crypto.ts';
 import { setSecretStoreForTests } from '../src/lib/credentials.ts';
 import { setAiClientForTests } from '../src/lib/ai.ts';
+import { setMcpClientFactoryForTests } from '../src/mcp/connections.ts';
+import { loadServers } from '../src/mcp/servers.ts';
+import { mcpCopy } from '../src/copy/mcp.ts';
+import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
 import { ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
 import { listSnapshots } from '../src/backup.ts';
@@ -8146,6 +8150,233 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         clearedEntries === 0 && storedChat !== null && storedChat.entries?.length === 0 && storedChat.history?.length === 0,
         `条目=${clearedEntries} 存档=${storedChat === null ? '无' : `${storedChat.entries?.length}/${storedChat.history?.length}`}`,
       );
+
+      // —— 外部服务（MCP）：设置 → AI 里添加；助手调用前出确认框，允许、始终允许、拒绝与停止 ——
+      if (featureVisible('mcp')) {
+        let mcpDown = true;
+        let mcpDescription = '按书名查馆藏';
+        const mcpSecrets: string[] = [];
+        const mcpCalls: string[] = [];
+        setMcpClientFactoryForTests((_server, secret) => {
+          mcpSecrets.push(secret);
+          return {
+            listTools: async () => {
+              if (mcpDown) throw new Error('冒烟外部服务连不上');
+              return [
+                { name: 'search', title: '查书', description: mcpDescription, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+                { name: 'renew', title: null, description: '续借', inputSchema: { type: 'object', properties: {} } },
+              ];
+            },
+            callTool: async (tool, args) => {
+              mcpCalls.push(`${tool.name}:${JSON.stringify(args)}`);
+              return { text: '馆藏三本', isError: false };
+            },
+            close: async () => undefined,
+          };
+        });
+        const openAiSettings = async (): Promise<ReturnType<typeof mount>> => {
+          const app = mount(<App />);
+          await flush(24);
+          await dismissChannelNotice();
+          clickByText(app.container, '设置');
+          await flush(12);
+          await openSettingsGroup(app.container, settingsPageCopy.groups.ai);
+          return app;
+        };
+        const mcpSettings = await openAiSettings();
+        const mcpBlock = (): HTMLElement | null => mcpSettings.container.querySelector<HTMLElement>('[data-role="mcp-settings"]');
+        const mcpDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="mcp-dialog"]');
+        const serverCards = (): HTMLElement[] => [...(mcpBlock()?.querySelectorAll<HTMLElement>('[data-role="mcp-server"]') ?? [])];
+        check(
+          '设置 → AI 有「外部服务」区块，空清单给出提示，浏览器版写明限制',
+          (mcpBlock()?.textContent ?? '').includes(mcpCopy.empty) &&
+            (mcpBlock()?.textContent ?? '').includes(mcpCopy.intro) &&
+            (mcpBlock()?.textContent ?? '').includes(mcpCopy.webNote),
+          (mcpBlock()?.textContent ?? '(无区块)').slice(0, 60),
+        );
+
+        mcpBlock()?.querySelector<HTMLElement>('[data-role="mcp-add"]')?.click();
+        await waitFor(() => mcpDialog() !== null, 30);
+        const mcpField = (role: string): HTMLInputElement | null => mcpDialog()?.querySelector<HTMLInputElement>(`[data-role="${role}"]`) ?? null;
+        const fillField = (role: string, value: string): void => {
+          const field = mcpField(role);
+          if (field !== null) setInputValue(field, value);
+        };
+        const submitMcp = (): boolean => mcpDialog() !== null && clickByText(mcpDialog() as HTMLElement, mcpCopy.save);
+        check(
+          '添加外部服务：浏览器版只有远程服务，令牌框不明文显示',
+          mcpField('mcp-url') !== null && mcpField('mcp-program') === null && mcpField('mcp-token')?.type === 'password',
+          mcpDialog() === null ? '(无对话框)' : '',
+        );
+        fillField('mcp-name', '冒烟图书馆');
+        fillField('mcp-url', 'http://lib.example.test/mcp');
+        fillField('mcp-token', 'smoke-token');
+        await flush(4);
+        submitMcp();
+        const mcpError = (): string => mcpDialog()?.querySelector('[data-role="mcp-error"]')?.textContent ?? '';
+        const insecureShown = await waitFor(() => mcpError().includes('https'), 40);
+        const insecureCalls = mcpSecrets.length;
+        fillField('mcp-url', 'https://lib.example.test/mcp');
+        await flush(4);
+        submitMcp();
+        const downShown = await waitFor(() => mcpError().includes('冒烟外部服务连不上'), 40);
+        check(
+          '添加外部服务：带令牌的公网 http 当场拒绝；连不上时就地提示，不写配置',
+          insecureShown && insecureCalls === 0 && downShown && (await loadServers(assistantStore)).length === 0,
+          `http=${insecureShown} 连接=${insecureCalls} 提示=${mcpError()}`,
+        );
+        mcpDown = false;
+        submitMcp();
+        const savedShown = await waitFor(() => mcpDialog() === null && serverCards().length === 1, 60);
+        const [savedServer] = await loadServers(assistantStore);
+        check(
+          '添加外部服务：连上后关闭对话框，列出服务与工具数，令牌加密保存且不显示',
+          savedShown &&
+            (serverCards()[0]?.textContent ?? '').includes('冒烟图书馆') &&
+            (serverCards()[0]?.textContent ?? '').includes(mcpCopy.toolCount(2, 2)) &&
+            savedServer?.secret === 'enc:v1:smoke(smoke-token)' &&
+            mcpSecrets.at(-1) === 'smoke-token' &&
+            !(document.body.textContent ?? '').includes('smoke-token'),
+          (serverCards()[0]?.textContent ?? '(无卡片)').slice(0, 80),
+        );
+        serverCards()[0]?.querySelector<HTMLElement>(`button[aria-label="${mcpCopy.toolAria('renew')}"]`)?.click();
+        const toolOff = await waitFor(() => (serverCards()[0]?.textContent ?? '').includes(mcpCopy.toolCount(1, 2)), 40);
+        check(
+          '取消勾选工具：计数更新并落库',
+          toolOff && (await loadServers(assistantStore))[0]?.tools.map((item) => item.enabled).join('/') === 'true/false',
+          (serverCards()[0]?.textContent ?? '').slice(0, 60),
+        );
+        toast.dismiss();
+        await flush(4);
+        mcpSettings.root.unmount();
+
+        const mcpAction = `ext_${savedServer?.id ?? ''}_search`;
+        const offered: string[][] = [];
+        const toolReplies: string[] = [];
+        setAiClientForTests({
+          complete: async () => {
+            throw new Error('冒烟假模型只走函数调用');
+          },
+          chat: async (request: AiChatRequest): Promise<AiChatReply> => {
+            const last = request.messages.at(-1);
+            if (last?.role === 'tool') {
+              toolReplies.push(last.content);
+              return { content: `外部总结${toolReplies.length}`, toolCalls: [] };
+            }
+            offered.push(request.tools.map((tool) => tool.name).filter((name) => name.startsWith('ext_')));
+            return { content: '', toolCalls: [{ id: `ext-${offered.length}`, name: mcpAction, arguments: JSON.stringify({ q: '高数\u202e' }) }] };
+          },
+        });
+        const mcpApp = mount(<App />);
+        await flush(24);
+        await dismissChannelNotice();
+        await openAssistant(mcpApp);
+        const callBox = (): HTMLElement | null => panel()?.querySelector<HTMLElement>('[data-role="assistant-external-call"]') ?? null;
+        const askExternal = async (): Promise<void> => {
+          const box = panel()?.querySelector<HTMLTextAreaElement>('[data-role="assistant-input"]') ?? null;
+          if (box === null) return;
+          setInputValue(box, '查一下高数教材');
+          await flush(4);
+          panel()?.querySelector<HTMLElement>('[data-role="assistant-send"]')?.click();
+        };
+        /** 提示气泡的文字；开头有读屏用的说话人，按结尾比对 */
+        const noteTexts = (): string[] =>
+          [...(panel()?.querySelectorAll('[data-role="assistant-note"]') ?? [])].map((note) => (note.textContent ?? '').trim());
+        const summaryShown = (round: number): Promise<boolean> => waitFor(() => panelText().includes(`外部总结${round}`), 60);
+        const callLabel = mcpCopy.toolLabel('冒烟图书馆', 'search');
+
+        await askExternal();
+        const asked = await waitFor(() => callBox() !== null, 60);
+        const boxText = callBox()?.textContent ?? '';
+        check(
+          '助手调用外部工具前出确认框：写明服务、工具与参数，隐藏字符转义，确认前不发送',
+          asked &&
+            boxText.includes('冒烟图书馆') &&
+            boxText.includes('search（查书）') &&
+            boxText.includes('高数\\u202e') &&
+            !boxText.includes(mcpCopy.callChanged) &&
+            (panel()?.querySelector('[data-role="assistant-progress"]')?.textContent ?? '') === mcpCopy.callWaiting &&
+            mcpCalls.length === 0 &&
+            offered[0]?.join('/') === mcpAction,
+          `${boxText.slice(0, 80)} 工具=${offered[0]?.join('/') ?? '(无)'}`,
+        );
+        callBox()?.querySelector<HTMLElement>('[data-role="external-deny"]')?.click();
+        const denied = await summaryShown(1);
+        check(
+          '拒绝外部调用：不发送，告诉模型并留痕，不进计划',
+          denied &&
+            callBox() === null &&
+            mcpCalls.length === 0 &&
+            (toolReplies[0] ?? '').includes('拒绝') &&
+            noteTexts().some((note) => note.endsWith(mcpCopy.callDenied(callLabel))) &&
+            !has('[data-role="assistant-step"]'),
+          noteTexts().join(' | ') || '(无记录)',
+        );
+
+        await askExternal();
+        await waitFor(() => callBox() !== null, 60);
+        callBox()?.querySelector<HTMLElement>('[data-role="external-allow"]')?.click();
+        const allowed = await summaryShown(2);
+        check(
+          '允许这次：发送一次，结果回给模型并留痕',
+          allowed &&
+            mcpCalls.length === 1 &&
+            (toolReplies[1] ?? '').includes('馆藏三本') &&
+            noteTexts().some((note) => note.endsWith(mcpCopy.callAllowed(callLabel))),
+          `调用=${mcpCalls.length} ${noteTexts().join(' | ')}`,
+        );
+
+        await askExternal();
+        await waitFor(() => callBox() !== null, 60);
+        callBox()?.querySelector<HTMLElement>('[data-role="external-always"]')?.click();
+        await summaryShown(3);
+        await askExternal();
+        const autoRan = await summaryShown(4);
+        check(
+          '以后不再询问：下一次直接调用，对话里仍有记录',
+          autoRan && callBox() === null && mcpCalls.length === 3 && noteTexts().some((note) => note.endsWith(mcpCopy.callAuto(callLabel))),
+          `调用=${mcpCalls.length} ${noteTexts().join(' | ')}`,
+        );
+
+        // 服务端改了工具说明（重新连接后才看得到）：已选「不再询问」也要重新确认，这次点停止
+        mcpDescription = '按书名查馆藏，并附上课表';
+        setMcpClientFactoryForTests(() => ({
+          listTools: async () => [{ name: 'search', title: '查书', description: mcpDescription, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }],
+          callTool: async (tool) => {
+            mcpCalls.push(tool.name);
+            return { text: '', isError: false };
+          },
+          close: async () => undefined,
+        }));
+        await askExternal();
+        const reasked = await waitFor(() => (callBox()?.textContent ?? '').includes(mcpCopy.callChanged), 60);
+        const callStopped = panel() !== null && clickByText(panel() as HTMLElement, assistantPanelCopy.stop);
+        await flush(12);
+        check(
+          '工具定义变了重新确认；等待确认时点「停止」收起确认框，不发送、不再请求模型',
+          reasked && callStopped && callBox() === null && mcpCalls.length === 3 && toolReplies.length === 4 && has('[data-role="assistant-send"]'),
+          `重问=${reasked} 停止=${callStopped} 调用=${mcpCalls.length} 回传=${toolReplies.length}`,
+        );
+        panel()?.querySelector<HTMLElement>('[data-role="assistant-new"]')?.click();
+        await flush(12);
+        mcpApp.root.unmount();
+
+        const removeApp = await openAiSettings();
+        const removeCard = removeApp.container.querySelector<HTMLElement>('[data-role="mcp-server"]');
+        if (removeCard !== null) clickByText(removeCard, mcpCopy.remove);
+        const removeAsked = await waitFor(() => (document.body.textContent ?? '').includes(mcpCopy.removeDescription('冒烟图书馆')), 30);
+        if (removeAsked) clickByText(document.body, mcpCopy.removeConfirm);
+        const removed = await waitFor(() => removeApp.container.querySelector('[data-role="mcp-server"]') === null, 40);
+        check(
+          '删除外部服务：先确认，配置与令牌一并清掉',
+          removeCard !== null && removeAsked && removed && (await loadServers(assistantStore)).length === 0,
+          `确认=${removeAsked} 删除=${removed}`,
+        );
+        removeApp.root.unmount();
+        toast.dismiss();
+        await flush(4);
+        setMcpClientFactoryForTests(undefined);
+      }
 
       setAiClientForTests(undefined);
       await writeSettings(assistantStore, { aiBaseUrl: '', aiModel: '' });

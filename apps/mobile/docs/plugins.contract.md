@@ -266,7 +266,7 @@ Win 端对应 DPAPI（`apps/desktop/src-tauri/src/secret_store.rs`，Tauri 命�
 
 ## 10. AiStream
 
-AI 助手的流式回复。CapacitorHttp 接管的全局 fetch 会把响应整段缓冲，SSE 逐字输出走这条通道；
+AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 接管的全局 fetch 会把响应整段缓冲，SSE 逐字输出走这条通道；
 TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`lib/ai.ts` 在 Android 上优先用它，插件加载不到时退回全局 fetch。
 
 | 项 | 内容 |
@@ -284,7 +284,7 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 
 | `type` | 附带字段 | 说明 |
 |---|---|---|
-| `status` | `status: number` | HTTP 状态码；状态码 ≥ 400 时随后的 `chunk` 是错误响应体 |
+| `status` | `status: number`、`headers?: Record<string, string>` | HTTP 状态码与响应头（键为小写，同名多值以 `, ` 连接，不含 `Set-Cookie`）；状态码 ≥ 400 时随后的 `chunk` 是错误响应体 |
 | `chunk` | `text: string` | 一段 UTF-8 文本，按到达顺序拼接 |
 | `end` | 无 | 响应读完 |
 | `error` | `message: string` | 连接或读取失败（文案取自 strings.xml，只带异常类名）；可能出现在 `status` 之前 |

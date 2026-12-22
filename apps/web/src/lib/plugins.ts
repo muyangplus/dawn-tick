@@ -281,6 +281,8 @@ export interface AiStreamEvent {
   id?: string;
   type?: 'status' | 'chunk' | 'end' | 'error';
   status?: number;
+  /** 响应头，键为小写；随 `status` 给出 */
+  headers?: Record<string, string>;
   text?: string;
   message?: string;
 }
