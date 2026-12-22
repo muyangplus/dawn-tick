@@ -12,6 +12,8 @@ import { join } from 'node:path';
  * GitHub Release 与独立 assets 仓库放同一份，客户端只维护一份清单。
  */
 export const VERSION_JSON_FILE = 'version.json';
+/** 带签名的 version.json，由 sign-manifest.mjs 生成 */
+export const SIGNED_VERSION_FILE = 'version.signed.json';
 export const CHECKSUMS_FILE = 'SHA256SUMS.txt';
 export const VERSION_SCHEMA = 2;
 export const CHANNELS = ['release', 'beta', 'dev'];
@@ -44,6 +46,7 @@ export function listArtifacts(outDir) {
       (entry) =>
         entry.isFile() &&
         entry.name !== VERSION_JSON_FILE &&
+        entry.name !== SIGNED_VERSION_FILE &&
         entry.name !== CHECKSUMS_FILE &&
         !entry.name.endsWith('.sha256'),
     )

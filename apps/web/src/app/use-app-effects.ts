@@ -177,6 +177,7 @@ export function useAppEffects(input: {
         typeof doFetch === 'function'
           ? await resolveDownloadSource(settings.downloadSource, doFetch, {
               feed: resolveFeed(CHANNEL, resolveReceiveBeta(settings.receiveBeta, CHANNEL)),
+              mirror: settings.githubMirror,
             })
           : null;
       if (cancelled) return;
@@ -185,6 +186,7 @@ export function useAppEffects(input: {
         receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
         currentVersion: appVersion(),
         fetchImpl: doFetch,
+        mirror: settings.githubMirror,
         ...(resolved === null ? {} : { source: resolved.source }),
         // 选中的源失败时回退另一个源：Gitee 镜像还没同步时也能拿到更新
         fallback: true,
