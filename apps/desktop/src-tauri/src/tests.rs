@@ -462,6 +462,108 @@ fn storage_move_asks_before_replacing_existing_database() {
     });
 }
 
+/// 没选怎么处理目标库之前，不留下配置和换位置请求。
+#[test]
+fn storage_move_saves_nothing_until_choice() {
+    with_storage_env("dt-storage-unsaved", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        write_marker_db(&to, "existing");
+
+        let info = set_storage_path_blocking(to.to_string_lossy().to_string(), None).unwrap();
+        assert!(info.needs_choice);
+        assert!(!storage_move_file().exists());
+        assert!(!storage_config_file().exists());
+        assert_eq!(marker_values(&to), ["existing"]);
+        assert_eq!(marker_values(&default), ["current"]);
+    });
+}
+
+/// 选「使用那里的数据」：目标库原样使用，原位置的库也留着。
+#[test]
+fn storage_move_use_keeps_target_database() {
+    with_storage_env("dt-storage-use", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        write_marker_db(&to, "existing");
+
+        set_storage_path_blocking(to.to_string_lossy().to_string(), Some(MoveData::Use)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), to);
+        assert_eq!(marker_values(&to), ["existing"]);
+        assert_eq!(marker_values(&default), ["current"]);
+    });
+}
+
+/// 保存之后目标目录才出现数据库：没问过用户，不覆盖，留在原位置并给出说明。
+#[test]
+fn storage_move_stays_when_database_appears_later() {
+    with_storage_env("dt-storage-late", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        let info = set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        assert!(!info.needs_choice);
+        write_marker_db(&to, "late");
+
+        assert!(apply_pending_move().is_some(), "应有给用户看的说明");
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&to), ["late"]);
+        assert_eq!(marker_values(&default), ["current"]);
+        assert_eq!(apply_pending_move(), None, "失败的请求不再重试");
+    });
+}
+
+/// 目标目录重启时不可用：留在原位置，数据不动。
+#[test]
+fn storage_move_stays_when_target_unusable() {
+    with_storage_env("dt-storage-gone", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        let _ = std::fs::remove_dir_all(&to);
+        std::fs::write(&to, b"file").unwrap();
+
+        assert!(apply_pending_move().is_some());
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&default), ["current"]);
+        assert!(!storage_move_file().exists());
+    });
+}
+
+/// 清空路径恢复默认位置：自定义目录里的最新数据要带回来。
+#[test]
+fn storage_move_back_to_default_replaces_old_copy() {
+    with_storage_env("dt-storage-back", |temp, default| {
+        let custom = temp.join("moved");
+        write_marker_db(&default, "old");
+        set_storage_path_blocking(custom.to_string_lossy().to_string(), None).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        write_marker_db(&custom, "new");
+
+        assert!(set_storage_path_blocking(String::new(), None).unwrap().needs_choice, "默认位置还有旧库");
+        set_storage_path_blocking(String::new(), Some(MoveData::Replace)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&default), ["old", "new"]);
+    });
+}
+
+/// 选回正在用的目录：撤掉还没执行的请求。
+#[test]
+fn storage_move_is_cancelled_by_choosing_current_dir() {
+    with_storage_env("dt-storage-cancel", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        assert!(storage_move_file().exists());
+        set_storage_path_blocking(String::new(), None).expect("应能保存");
+        assert!(!storage_move_file().exists());
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), default);
+        assert!(!database_file(&to).exists());
+    });
+}
+
 #[cfg(desktop)]
 fn marker_values(dir: &std::path::Path) -> Vec<String> {
     tauri::async_runtime::block_on(async {

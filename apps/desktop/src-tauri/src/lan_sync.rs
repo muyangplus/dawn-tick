@@ -849,6 +849,33 @@ mod tests {
         server.stop();
     }
 
+    /// 手机端常把请求头和请求体分两个包发出，中间隔几百毫秒。
+    #[test]
+    fn body_in_later_packet_is_read() {
+        let server = LanSyncServer::start_on(Ipv4Addr::LOCALHOST).expect("应能监听环回地址");
+        let address = server.address();
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(&address).expect("应能连上本机监听");
+            stream.set_read_timeout(Some(Duration::from_secs(5))).expect("应能设置读超时");
+            let head = format!("POST /import HTTP/1.1\r\nHost: {address}\r\nContent-Length: 11\r\n\r\n");
+            for part in [head.as_str(), "{\"a\":", "\"课\"}"] {
+                stream.write_all(part.as_bytes()).expect("应能写出请求");
+                stream.flush().unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            let mut response = String::new();
+            stream.read_to_string(&mut response).expect("应能读到响应");
+            response
+        });
+        let request = wait_for_request(&server);
+        assert_eq!(request.path, "/import");
+        assert_eq!(request.body, "{\"a\":\"课\"}");
+        server.respond(request.id, 200, "{}".to_string()).expect("应能回写");
+        let response = client.join().expect("客户端线程应结束");
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        server.stop();
+    }
+
     #[test]
     fn options_and_unknown_path_are_answered_without_ts() {
         let server = LanSyncServer::start_on(Ipv4Addr::LOCALHOST).expect("应能监听环回地址");

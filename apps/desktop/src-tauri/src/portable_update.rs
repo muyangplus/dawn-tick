@@ -309,6 +309,25 @@ mod tests {
     }
 
     #[test]
+    fn script_failure_restarts_old_exe() {
+        let script = update_script();
+        let failed = script.split(":failed\r\n").nth(1).expect("应有失败分支");
+        let failed = failed.split(":cleanup").next().unwrap();
+        assert!(failed.contains("start \"\" \"%DAWNTICK_UPDATE_DST%\""), "{failed}");
+        assert!(!script.contains("del /q \"%DAWNTICK_UPDATE_DST%\""), "不能删掉原 exe");
+    }
+
+    #[test]
+    fn script_quotes_every_path() {
+        // 目录名里的 & 和空格只有在引号里才是普通字符
+        for line in update_script().lines() {
+            for (at, _) in line.match_indices("%DAWNTICK_UPDATE_") {
+                assert_eq!(line[..at].matches('"').count() % 2, 1, "路径没加引号：{line}");
+            }
+        }
+    }
+
+    #[test]
     fn extraction_rejects_package_without_exe() {
         let dir = scratch_dir("portable-no-exe");
         let zip = write_zip(
