@@ -1,4 +1,4 @@
-import { dateWallClockToEpoch, formatDate, formatTime, LAB_COLOR, WEEKDAY_LABELS, type EventRow } from '@dawn-tick/core';
+import { expandEventDates, formatDate, formatTime, LAB_COLOR, WEEKDAY_LABELS, type EventRow } from '@dawn-tick/core';
 import type { AppData } from '../../data.ts';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { formatDayCountdown, formatPeriodRange } from '../../lib/format.ts';
@@ -74,13 +74,22 @@ function minuteOf(epoch: number | null, timeZone: string): number {
   return (hour ?? 0) * 60 + (minute ?? 0);
 }
 
-/** 日期 + 墙钟 → 时刻；解析失败退回 0，只用于排序。 */
-function clockEpoch(date: string, time: string, timeZone: string): number {
-  try {
-    return dateWallClockToEpoch(date, time, timeZone);
-  } catch {
-    return 0;
-  }
+/** 钟点 HH:MM → 当天第几分钟，只用于排序。 */
+function clockMinute(time: string | null): number {
+  const [hour, minute] = (time ?? '00:00').split(':').map(Number);
+  return (hour ?? 0) * 60 + (minute ?? 0);
+}
+
+/**
+ * 待办 / 作业 / 考试的起止时刻。作业只有截止；其余以开始时刻为准，
+ * 只填了一个时刻时截止等于开始，不算结束时间，否则一到点就会自动完成。
+ */
+function todoTimes(todo: EventRow): { start: number | null; end: number | null } {
+  const start = todo.start_at ?? null;
+  const due = todo.due_at ?? null;
+  if (todo.type === 'homework') return { start: null, end: due ?? todo.end_at ?? start };
+  const end = todo.end_at ?? due;
+  return start !== null && end === start ? { start, end: null } : { start, end };
 }
 
 /** 自动完成阈值：有结束/截止时间且已到点；无时间的条目不自动完成，此处只判定不回写数据库。 */
@@ -99,11 +108,10 @@ function originalSlotOf(
     if (schedule === undefined) continue;
     const start = schedule.startTime ?? data.slots.find((slot) => slot.period_no === schedule.periodStart)?.start_time ?? null;
     const end = schedule.endTime ?? data.slots.find((slot) => slot.period_no === schedule.periodEnd)?.end_time ?? null;
-    const [hour, minute] = (start ?? '00:00').split(':').map(Number);
     return {
       period: formatPeriodRange(schedule.periodStart, schedule.periodEnd),
       time: start === null || end === null ? null : `${start}–${end}`,
-      minute: (hour ?? 0) * 60 + (minute ?? 0),
+      minute: clockMinute(start),
     };
   }
   return null;
@@ -208,8 +216,10 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
   });
 
   for (const [todoIndex, todo] of orderedTodos.entries()) {
-    const endEpoch = todo.due_at ?? todo.end_at ?? null;
-    const todoDate = todo.on_date ?? (endEpoch === null ? null : formatDate(endEpoch, data.timeZone));
+    const { start: startEpoch, end: endEpoch } = todoTimes(todo);
+    /** 排序与倒计时看的时刻：有开始看开始，否则看截止 */
+    const anchor = startEpoch ?? endEpoch;
+    const todoDate = todo.on_date ?? (anchor === null ? null : formatDate(anchor, data.timeZone));
     // 选中日期的日程：当天条目 + 未排期条目
     if (todoDate !== null && todoDate !== date) continue;
     const linkedCourse = data.courses.find((course) => course.id === todo.subject);
@@ -219,25 +229,26 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     // 「需要手动确认完成」的条目不自动完成：过期也留在待办列表
     const manual = todo.manual_done === 1;
     const autoDone = manual ? false : isOverdue(endEpoch, now);
-    const overdue = manual && endEpoch !== null && endEpoch <= now && !done;
+    const deadline = endEpoch ?? todo.due_at ?? null;
+    const overdue = manual && deadline !== null && deadline <= now && !done;
     const parts: string[] = [];
     if (linkedCourse !== undefined) parts.push(linkedCourse.name);
-    if (endEpoch !== null && endEpoch > now) {
-      parts.push(formatDayCountdown(endEpoch, now));
+    if (anchor !== null && anchor > now) {
+      parts.push(formatDayCountdown(anchor, now));
     }
     if (overdue) parts.push(timelineCopy.overdue);
     if (todo.note !== null && todo.note.length > 0) parts.push(todo.note);
     items.push({
       key: `todo-${todo.id}`,
       date: todoDate,
-      minute: data.todoSort === 'type' ? todoIndex : minuteOf(endEpoch, data.timeZone),
+      minute: data.todoSort === 'type' ? todoIndex : minuteOf(anchor, data.timeZone),
       rank: 2,
       kind: isExam ? 'exam' : 'todo',
       nature: isExam ? NATURE.exam : isHomework ? NATURE.homework : NATURE.todo,
       title: todo.title,
       detail: parts.join(' · '),
       location: todo.location,
-      startText: null,
+      startText: startEpoch === null ? null : formatTime(startEpoch, data.timeZone),
       endText: endEpoch === null ? null : formatTime(endEpoch, data.timeZone),
       endEpoch,
       done,
@@ -246,32 +257,34 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
       completed: done || autoDone,
       checkable: !autoDone,
       countdownText:
-        todo.countdown === 1 && endEpoch !== null ? formatDayCountdown(endEpoch, now) : null,
+        todo.countdown === 1 && anchor !== null && (anchor > now || formatDate(now, data.timeZone) === todoDate)
+          ? formatDayCountdown(anchor, now)
+          : null,
       color: linkedCourse?.color ?? null,
       event: todo,
     });
   }
 
-  // 实验条目：按节次换算起止时间，标「实验」
+  // 实验条目：重复的实验在每个上课日各列一条；自定义时间优先，否则按节次换算起止时间
   for (const lab of data.labs) {
-    if (lab.on_date !== date) continue;
-    if (lab.period_start === null) continue;
-    const startSlot = data.slots.find((slot) => slot.period_no === lab.period_start);
-    const endSlot = data.slots.find((slot) => slot.period_no === lab.period_end);
+    if (lab.period_start === null || !expandEventDates(lab, data.semester).includes(date)) continue;
+    const startTime =
+      lab.start_time ?? data.slots.find((slot) => slot.period_no === lab.period_start)?.start_time ?? null;
     const head: number = lab.period_start;
     const tail: number = lab.period_end ?? lab.period_start;
+    const endTime = lab.end_time ?? data.slots.find((slot) => slot.period_no === tail)?.end_time ?? null;
     items.push({
       key: `lab-${lab.id}`,
-      date: lab.on_date,
-      minute: startSlot === undefined ? 0 : minuteOf(clockEpoch(lab.on_date, startSlot.start_time, data.timeZone), data.timeZone),
+      date,
+      minute: clockMinute(startTime),
       rank: 0,
       kind: 'lab',
       nature: NATURE.lab,
       title: lab.title,
       detail: formatPeriodRange(head, tail),
       location: lab.location,
-      startText: startSlot?.start_time ?? null,
-      endText: endSlot?.end_time ?? null,
+      startText: startTime,
+      endText: endTime,
       endEpoch: null,
       done: lab.done === 1,
       autoDone: false,
