@@ -128,6 +128,11 @@ export function useAppEffects(input: {
     document.documentElement.dataset.motion = settings.motion;
   }, [settings.motion]);
 
+  // 字号设置落到根节点：styles.css 按 data-font-size 放大字号令牌
+  useEffect(() => {
+    document.documentElement.dataset.fontSize = settings.fontSize;
+  }, [settings.fontSize]);
+
   // Windows 全局快捷键：启动与改动后整组注册
   useEffect(() => {
     void applyGlobalShortcuts({

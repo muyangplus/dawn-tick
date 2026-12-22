@@ -42,7 +42,7 @@ export function ChannelStep({ onPick }: ChannelStepProps) {
               <span className="text-xs text-muted">{channel.scenario}</span>
               <span className="text-xs text-muted">{channel.output}</span>
               {channel.formats !== undefined && (
-                <span data-role="channel-formats" className="text-[11px] text-muted">
+                <span data-role="channel-formats" className="text-2xs text-muted">
                   {channel.formats}
                 </span>
               )}
@@ -50,7 +50,7 @@ export function ChannelStep({ onPick }: ChannelStepProps) {
           );
         })}
       </div>
-      <p className="text-[11px] text-muted">{BACKUP_IMPORT_HINT}</p>
+      <p className="text-2xs text-muted">{BACKUP_IMPORT_HINT}</p>
     </section>
   );
 }

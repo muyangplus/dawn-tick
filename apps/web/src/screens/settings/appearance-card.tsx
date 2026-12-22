@@ -1,8 +1,11 @@
 import {
+  FONT_SIZE_LABEL,
+  FONT_SIZE_MODES,
   MOTION_LABEL,
   MOTION_MODES,
   THEME_PRESETS,
   type AppSettings,
+  type FontSizeMode,
   type MotionMode,
   type ThemePreset,
 } from '@dawn-tick/core';
@@ -22,7 +25,7 @@ export interface AppearanceCardProps {
 }
 
 /**
- * 外观与动效卡：主题风格、深浅模式与界面动效；桌面端把「启动」与「全局快捷键」放在本卡末尾。
+ * 外观与动效卡：主题风格、深浅模式、字号与界面动效；桌面端把「启动」与「全局快捷键」放在本卡末尾。
  *
  * 设置项一律通过 `onPatch` 落库；启动项仍由 `StartupSettings` 自己读写系统启动项。
  */
@@ -60,6 +63,20 @@ export function AppearanceCard({ settings, onPatch }: AppearanceCardProps) {
             <SelectItem value="system">{appearanceCopy.themeMode.system}</SelectItem>
             <SelectItem value="light">{appearanceCopy.themeMode.light}</SelectItem>
             <SelectItem value="dark">{appearanceCopy.themeMode.dark}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label={appearanceCopy.fontSizeLabel}>
+        <Select value={settings.fontSize} onValueChange={(value) => void onPatch({ fontSize: value as FontSizeMode })}>
+          <SelectTrigger aria-label={appearanceCopy.fontSizeLabel}>
+            <span>{FONT_SIZE_LABEL[settings.fontSize]}</span>
+          </SelectTrigger>
+          <SelectContent>
+            {FONT_SIZE_MODES.map((mode) => (
+              <SelectItem key={mode} value={mode}>
+                {FONT_SIZE_LABEL[mode]}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </Field>

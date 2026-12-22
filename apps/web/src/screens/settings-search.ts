@@ -62,6 +62,7 @@ function settingsIndex(): GroupIndex[] {
     page('appearance', groups.appearance, [
       appearanceCopy.themePresetLabel,
       appearanceCopy.themeModeLabel,
+      appearanceCopy.fontSizeLabel,
       appearanceCopy.motionLabel,
       ...(isAutoStartSupported() ? [startupCopy.autoStartLabel, startupCopy.startHiddenLabel] : []),
       ...(canUseGlobalShortcuts() ? [globalShortcutsCopy.enableLabel] : []),

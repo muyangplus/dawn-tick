@@ -2990,6 +2990,21 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(6);
+  // 字号：选中后根节点的 data-font-size 跟着变；测完改回标准
+  await openSettingsGroup(view.container, '外观与动效');
+  const pickFontSize = async (label: string): Promise<string> => {
+    view.container.querySelector<HTMLElement>('[aria-label="字号"]')?.click();
+    await flush(10);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((item) => (item.textContent ?? '').trim() === label)
+      ?.click();
+    await flush(12);
+    return document.documentElement.dataset['fontSize'] ?? '(无)';
+  };
+  const fontSizes = [document.documentElement.dataset['fontSize'] ?? '(无)'];
+  for (const label of ['较大', '特大', '标准']) fontSizes.push(await pickFontSize(label));
+  check('改字号后根节点的 data-font-size 跟着变', fontSizes.join('/') === 'standard/large/xlarge/standard', fontSizes.join('/'));
+  await openSettingsGroup(view.container, '课表显示');
   // 课表视图开关：今天为第一天（默认开）、始终不显示周末（默认关）
   const switchOf = (label: string): HTMLElement | null =>
     view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);

@@ -271,7 +271,7 @@ function TimelineRow({
         ) : (
           <>
             {item.startText === null && item.endText !== null && (
-              <span className="text-[10px] font-normal text-muted">{timelineCopy.dueLabel}</span>
+              <span className="text-3xs font-normal text-muted">{timelineCopy.dueLabel}</span>
             )}
             {item.startText !== null && <span>{item.startText}</span>}
             {item.startText !== null && item.endText !== null && <span aria-hidden>–</span>}
@@ -288,10 +288,10 @@ function TimelineRow({
         style={{ backgroundColor: item.color ?? 'var(--dt-primary)' }}
       />
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex max-w-full min-w-0 items-center gap-2">
           <span
             className={cn(
-              'shrink-0 rounded-full border px-1.5 py-0.5 text-[11px] leading-none',
+              'shrink-0 rounded-full border px-1.5 py-0.5 text-2xs leading-none',
               NATURE_CLASS[item.nature],
             )}
             data-role="timeline-nature"
@@ -303,26 +303,26 @@ function TimelineRow({
           </span>
           {item.running && (
             <span
-              className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] leading-none text-on-primary"
+              className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-2xs leading-none text-on-primary"
               data-role="timeline-running"
             >
               {timelineCopy.running}
             </span>
           )}
           {item.countdownText !== undefined && item.countdownText !== null && (
-            <span className="tabular shrink-0 text-[11px] font-semibold text-danger-strong" data-role="countdown-left">
+            <span className="tabular shrink-0 text-2xs font-semibold text-danger-strong" data-role="countdown-left">
               {item.countdownText}
             </span>
           )}
-          {item.date === null && <span className="shrink-0 text-[11px] text-muted">{timelineCopy.undated}</span>}
+          {item.date === null && <span className="shrink-0 text-2xs text-muted">{timelineCopy.undated}</span>}
         </span>
         {item.location !== null && item.location.length > 0 && (
-          <span className="flex min-w-0 items-center gap-1 text-sm text-muted" data-role="timeline-location">
+          <span className="flex max-w-full min-w-0 items-center gap-1 text-sm text-muted" data-role="timeline-location">
             <MapPin className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">{item.location}</span>
           </span>
         )}
-        {item.detail.length > 0 && <span className="truncate text-xs text-muted">{item.detail}</span>}
+        {item.detail.length > 0 && <span className="max-w-full truncate text-xs text-muted">{item.detail}</span>}
       </span>
     </>
   );

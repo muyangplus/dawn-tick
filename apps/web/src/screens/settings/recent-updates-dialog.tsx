@@ -43,7 +43,7 @@ export function RecentUpdatesDialog() {
                       {item.beta && (
                         <span
                           data-role="recent-update-beta"
-                          className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted"
+                          className="rounded-full bg-surface-2 px-2 py-0.5 text-2xs text-muted"
                         >
                           {updateSettingsCopy.recentBeta}
                         </span>

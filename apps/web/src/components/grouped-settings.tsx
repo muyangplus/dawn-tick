@@ -98,7 +98,7 @@ function SearchHits({ hits, onOpen }: { hits: readonly SettingHit[]; onOpen: (ta
       onClick={() => onOpen(hit)}
     >
       <span className="text-sm text-ink">{hit.label}</span>
-      <span className="text-[11px] leading-tight text-muted">{hit.where}</span>
+      <span className="text-2xs leading-tight text-muted">{hit.where}</span>
     </button>
   ));
 }
@@ -183,7 +183,7 @@ export function GroupedSettings({
               {group.icon !== undefined && <group.icon className={cn('size-4 shrink-0', !selected && 'text-ink')} aria-hidden />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-ink">{group.title}</span>
-                <span className="block truncate text-[11px] font-normal leading-tight text-muted">{group.summary}</span>
+                <span className="block truncate text-2xs font-normal leading-tight text-muted">{group.summary}</span>
               </span>
               {group.badge !== undefined && <BadgeDot label={group.badge} />}
               <ChevronRight className="size-4 shrink-0 text-muted desktop:hidden" aria-hidden />

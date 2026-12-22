@@ -90,7 +90,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
                   <span className="flex min-w-0 flex-col">
                     <span className="flex min-w-0 items-center gap-2">
                       <span
-                        className="shrink-0 rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                        className="shrink-0 rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-3xs leading-none text-muted"
                         data-role="countdown-type"
                       >
                         {COUNTDOWN_TYPE_LABEL[row.type] ?? countdownCopy.typeFallback}

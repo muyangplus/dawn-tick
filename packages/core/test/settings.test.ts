@@ -4,6 +4,8 @@ import {
   DEFAULT_SETTINGS,
   DOWNLOAD_SOURCE_CHOICES,
   EXPORT_EXCLUDED_KEYS,
+  FONT_SIZE_LABEL,
+  FONT_SIZE_MODES,
   LAN_EXCLUDED_KEYS,
   SETTING_META_KEYS,
   VIEW_DAY_OPTIONS,
@@ -195,6 +197,30 @@ test('主题、配色与动效写入前校验取值', async () => {
   await assert.rejects(writeSettings(storage, { themePreset: 'rainbow' as never }), /配色/);
   const next = await writeSettings(storage, { theme: 'dark', themePreset: 'mono', motion: 'off' });
   assert.deepEqual([next.theme, next.themePreset, next.motion], ['dark', 'mono', 'off']);
+});
+
+test('字号默认标准，三档都可保存并读回', async () => {
+  assert.deepEqual([...FONT_SIZE_MODES], ['standard', 'large', 'xlarge']);
+  assert.deepEqual(FONT_SIZE_MODES.map((mode) => FONT_SIZE_LABEL[mode]), ['标准', '较大', '特大']);
+  assert.ok(SETTING_META_KEYS.includes('font_size'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).fontSize, 'standard');
+  assert.equal(await storage.readMeta('font_size'), undefined, '读取默认值不写库');
+  for (const mode of [...FONT_SIZE_MODES].reverse()) {
+    assert.equal((await writeSettings(storage, { fontSize: mode })).fontSize, mode);
+    assert.equal(await storage.readMeta('font_size'), mode);
+    assert.equal((await readSettings(storage)).fontSize, mode);
+  }
+});
+
+test('字号非法值拒写，库里写坏时回退标准', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { fontSize: 'large' });
+  await assert.rejects(writeSettings(storage, { fontSize: 'huge' as never }), /字号/);
+  assert.equal(await storage.readMeta('font_size'), 'large', '非法值不落库');
+
+  await storage.writeMeta('font_size', 'huge');
+  assert.equal((await readSettings(storage)).fontSize, 'standard');
 });
 
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {

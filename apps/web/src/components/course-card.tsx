@@ -41,38 +41,38 @@ export function CourseCard({
   const label =
     badge ??
     (resolvedTone === 'ghost' ? (
-      <span className="inline-block rounded-sm bg-surface px-1 text-[10px] text-muted">{courseCardCopy.otherWeekBadge}</span>
+      <span className="inline-block rounded-sm bg-surface px-1 text-3xs text-muted">{courseCardCopy.otherWeekBadge}</span>
     ) : resolvedTone === 'cancelled' ? (
       <span
-        className="inline-block rounded-sm bg-surface px-1 text-[10px] text-muted"
+        className="inline-block rounded-sm bg-surface px-1 text-3xs text-muted"
         data-role="cancelled-label"
       >
         {courseCardCopy.cancelledBadge}
       </span>
     ) : resolvedTone === 'movedOut' ? (
-      <span className="inline-block rounded-sm bg-surface px-1 text-[10px] text-muted" data-role="moved-out-label">
+      <span className="inline-block rounded-sm bg-surface px-1 text-3xs text-muted" data-role="moved-out-label">
         {courseCardCopy.movedOutBadge}
       </span>
     ) : resolvedTone === 'holiday' ? (
       // 假期名称完整显示，长名称换行，不省略
-      <span className="inline-block rounded-sm bg-surface px-1 text-[10px] text-muted" data-role="holiday-label">
+      <span className="inline-block rounded-sm bg-surface px-1 text-3xs text-muted" data-role="holiday-label">
         {holidayLabel ?? courseCardCopy.holidayFallback}
       </span>
     ) : undefined);
   const content = (
     <>
       {/* 标签跟在课程名后面：列窄时名字先占满整行、标签自己折到下一行，不会被挤成一竖列 */}
-      <span className="w-full min-w-0 whitespace-normal break-words text-[10px] font-semibold text-ink [overflow-wrap:anywhere] tablet:text-xs">
+      <span className="w-full min-w-0 whitespace-normal break-words text-3xs font-semibold text-ink [overflow-wrap:anywhere] tablet:text-xs">
         {name}
         {label !== undefined && <> {label}</>}
       </span>
       {meta !== undefined && (
-        <span className="tabular w-full whitespace-normal break-words text-[9px] text-ink/80 [overflow-wrap:anywhere] tablet:text-[11px]">
+        <span className="tabular w-full whitespace-normal break-words text-4xs text-ink/80 [overflow-wrap:anywhere] tablet:text-2xs">
           {meta}
         </span>
       )}
       {room !== undefined && room !== null && (
-        <span className="flex w-full min-w-0 items-start gap-1 text-[9px] text-ink/80 tablet:text-[11px]">
+        <span className="flex w-full min-w-0 items-start gap-1 text-4xs text-ink/80 tablet:text-2xs">
           <MapPin className="mt-0.5 size-3 shrink-0" aria-hidden />
           <span data-field="room" className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere]">
             {room}
@@ -80,7 +80,7 @@ export function CourseCard({
         </span>
       )}
       {teacher !== undefined && teacher !== null && (
-        <span className="flex w-full min-w-0 items-start gap-1 text-[9px] text-ink/80 tablet:text-[11px]">
+        <span className="flex w-full min-w-0 items-start gap-1 text-4xs text-ink/80 tablet:text-2xs">
           <User className="mt-0.5 size-3 shrink-0" aria-hidden />
           <span data-field="teacher" className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere]">
             {teacher}

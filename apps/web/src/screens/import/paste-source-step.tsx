@@ -71,7 +71,7 @@ function PagePane({ paste }: { paste: PasteSourceApi }) {
             readOnly
             value={PAGE_BOOKMARKLET}
             aria-label={importPasteCopy.bookmarkAria}
-            className="h-20 w-full rounded-md border border-line bg-surface p-2 text-[11px] text-muted"
+            className="h-20 w-full rounded-md border border-line bg-surface p-2 text-2xs text-muted"
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => void paste.copyBookmarklet()}>
@@ -205,7 +205,7 @@ function FilePane({ paste }: { paste: PasteSourceApi }) {
           <Upload className="size-4" aria-hidden />
           {importPasteCopy.pickFile}
         </Button>
-        <span className="text-center text-[11px] text-muted tablet:text-left">
+        <span className="text-center text-2xs text-muted tablet:text-left">
           {importPasteCopy.fileFormats}
         </span>
       </div>

@@ -100,18 +100,18 @@ export function EmptySlotPlaceholder({
             data-role="empty-drag-label"
             className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-sm bg-surface"
           >
-            <span className="tabular rounded-sm bg-primary px-1.5 py-0.5 text-[11px] text-on-primary shadow-sm">
+            <span className="tabular rounded-sm bg-primary px-1.5 py-0.5 text-2xs text-on-primary shadow-sm">
               {formatPeriodRange(placeholder.start, placeholder.end)}
             </span>
             {clash !== null && (
-              <span data-role="empty-clash" className="max-w-full truncate text-[10px] text-danger-strong">
+              <span data-role="empty-clash" className="max-w-full truncate text-3xs text-danger-strong">
                 {weekCopy.clashShort(clash.name)}
               </span>
             )}
           </div>
         )}
       </div>
-      <div className="flex items-center justify-center gap-1 text-[11px]">
+      <div className="flex items-center justify-center gap-1 text-2xs">
         <button
           type="button"
           aria-label={weekCopy.prevPeriodAria}
