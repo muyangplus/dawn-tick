@@ -198,7 +198,7 @@ export async function loadCourseDetail(storage: Storage, courseId: string): Prom
   return {
     course,
     schedules: schedules.filter((row) => row.course_id === courseId && row.deleted_at === null),
-    reminder: reminders.find(
+    reminders: reminders.filter(
       (row) => row.deleted_at === null && row.target_type === 'course' && row.target_id === courseId,
     ),
   };

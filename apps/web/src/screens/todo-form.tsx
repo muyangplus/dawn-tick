@@ -23,15 +23,13 @@ import { todoFormCopy } from '../copy/todo-form.ts';
 import { FormSurface, type FormContainer } from '../components/ui/sheet.tsx';
 import { toast } from '../components/ui/toaster.tsx';
 import {
-  advanceIdFor,
-  advanceMinutesOf,
   blankTodoForm,
   clampWeeks,
   createEventWithReminder,
   eventTypeFor,
   kindDefaults,
-  loadEventAdvance,
-  syncEventReminder,
+  loadEventAdvances,
+  syncEventReminders,
   todoFormOnCreate,
   todoFormFromEvent,
   type EventFormKind,
@@ -108,7 +106,7 @@ export function TodoForm({
     courseId,
     dueDate,
     dueTime,
-    advance,
+    advances,
     location,
     seatNo,
     note,
@@ -144,9 +142,9 @@ export function TodoForm({
     afterEdit.current = true;
     setForm(todoFormFromEvent(editing, { timeZone, totalWeeks, now: Date.now() }));
     let cancelled = false;
-    void loadEventAdvance(storage, editing.id).then((minutes) => {
+    void loadEventAdvances(storage, editing.id).then((loaded) => {
       if (cancelled) return;
-      setForm((previous) => (previous.advanceTouched ? previous : { ...previous, advance: advanceIdFor(minutes) }));
+      setForm((previous) => (previous.advanceTouched ? previous : { ...previous, advances: loaded }));
     });
     return () => {
       cancelled = true;
@@ -226,14 +224,13 @@ export function TodoForm({
           nature: isLab ? 'lab' : editing.nature,
           show_in_timetable: timetable ? 1 : 0,
         });
-        if (form.advanceTouched) await syncEventReminder(storage, userId, editing.id, advanceMinutesOf(advance));
+        if (form.advanceTouched) await syncEventReminders(storage, userId, editing.id, advances);
         logInfo('todo', '已保存待办', { id: editing.id, kind: current });
         toast.success(todoFormCopy.saved(KIND_LABEL[current], title.trim()));
         onCreated();
         onOpenChange(false);
         return;
       }
-      const minutes = advanceMinutesOf(advance);
       let createdId: string;
       if (isLab) {
         createdId = await createEventWithReminder(storage, {
@@ -257,7 +254,7 @@ export function TodoForm({
           weeksMask,
           asDayOfWeek: weeksMask === null ? null : labWeekday,
           showInTimetable: timetable,
-        }, minutes);
+        }, advances);
       } else {
         createdId = await createEventWithReminder(storage, {
           userId,
@@ -277,7 +274,7 @@ export function TodoForm({
           startTime: customTime ? startTime : null,
           endTime: customTime ? endTime : null,
           showInTimetable: timetable,
-        }, minutes);
+        }, advances);
       }
       logInfo('todo', '已添加待办', { id: createdId, kind: current });
       toast.success(todoFormCopy.added(KIND_LABEL[current], title.trim()));

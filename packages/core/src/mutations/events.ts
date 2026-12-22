@@ -210,23 +210,39 @@ export interface SetReminderInput {
   snoozeMinutes?: number | null;
 }
 
-/** 同一目标只保留一条提醒，再设置时覆盖。 */
-export async function setReminder(
+export interface SetRemindersInput extends Omit<SetReminderInput, 'advanceMinutes'> {
+  /** 各次提醒的提前分钟；重复的只算一次，空数组删除全部提醒 */
+  advances: readonly number[];
+}
+
+/** 每个目标最多几次提醒 */
+export const REMINDER_LIMIT = 5;
+
+/**
+ * 把目标的提醒改成给定的若干次。提前量没变的沿用原行，其余优先改写多出来的行，
+ * 再不够才新增；先写后删，中途失败不会把提醒删空。
+ */
+export async function setReminders(
   storage: Storage,
-  input: SetReminderInput,
+  input: SetRemindersInput,
   options: WriteOptions = {},
-): Promise<Row> {
+): Promise<Row[]> {
+  const advances = [...new Set(input.advances)].sort((left, right) => left - right);
+  if (advances.length > REMINDER_LIMIT) throw new RangeError(`每项最多设 ${REMINDER_LIMIT} 次提醒`);
   const ctx = context(storage, options);
-  const rows = await storage.collection<Row>('reminders').getAll();
-  const existing = rows.find(
+  const spare = (await storage.collection<Row>('reminders').getAll()).filter(
     (row) =>
       row['deleted_at'] === null &&
       row['target_type'] === input.targetType &&
       row['target_id'] === input.targetId,
   );
+  const kept = new Map<number, Row>();
+  for (const minutes of advances) {
+    const index = spare.findIndex((row) => row['advance_minutes'] === minutes);
+    if (index >= 0) kept.set(minutes, spare.splice(index, 1)[0] as Row);
+  }
 
   const values: Row = {
-    advance_minutes: input.advanceMinutes ?? 10,
     enabled: (input.enabled ?? true) ? 1 : 0,
     skip_holidays: (input.skipHolidays ?? true) ? 1 : 0,
     sound: (input.sound ?? true) ? 1 : 0,
@@ -234,21 +250,43 @@ export async function setReminder(
     dnd: input.dnd ?? 0,
     snooze_minutes: input.snoozeMinutes ?? null,
   };
+  const saved: Row[] = [];
+  for (const minutes of advances) {
+    const row = kept.get(minutes) ?? spare.shift();
+    if (row !== undefined) {
+      const next: Row = { ...values, advance_minutes: minutes };
+      const changed = Object.keys(next).some((key) => row[key] !== next[key]);
+      saved.push(changed ? await patch(ctx, 'reminders', String(row['id']), next) : row);
+      continue;
+    }
+    saved.push(
+      await insert(ctx, 'reminders', {
+        id: ctx.id(),
+        user_id: input.userId,
+        target_type: input.targetType,
+        target_id: input.targetId,
+        ...values,
+        advance_minutes: minutes,
+        created_at: ctx.now(),
+        updated_at: ctx.now(),
+        deleted_at: null,
+        rev: 0,
+        dirty: 1,
+      }),
+    );
+  }
+  for (const row of spare) await remove(ctx, 'reminders', String(row['id']));
+  return saved;
+}
 
-  if (existing !== undefined) return patch(ctx, 'reminders', String(existing['id']), values);
-
-  return insert(ctx, 'reminders', {
-    id: ctx.id(),
-    user_id: input.userId,
-    target_type: input.targetType,
-    target_id: input.targetId,
-    ...values,
-    created_at: ctx.now(),
-    updated_at: ctx.now(),
-    deleted_at: null,
-    rev: 0,
-    dirty: 1,
-  });
+/** 目标只留这一次提醒，已有的多次提醒会被替换。 */
+export async function setReminder(
+  storage: Storage,
+  input: SetReminderInput,
+  options: WriteOptions = {},
+): Promise<Row> {
+  const { advanceMinutes = 10, ...rest } = input;
+  return (await setReminders(storage, { ...rest, advances: [advanceMinutes] }, options))[0] as Row;
 }
 
 export async function deleteReminder(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {

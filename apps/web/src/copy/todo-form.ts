@@ -8,17 +8,16 @@ export const todoFormCopy = {
     exam: '考试',
     lab: '实验',
   },
-  /** 提前提醒下拉，键与 `ADVANCE_OPTIONS` 的 id 对应 */
+  /** 提前提醒的可选项，可以选几个 */
   advance: {
-    none: '不提醒',
-    same: '当天提醒',
+    same: '准时',
     half: '提前 30 分钟',
     day: '提前 1 天',
     three: '提前 3 天',
     week: '提前 1 周',
   },
 
-  /** 不在下拉选项里的提前量（助手或导入写入的） */
+  /** 不在固定选项里的提前量（助手或导入写入的） */
   advanceCustom: (minutes: number) =>
     minutes % 1440 === 0
       ? `提前 ${minutes / 1440} 天`
@@ -69,7 +68,8 @@ export const todoFormCopy = {
   examTimeLabel: '开考时间',
   startTimeLabel: '开始时间',
   endTimeLabel: '结束时间',
-  advanceLabel: '提前提醒',
+  advanceLabel: '提前提醒（可多选）',
+  advanceHint: (count: number) => (count === 0 ? '不提醒' : `共提醒 ${count} 次`),
   advanceAriaExam: '考试提前提醒',
   advanceAria: '待办提前提醒',
   customTimeLabel: '自定义时间',

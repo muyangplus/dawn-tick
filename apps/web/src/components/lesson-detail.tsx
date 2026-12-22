@@ -84,7 +84,7 @@ export function LessonDetail({
       title: lessonCopy.deleteCourseTitle,
       description: DELETE(name, [
         `${lessonCopy.schedulesPart} ${COUNT('schedule', detail.schedules.length)}`,
-        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminder === undefined ? 0 : 1)}`,
+        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminders.length)}`,
       ]),
       confirmLabel: lessonCopy.deleteCourseConfirm,
     });
