@@ -84,6 +84,15 @@
     <string name="file_outside_allowed_roots">只允许应用缓存或下载目录内的文件</string>
     <string name="file_not_shareable">文件不在可分享的目录内</string>
 
+    <string name="share_target_too_large">文件超过 %1$d MB</string>
+    <string name="share_target_unreadable">读不到分享的文件</string>
+
+    <!-- 系统日历；calendar_no_access 与 Web system-calendar.ts 的 noAccess 一致 -->
+    <string name="calendar_name">晓刻</string>
+    <string name="calendar_no_access">没有日历权限</string>
+    <string name="calendar_write_failed">系统日历写入失败</string>
+    <string name="calendar_delete_failed">系统日历删除失败</string>
+
     <!-- 系统操作 -->
     <string name="system_link_missing">缺少链接地址</string>
     <string name="system_link_unsupported">只支持 http 与 https 链接</string>

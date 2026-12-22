@@ -1,5 +1,6 @@
 import type { Storage } from './storage.ts';
 import type { CourseRow, CourseScheduleRow, EventRow } from './types.ts';
+import { isStepRow } from './event-steps.ts';
 import { WEEKDAY_LABELS } from './time.ts';
 
 export type SearchKind = 'course' | 'schedule' | 'event';
@@ -92,7 +93,7 @@ export async function searchAll(
   }
 
   for (const event of events) {
-    if (event.deleted_at !== null || event.semester_id !== semesterId) continue;
+    if (event.deleted_at !== null || event.semester_id !== semesterId || isStepRow(event)) continue;
     const score = bestScore([event.title, event.location, event.note, event.subject], keyword);
     if (score === 0) continue;
     hits.push({

@@ -19,6 +19,7 @@ import { GroupedSettings, type GroupOpenRequest, type SettingsGroup } from '../c
 import { HelpNavItem } from '../components/help-nav-item.tsx';
 import { PendingRestartBar } from '../components/pending-restart-bar.tsx';
 import { ImportFlow } from './import-flow.tsx';
+import type { ImportFileSeed } from './import/import-flow-model.ts';
 import { useAiMissing } from '../lib/ai-setup.ts';
 import { featureVisible } from '../channel.ts';
 import { AiCard } from './settings/ai-card.tsx';
@@ -51,6 +52,8 @@ export interface SettingsViewProps {
   importSignal?: number;
   /** 打开导入抽屉时预填的课表原文（来自 AI 助手） */
   importText?: string | null;
+  /** 打开导入抽屉时直接读取的文件（从其他应用分享来） */
+  importFile?: ImportFileSeed | null;
   /** 打开请求已处理：上层清掉请求与预填原文，之后再开抽屉不再带上 */
   onImportHandled?: () => void;
   /** 帮助页「去设置」请求：切页后直接打开对应分组 */
@@ -83,6 +86,7 @@ export function SettingsView({
   onChanged,
   importSignal = 0,
   importText = null,
+  importFile = null,
   onImportHandled,
   openGroupRequest = null,
   onOpenSetting,
@@ -92,10 +96,15 @@ export function SettingsView({
   const [importDrawerOpen, setImportDrawerOpen] = useState(false);
   /** 这一次打开抽屉预填的原文：只在助手发起的那次打开时带上 */
   const [importDialogText, setImportDialogText] = useState<string | null>(null);
+  const [importDialogFile, setImportDialogFile] = useState<ImportFileSeed | null>(null);
+  /** 抽屉已打开时又来一次请求：换 key 重新开始，不沿用上一份的步骤 */
+  const [importDialogRun, setImportDialogRun] = useState(0);
 
   useEffect(() => {
     if (importSignal <= 0) return;
     setImportDialogText(importText);
+    setImportDialogFile(importFile);
+    setImportDialogRun((value) => value + 1);
     setImportDrawerOpen(true);
     // 请求用过即清：从别的页面切回设置页时不再自动弹出导入抽屉
     onImportHandled?.();
@@ -192,7 +201,7 @@ export function SettingsView({
       icon: Clock,
       content: (
         <SettingsPane>
-          <TimeCard settings={settings} onPatch={onPatch} />
+          <TimeCard settings={settings} onPatch={onPatch} storage={storage} semesterId={activeSemesterId} />
         </SettingsPane>
       ),
     },
@@ -250,9 +259,11 @@ export function SettingsView({
           description={settingsPageCopy.importDialogDescription}
         >
           <ImportFlow
+            key={importDialogRun}
             storage={storage}
             semesterId={activeSemesterId ?? ''}
             initialText={importDialogText}
+            initialFile={importDialogFile}
             onManual={() => setImportDrawerOpen(false)}
             onDone={onChanged}
             onClose={() => {

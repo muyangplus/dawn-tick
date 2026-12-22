@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AppSettings, Storage } from '@dawn-tick/core';
+import { activeSemester, loadSemesterSnapshot, type AppSettings, type Storage } from '@dawn-tick/core';
 import { loadAppData } from '../../data.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { isCorruptDatabase } from '../../db/health.ts';
@@ -9,8 +9,9 @@ import {
   buildTimetableImageModel,
   renderTimetablePng,
   timetableFileName,
-  type TimetableImageModel,
+  TIMETABLE_IMAGE_SCALE,
 } from '../../lib/timetable-image.ts';
+import { buildSemesterImageModel, renderSemesterPng } from '../../lib/semester-image.ts';
 import { fail } from '../../copy/common.ts';
 import { logError } from '../../log.ts';
 import { saveBinaryFile } from '../../system-actions.ts';
@@ -19,13 +20,12 @@ import { toast } from '../../components/ui/toaster.tsx';
 import { saveText, toastSaved } from './file-export.ts';
 import { exportActiveShare, shareFileName } from '../../lib/share-file.ts';
 import { transferCopy as copy } from '../../copy/backup-transfer.ts';
-import { exportImageCopy } from '../../copy/export-image.ts';
 
 /**
- * 设备页顶部的课表图片 / PDF 导出（分享与呈现）。
+ * 设备页的课表图片 / PDF 导出（分享与呈现）。
  *
- * 数据口径：当前视图周（`weekStartDate` 周一开头，列数/隐藏周末沿用视图设置），
- * 先重载一份以周一为窗口起点的 `AppData`，再交给 `lib/timetable-image.ts` 生成模型；
+ * 周课表取当前视图周（周一开头，列数与隐藏周末沿用视图设置），见 `lib/timetable-image.ts`；
+ * 整学期课表取当前学期的全部排课，见 `lib/semester-image.ts`。
  * 保存沿用 `saveBinaryFile`（桌面弹保存框、Android 落盘、浏览器下载），
  * 失败时给「原因 + 下一步」，成功沿用带路径与「打开所在位置」的 toast。
  */
@@ -35,10 +35,22 @@ export interface TimetableExportActionsProps {
   settings: AppSettings;
 }
 
-type ExportKind = 'png' | 'pdf';
+const USER_ID = 'u1';
 
-/** 取当前视图周的数据：显式从周一重载，保证整周列齐全（默认窗口可能从今天开始）。 */
-async function loadWeekModel(storage: Storage, settings: AppSettings): Promise<TimetableImageModel | null> {
+type ExportFormat = 'png' | 'pdf';
+/** 导出范围：当前视图周，或整学期一页 */
+type ExportScope = 'week' | 'semester';
+type ExportKind = `${ExportScope}-${ExportFormat}`;
+
+interface RenderedTimetable {
+  png: Uint8Array;
+  width: number;
+  height: number;
+  semesterName: string | null;
+}
+
+/** 当前视图周：显式从周一重载，保证整周列齐全（默认窗口可能从今天开始）。 */
+async function renderWeek(storage: Storage, settings: AppSettings): Promise<RenderedTimetable | null> {
   const current = await loadAppData(storage, settings);
   if (current.semester === null) return null;
   const start = current.weekStartDate;
@@ -46,32 +58,65 @@ async function loadWeekModel(storage: Storage, settings: AppSettings): Promise<T
     current.windowStart === start
       ? current
       : await loadAppData(storage, settings, { windowStart: start });
-  return buildTimetableImageModel({ data, settings, weekStart: data.windowDates[0] ?? start });
+  const model = buildTimetableImageModel({ data, settings, weekStart: data.windowDates[0] ?? start });
+  return {
+    png: await renderTimetablePng(model),
+    width: model.pixelWidth,
+    height: model.pixelHeight,
+    semesterName: current.semester.name,
+  };
 }
+
+async function renderSemester(storage: Storage, settings: AppSettings): Promise<RenderedTimetable | null> {
+  const semester = await activeSemester(storage, USER_ID);
+  const snapshot = semester === undefined ? undefined : await loadSemesterSnapshot(storage, semester.id);
+  if (snapshot === undefined) return null;
+  const model = buildSemesterImageModel(snapshot, settings.themePreset);
+  return {
+    png: await renderSemesterPng(model),
+    width: model.pixelWidth,
+    height: model.pixelHeight,
+    semesterName: model.semesterName,
+  };
+}
+
+const ACTIONS: readonly { scope: ExportScope; format: ExportFormat; button: string; what: string; done: string }[] = [
+  { scope: 'week', format: 'png', button: copy.exportImageButton, what: copy.exportImageWhat, done: copy.imageExported(TIMETABLE_IMAGE_SCALE) },
+  { scope: 'week', format: 'pdf', button: copy.exportPdfButton, what: copy.exportPdfWhat, done: copy.pdfExported },
+  {
+    scope: 'semester',
+    format: 'png',
+    button: copy.exportSemesterImageButton,
+    what: copy.exportSemesterImageWhat,
+    done: copy.semesterImageExported,
+  },
+  {
+    scope: 'semester',
+    format: 'pdf',
+    button: copy.exportSemesterPdfButton,
+    what: copy.exportSemesterPdfWhat,
+    done: copy.semesterPdfExported,
+  },
+];
 
 export function TimetableExportActions({ storage, settings }: TimetableExportActionsProps) {
   const [busy, setBusy] = useState<ExportKind | null>(null);
 
-  async function run(kind: ExportKind): Promise<void> {
+  async function run({ scope, format, what, done }: (typeof ACTIONS)[number]): Promise<void> {
     if (busy !== null) return;
-    const what = kind === 'png' ? copy.exportImageWhat : copy.exportPdfWhat;
-    setBusy(kind);
+    setBusy(`${scope}-${format}`);
     try {
-      const model = await loadWeekModel(storage, settings);
-      if (model === null) {
+      const rendered = await (scope === 'week' ? renderWeek : renderSemester)(storage, settings);
+      if (rendered === null) {
         toast.info(copy.noSemesterExport);
         return;
       }
-      const png = await renderTimetablePng(model);
       const bytes =
-        kind === 'png'
-          ? png
-          : buildPdfFromPng(png, { width: model.pixelWidth, height: model.pixelHeight });
-      const name = timetableFileName(model.title === exportImageCopy.fallbackTitle ? null : model.title, kind, Date.now());
+        format === 'png' ? rendered.png : buildPdfFromPng(rendered.png, { width: rendered.width, height: rendered.height });
       const saved = await saveBinaryFile(
-        name,
+        timetableFileName(rendered.semesterName, format, Date.now(), scope),
         bytes,
-        kind === 'png'
+        format === 'png'
           ? { extension: 'png', filterName: copy.pngFilter }
           : { extension: 'pdf', filterName: copy.pdfFilter },
       );
@@ -83,10 +128,7 @@ export function TimetableExportActions({ storage, settings }: TimetableExportAct
         toast.error(fail(what, saved.error, copy.imageSaveNext));
         return;
       }
-      toastSaved(
-        kind === 'png' ? copy.imageExported(model.scale) : copy.pdfExported,
-        saved.path,
-      );
+      toastSaved(done, saved.path);
     } catch (cause: unknown) {
       const message = errorMessage(cause);
       logError('backup', '导出失败', { what, message });
@@ -99,26 +141,22 @@ export function TimetableExportActions({ storage, settings }: TimetableExportAct
 
   return (
     <>
-      <Button
-        size="sm"
-        variant="secondary"
-        data-role="export-timetable-png"
-        loading={busy === 'png'}
-        disabled={busy !== null && busy !== 'png'}
-        onClick={() => void run('png')}
-      >
-        {copy.exportImageButton}
-      </Button>
-      <Button
-        size="sm"
-        variant="secondary"
-        data-role="export-timetable-pdf"
-        loading={busy === 'pdf'}
-        disabled={busy !== null && busy !== 'pdf'}
-        onClick={() => void run('pdf')}
-      >
-        {copy.exportPdfButton}
-      </Button>
+      {ACTIONS.map((action) => {
+        const kind: ExportKind = `${action.scope}-${action.format}`;
+        return (
+          <Button
+            key={kind}
+            size="sm"
+            variant="secondary"
+            data-role={action.scope === 'week' ? `export-timetable-${action.format}` : `export-semester-${action.format}`}
+            loading={busy === kind}
+            disabled={busy !== null && busy !== kind}
+            onClick={() => void run(action)}
+          >
+            {action.button}
+          </Button>
+        );
+      })}
     </>
   );
 }

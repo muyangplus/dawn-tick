@@ -11,10 +11,11 @@ import { lessonCellOf, type DetailState } from './lesson-cell.ts';
 import type { AppSession } from './use-app-session.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
+import type { ImportFileSeed } from '../screens/import/import-flow-model.ts';
 import { adjustmentEditTarget, adjustTargetOf } from '../screens/timetable/lesson-adjustment.ts';
 
-/** 事件表单的种类：待办 / 考试 */
-export type EventFormKind = 'todo' | 'exam';
+/** 事件表单打开时的种类：待办 / 作业 / 考试 */
+export type EventFormKind = 'todo' | 'homework' | 'exam';
 
 /**
  * 课表与日程的交互动作：课程详情、调课弹窗、搜索命中跳转、四个新增动作与各类表单开关。
@@ -41,6 +42,11 @@ export interface TimetableActions {
   setTodoFormOpen: (open: boolean) => void;
   editingEvent: EventRow | null;
   eventFormKind: EventFormKind;
+  /** 从课程详情新建条目时预选的课程 */
+  eventFormCourseId: string | null;
+  /** 从其他应用分享来的文字：新建日程时填进表单；普通打开为 null */
+  todoFormText: string | null;
+  openTodoWithText: (text: string) => void;
   /** 课表空态点「导入课表」时递增：设置页收到后自动打开导入抽屉 */
   settingsImportSignal: number;
   /** 切到设置页并让设置页打开导入抽屉 */
@@ -48,6 +54,9 @@ export interface TimetableActions {
   /** 助手送来的课表原文：打开导入抽屉时填进粘贴框；普通打开为 null */
   settingsImportText: string | null;
   openImportWithText: (text: string) => void;
+  /** 从其他应用分享来的课表文件或截图：打开导入抽屉时直接读取；普通打开为 null */
+  settingsImportFile: ImportFileSeed | null;
+  openImportWithFile: (seed: ImportFileSeed) => void;
   /** 设置页已打开导入抽屉：清掉请求，设置页重新挂载时不再自动打开 */
   consumeImportRequest: () => void;
   assistantOpen: boolean;
@@ -66,6 +75,8 @@ export interface TimetableActions {
   openEvent: (event: EventRow) => void;
   /** 详情里的「编辑课程」：按课程 id 打开课程表单 */
   openCourseById: (id: string) => void;
+  /** 课程详情里的「加作业」「加考试」：带着这门课打开表单 */
+  addCourseEvent: (courseId: string, kind: 'homework' | 'exam') => void;
   /** 搜索命中：日程翻到命中日期并高亮那一行；排课按命中周翻窗后打开课程详情 */
   pickSearchHit: (hit: SearchHit) => Promise<void>;
 }
@@ -93,6 +104,7 @@ export function useTimetableActions(input: {
   /** 非空表示正在编辑这一条日程：单击时间线里的日程即可进入 */
   const [editingEvent, setEditingEvent] = useState<EventRow | null>(null);
   const [eventFormKind, setEventFormKind] = useState<EventFormKind>('todo');
+  const [eventFormCourseId, setEventFormCourseId] = useState<string | null>(null);
   const [settingsImportSignal, setSettingsImportSignal] = useState(0);
 
   const closeDetail = useCallback(() => setDetail(null), []);
@@ -112,18 +124,41 @@ export function useTimetableActions(input: {
   /** 日程表单开关：关掉时清掉正在编辑的条目 */
   const setTodoFormOpen = useCallback((open: boolean) => {
     setTodoFormOpenState(open);
-    if (!open) setEditingEvent(null);
+    if (!open) {
+      setEditingEvent(null);
+      setEventFormCourseId(null);
+      setTodoFormText(null);
+    }
+  }, []);
+  const [todoFormText, setTodoFormText] = useState<string | null>(null);
+  const openTodoWithText = useCallback((text: string) => {
+    setEditingEvent(null);
+    setEventFormKind('todo');
+    setTodoFormText(text);
+    setTodoFormOpenState(true);
   }, []);
 
   const [settingsImportText, setSettingsImportText] = useState<string | null>(null);
+  const [settingsImportFile, setSettingsImportFile] = useState<ImportFileSeed | null>(null);
   const openImport = useCallback(() => {
     setSettingsImportText(null);
+    setSettingsImportFile(null);
     onNavigate('settings');
     setSettingsImportSignal((value) => value + 1);
   }, [onNavigate]);
   const openImportWithText = useCallback(
     (text: string) => {
       setSettingsImportText(text);
+      setSettingsImportFile(null);
+      onNavigate('settings');
+      setSettingsImportSignal((value) => value + 1);
+    },
+    [onNavigate],
+  );
+  const openImportWithFile = useCallback(
+    (seed: ImportFileSeed) => {
+      setSettingsImportText(null);
+      setSettingsImportFile(seed);
       onNavigate('settings');
       setSettingsImportSignal((value) => value + 1);
     },
@@ -243,6 +278,17 @@ export function useTimetableActions(input: {
     (event: EventRow): void => {
       if (!guardWrite('编辑日程')) return;
       setEditingEvent(event);
+      setTodoFormOpenState(true);
+    },
+    [guardWrite],
+  );
+
+  const addCourseEvent = useCallback(
+    (courseId: string, kind: 'homework' | 'exam'): void => {
+      if (!guardWrite(kind === 'exam' ? '添加考试' : '添加作业')) return;
+      setEditingEvent(null);
+      setEventFormKind(kind);
+      setEventFormCourseId(courseId);
       setTodoFormOpenState(true);
     },
     [guardWrite],
@@ -371,12 +417,18 @@ export function useTimetableActions(input: {
     setTodoFormOpen,
     editingEvent,
     eventFormKind,
+    eventFormCourseId,
+    todoFormText,
+    openTodoWithText,
     settingsImportSignal,
     openImport,
     settingsImportText,
     openImportWithText,
+    settingsImportFile,
+    openImportWithFile,
     consumeImportRequest: () => {
       setSettingsImportText(null);
+      setSettingsImportFile(null);
       setSettingsImportSignal(0);
     },
     assistantOpen,
@@ -391,6 +443,7 @@ export function useTimetableActions(input: {
     openAdjustForDrop,
     openEvent,
     openCourseById,
+    addCourseEvent,
     pickSearchHit,
   };
 }

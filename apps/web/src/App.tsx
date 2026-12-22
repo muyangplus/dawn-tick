@@ -27,9 +27,11 @@ import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
 import { DatabaseCorruptDialog } from './components/database-corrupt-dialog.tsx';
 import { DiagnosticsLogDialog } from './components/diagnostics-log-dialog.tsx';
 import { Sheet, type FormContainer } from './components/ui/sheet.tsx';
-import { Toaster } from './components/ui/toaster.tsx';
+import { toast, Toaster } from './components/ui/toaster.tsx';
+import { courseEventsOf } from './lib/course-events.ts';
 import { clampDayDate, dayRangeOf, defaultDayDate, stepDay, stepWindow } from './lib/day-nav.ts';
 import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
+import { connectShareTarget, routeShare, type IncomingShare } from './lib/share-target.ts';
 import { connectQuickActions, type QuickAction } from './lib/quick-actions.ts';
 import { useBreakpoint, useMediaQuery } from './lib/use-media.ts';
 import { CourseForm } from './screens/course-form.tsx';
@@ -49,6 +51,8 @@ import { useAppEffects } from './app/use-app-effects.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
 import { hasClassMode } from './lib/capabilities.ts';
 import { useUpdateBadge } from './lib/update-badge.ts';
+import { fail } from './copy/common.ts';
+import { shareTargetCopy } from './copy/share-target.ts';
 import { updateNoticeCopy } from './copy/update-notice.ts';
 import { useUpdateResume } from './app/use-auto-update.ts';
 import { useTimetableActions } from './app/use-timetable-actions.ts';
@@ -234,6 +238,50 @@ export function App() {
     () => (canRunQuickAction ? connectQuickActions((action) => quickActionRef.current(action)) : undefined),
     [canRunQuickAction],
   );
+  /** 从其他应用分享来的内容：各入口自己有预览或确认，这里只负责送过去 */
+  const [incomingBackup, setIncomingBackup] = useState<File | null>(null);
+  const openShare = async (share: IncomingShare): Promise<void> => {
+    if (!session.guardWrite(shareTargetCopy.what)) return;
+    // 正在填的表单不能被顶掉
+    if (actions.todoFormOpen || actions.courseFormOpen || actions.adjustOpen) {
+      toast.error(shareTargetCopy.busy);
+      return;
+    }
+    const route = await routeShare(share, { ai: featureVisible('ai') });
+    switch (route.to) {
+      case 'schedule-text':
+        actions.openImportWithText(route.text);
+        break;
+      case 'schedule-file':
+        actions.openImportWithFile({ source: 'file', file: route.file });
+        break;
+      case 'schedule-image':
+        actions.openImportWithFile({ source: 'image', file: route.file });
+        break;
+      case 'backup':
+        setIncomingBackup(route.file);
+        setView('devices');
+        break;
+      case 'event':
+        actions.openTodoWithText(route.text);
+        break;
+      case 'unsupported':
+        toast.error(fail(shareTargetCopy.what, route.reason, shareTargetCopy.unsupportedNext));
+        break;
+    }
+  };
+  const openShareRef = useRef(openShare);
+  openShareRef.current = openShare;
+  useEffect(
+    () =>
+      canRunQuickAction
+        ? connectShareTarget({
+            onShare: (share) => void openShareRef.current(share),
+            onError: (reason) => toast.error(fail(shareTargetCopy.what, reason, shareTargetCopy.retryNext)),
+          })
+        : undefined,
+    [canRunQuickAction],
+  );
   /** 助手面板第一次打开才挂载，之后常驻：关掉再开保留没发出的话 */
   const assistantUsed = useRef(false);
   if (actions.assistantOpen) assistantUsed.current = true;
@@ -398,6 +446,7 @@ export function App() {
           onChanged={session.refresh}
           importSignal={actions.settingsImportSignal}
           importText={actions.settingsImportText}
+          importFile={actions.settingsImportFile}
           onImportHandled={actions.consumeImportRequest}
           openGroupRequest={groupJump?.page === 'settings' ? groupJump : null}
           onOpenSetting={openSetting}
@@ -415,6 +464,8 @@ export function App() {
           onSettingsReplaced={session.reloadSettings}
           pendingPair={pendingPair}
           onPendingPairHandled={() => setPendingPair(null)}
+          incomingFile={incomingBackup}
+          onIncomingFileHandled={() => setIncomingBackup(null)}
           openRequest={groupJump?.page === 'devices' ? groupJump : null}
           onOpenSetting={openSetting}
           onOpenHelp={enterHelp}
@@ -453,6 +504,9 @@ export function App() {
               }
             : undefined
         }
+        events={courseEventsOf(data, detail.cell.courseId, Date.now())}
+        onOpenEvent={actions.openEvent}
+        onAddEvent={(kind) => actions.addCourseEvent(detail.cell.courseId, kind)}
       />
     );
 
@@ -647,9 +701,13 @@ export function App() {
         semester={data.semester}
         timeZone={data.timeZone}
         kind={actions.eventFormKind}
+        courseId={actions.eventFormCourseId}
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}
         slots={data.slots}
         editing={actions.editingEvent}
+        planData={data}
+        editingSteps={data.steps.get(actions.editingEvent?.id ?? '') ?? []}
+        sharedText={actions.todoFormText}
         onCreated={session.refresh}
         container={formContainer}
       />

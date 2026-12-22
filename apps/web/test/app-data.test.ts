@@ -16,6 +16,7 @@ import {
   formatDate,
   readSettings,
   setReminders,
+  saveEventSteps,
   validatedStorage,
   weekOfDate,
   weekStart,
@@ -41,6 +42,7 @@ import {
   weekDateOf,
   windowDatesFrom,
 } from '../src/data.ts';
+import { countForSemester } from '../src/delete-counts.ts';
 import { writeDayKind } from '../src/screens/cards/day-kind.ts';
 import { eventRowOf } from './kit/app-data.ts';
 import { beforeEach } from 'node:test';
@@ -711,4 +713,20 @@ test('课程详情带出本课程的全部提醒，不含已删除与别的对�
   await setReminders(storage, { ...target, targetId: String(other['id']), advances: [15] });
   const { reminders } = await loadCourseDetail(storage, target.targetId);
   assert.deepEqual(reminders.map((row) => row.advance_minutes).sort((left, right) => left - right), [10, 30]);
+});
+
+test('作业的步骤不进待办列表与删除学期的计数，按作业归到 steps', async () => {
+  const storage = await open('flow-steps');
+  const semester = await createSemester(storage, { userId: USER_ID, name: '学期', startDate: '2026-09-07', timeZone: TIME_ZONE });
+  const semesterId = String(semester['id']);
+  const homework = await createEvent(storage, { userId: USER_ID, semesterId, type: 'homework', title: '课程论文', onDate: '2026-10-13' });
+  const id = String(homework['id']);
+  await saveEventSteps(storage, { id, userId: USER_ID, semesterId }, [
+    { id: 's-2', title: '查资料', done: true },
+    { id: 's-1', title: '写初稿', done: false },
+  ]);
+  const data = await loadAppData(storage, DEFAULT_SETTINGS);
+  assert.deepEqual(data.todos.map((row) => row.id), [id]);
+  assert.deepEqual(data.steps.get(id)?.map((row) => [row.title, row.done]), [['查资料', 1], ['写初稿', 0]]);
+  assert.equal((await countForSemester(storage, semesterId)).events, 1);
 });

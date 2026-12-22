@@ -216,10 +216,10 @@ test('eventColumnsOf：作业没有自定义时间时截止取开始，地点不
   assert.equal(columns['seat_no'], null);
 });
 
-test('eventColumnsOf：考试不关联课程，保留地点与座位号，不设截止', () => {
+test('eventColumnsOf：考试可关联课程，保留地点与座位号，不设截止', () => {
   const columns = eventColumnsOf(fieldsOf({ kind: 'exam', courseId: 'c-1', countdown: true }), 'sem-1', TIME_ZONE);
   assert.equal(columns['type'], 'exam');
-  assert.equal(columns['subject'], null);
+  assert.equal(columns['subject'], 'c-1');
   assert.equal(columns['due_at'], null);
   assert.equal(columns['location'], '图书馆');
   assert.equal(columns['seat_no'], '12');
@@ -324,7 +324,7 @@ test('create_event：作业默认倒计时与手动完成，自定义时间截�
   assert.equal(row.due_at, shanghai('2026-03-12', '23:59'));
 });
 
-test('create_event：考试不关联课程，保留地点与座位号，倒计时开', async () => {
+test('create_event：考试可关联课程，保留地点与座位号，倒计时开', async () => {
   const seeded = await seed();
   const { preview } = await call(seeded.context, 'create_event', {
     kind: 'exam',
@@ -336,11 +336,11 @@ test('create_event：考试不关联课程，保留地点与座位号，倒计�
     location: 'A101',
     seatNo: '23',
   });
-  assert.doesNotMatch(preview, /关联/);
+  assert.match(preview, /关联「高等数学」/);
   assert.match(preview, /，A101/);
   const row = await onlyEvent(seeded.storage);
   assert.equal(row.type, 'exam');
-  assert.equal(row.subject, null);
+  assert.equal(row.subject, seeded.mathId);
   assert.equal(row.due_at, null);
   assert.equal(row.location, 'A101');
   assert.equal(row.seat_no, '23');
@@ -614,7 +614,7 @@ test('update_event：改类型时倒计时与手动完成回到新类型的默�
   assert.equal(exam.type, 'exam');
   assert.equal(exam.countdown, 1);
   assert.equal(exam.manual_done, 0);
-  assert.equal(exam.subject, null, '考试不关联课程');
+  assert.equal(exam.subject, seeded.mathId, '改成考试后仍关联原来的课程');
   assert.equal(exam.due_at, null);
   assert.equal(exam.location, 'B201');
 

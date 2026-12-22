@@ -102,6 +102,14 @@ export const todoFormCopy = {
   manualDoneDescription: '过期后仍留在待办列表',
   noteLabel: '备注',
 
+  stepsLabel: '步骤',
+  stepsProgress: (done: number, total: number) => `已完成 ${done} / ${total}`,
+  stepTitleAria: (index: number) => `第 ${index} 步`,
+  stepDoneAria: (index: number) => `完成第 ${index} 步`,
+  stepRemoveAria: (index: number) => `删除第 ${index} 步`,
+  stepPlaceholder: '例如：查资料',
+  stepAddButton: '加一步',
+
   deleteItemAria: (title: string) => `删除条目 ${title}`,
   deleteButton: '删除这条',
   cancel: '取消',

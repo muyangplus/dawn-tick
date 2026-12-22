@@ -7,6 +7,8 @@
 export interface AiMessage {
   role: 'system' | 'user';
   content: string;
+  /** 随文字一起发送的图片，data URL；需要模型支持图片 */
+  images?: readonly string[];
 }
 
 export interface AiRequest {
@@ -123,20 +125,25 @@ function authHeaders(apiKey: string): Record<string, string> {
   return apiKey === '' ? {} : { Authorization: `Bearer ${apiKey}` };
 }
 
-function serviceError(status: number, body: string): string {
-  let detail = '';
+/** 错误响应里的说明文字；取不到为空串。 */
+function errorDetail(body: string): string {
   try {
     const parsed = JSON.parse(body) as { error?: { message?: unknown } | string };
     const error = parsed.error;
-    if (typeof error === 'string') detail = error;
-    else if (error !== undefined && typeof error.message === 'string') detail = error.message;
+    if (typeof error === 'string') return error.slice(0, 200);
+    if (error !== undefined && typeof error.message === 'string') return error.message.slice(0, 200);
   } catch {
     // 非 JSON 响应只报状态码
   }
+  return '';
+}
+
+function serviceError(status: number, body: string): string {
+  const detail = errorDetail(body);
   if (status === 401 || status === 403) return `AI 服务拒绝访问（${status}），检查 API 密钥`;
   if (status === 404) return 'AI 服务找不到接口（404），检查接口地址与模型名称';
   if (status === 429) return 'AI 服务请求过多或额度不足（429）';
-  return detail === '' ? `AI 服务返回错误（${status}）` : `AI 服务返回错误（${status}）：${detail.slice(0, 200)}`;
+  return detail === '' ? `AI 服务返回错误（${status}）` : `AI 服务返回错误（${status}）：${detail}`;
 }
 
 /** 从补全响应里取出文本。 */
@@ -152,6 +159,30 @@ export function completionText(body: string): string {
   const content = (choices[0] as { message?: { content?: unknown } }).message?.content;
   if (typeof content !== 'string' || content.trim() === '') throw new Error('AI 服务没有返回内容');
   return content;
+}
+
+/** 一次性请求的消息转成线上格式：带图片时正文改用分段数组。 */
+function promptMessages(messages: readonly AiMessage[]): unknown[] {
+  return messages.map(({ role, content, images }) =>
+    images === undefined || images.length === 0
+      ? { role, content }
+      : {
+          role,
+          content: [
+            { type: 'text', text: content },
+            ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
+          ],
+        },
+  );
+}
+
+/** 正文提到图片、但原因不在模型能力：内容超长、模型不存在、图片本身有问题。 */
+const OTHER_IMAGE_ERROR = /context[ _]length|too (long|large)|longer than|maximum model length|does not exist|invalid image/i;
+
+/** 服务因为图片拒绝请求：状态码各家不一，错误正文里会提到图片或正文格式。 */
+function rejectsImages(status: number, body: string): boolean {
+  if (OTHER_IMAGE_ERROR.test(body)) return false;
+  return [400, 404, 415, 422].includes(status) && /image|vision|multi-?modal|content.{0,40}(string|text)/i.test(body);
 }
 
 /** 对话消息转成 OpenAI 的线上格式。 */
@@ -378,7 +409,12 @@ export function createOpenAiCompatibleClient(config: AiConfig, fetchImpl: AiFetc
   };
   return {
     async complete(request: AiRequest): Promise<string> {
-      const { response, body } = await post({ messages: request.messages }, request.signal);
+      const { response, body } = await post({ messages: promptMessages(request.messages) }, request.signal);
+      const withImages = request.messages.some((message) => (message.images?.length ?? 0) > 0);
+      if (!response.ok && withImages && rejectsImages(response.status, body)) {
+        const detail = errorDetail(body);
+        throw new Error(`当前模型不接受图片（${response.status}）${detail === '' ? '' : `：${detail}`}`);
+      }
       if (!response.ok) throw new Error(serviceError(response.status, body));
       return completionText(body);
     },

@@ -61,6 +61,7 @@ import { timelineCopy } from '../src/copy/home-timeline.ts';
 import { onboardingCopy } from '../src/copy/onboarding.ts';
 import { transferCopy } from '../src/copy/backup-transfer.ts';
 import { helpCopy } from '../src/copy/help.ts';
+import { importImageCopy } from '../src/copy/import-image.ts';
 import { HELP_CATEGORIES, HELP_ENTRY_COUNT, findHelpEntry } from '../src/help/help-content.ts';
 import { appRecoveryCopy } from '../src/copy/app-recovery.ts';
 import { lanSyncCopy } from '../src/copy/sync-lan.ts';
@@ -80,7 +81,7 @@ import { mcpCopy } from '../src/copy/mcp.ts';
 import { courseReminderCopy } from '../src/copy/home-reminder.ts';
 import { remindersCopy } from '../src/copy/settings-reminders.ts';
 import { classSessionCopy } from '../src/copy/class-session.ts';
-import type { ClassSessionPayload } from '../src/lib/plugins.ts';
+import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload } from '../src/lib/plugins.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
@@ -198,6 +199,10 @@ import {
 import { runRegressions } from './regressions.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
+import { runCourseEventCases } from './course-events.tsx';
+import { runFreeTimeCases } from './free-time.tsx';
+import { runShareTargetCases } from './share-target.tsx';
+import { runSystemCalendarCases } from './system-calendar.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -404,6 +409,8 @@ async function classModeCases(check: Check): Promise<void> {
   const accessButton = (): HTMLElement | null =>
     document.querySelector<HTMLElement>(`button[aria-label="${classSessionCopy.accessAria}"]`);
   const scope = globalThis as { __TAURI_INTERNALS__?: unknown; Capacitor?: unknown };
+  // @capacitor/core 载入时挂上的对象，其他用例还要用，用完放回
+  const capacitor = scope.Capacitor;
 
   scope.__TAURI_INTERNALS__ = { invoke: async () => undefined, transformCallback: () => 0 };
   try {
@@ -430,10 +437,11 @@ async function classModeCases(check: Check): Promise<void> {
   installAndroid();
   const core = (await import('@capacitor/core')).Capacitor as unknown as Record<string, unknown>;
   const previousCore = { PluginHeaders: core['PluginHeaders'], nativePromise: core['nativePromise'] };
-  // 插件头在首次注册 ClassSession 时读取，因此这组用例要排在其他安卓用例之前
-  core['PluginHeaders'] = [
-    { name: 'ClassSession', methods: ['sync', 'policyAccess', 'openPolicySettings'].map((name) => ({ name, rtype: 'promise' })) },
-  ];
+  // 插件头在首次注册时读取，之后不再更新：这组用例排在其他安卓用例之前，并带上后面系统日历要用的头
+  core['PluginHeaders'] = [PLUGIN_NAMES.classSession, PLUGIN_NAMES.systemCalendar].map((name) => ({
+    name,
+    methods: PLUGIN_METHODS[name].map((method) => ({ name: method, rtype: 'promise' })),
+  }));
   core['nativePromise'] = async (_plugin: string, method: string, options: { sessions: ClassSessionPayload[] }) => {
     if (method === 'policyAccess') return { granted: native.granted };
     if (method === 'openPolicySettings') {
@@ -496,7 +504,7 @@ async function classModeCases(check: Check): Promise<void> {
     );
     view.root.unmount();
   } finally {
-    delete scope.Capacitor;
+    scope.Capacitor = capacitor;
   }
   await flush(4);
 
@@ -587,7 +595,7 @@ async function classModeCases(check: Check): Promise<void> {
     );
   } finally {
     app.root.unmount();
-    delete scope.Capacitor;
+    scope.Capacitor = capacitor;
     Object.assign(core, previousCore);
     await deleteCourse(store, courseId);
     await writeSettings(store, {
@@ -619,6 +627,8 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
     );
   }
   const scope = globalThis as { __TAURI_INTERNALS__?: unknown; Capacitor?: unknown };
+  // @capacitor/core 载入时挂上的对象，其他用例还要用，用完放回
+  const capacitor = scope.Capacitor;
   const platforms = [
     {
       name: 'Windows',
@@ -638,7 +648,7 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
         scope.Capacitor = Object.defineProperty({}, 'isNativePlatform', { get: () => () => true, set: () => {} });
       },
       clear: () => {
-        delete scope.Capacitor;
+        scope.Capacitor = capacitor;
       },
     },
   ];
@@ -5736,6 +5746,26 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         pdfToast !== undefined,
       `入口=${pdfEntry === null ? '无' : '有'} 文件名=${pdfPath || '(无)'} Base64=${pdfWrite?.base64.length ?? 0} 字符`,
     );
+
+    // 整学期课表：同一组里的另外两个入口，文件名带「整学期」
+    const semesterDone: string[] = [];
+    for (const [format, head, done] of [
+      ['png', 'iVBORw0KGgo', '已导出整学期课表图片'],
+      ['pdf', 'JVBERi0xLjQ', '已导出整学期课表 PDF'],
+    ] as const) {
+      const before = binaryWrites.length;
+      view.container.querySelector<HTMLElement>(`[data-role="export-semester-${format}"]`)?.click();
+      await waitFor(() => binaryWrites.length > before, 80);
+      await flush(8);
+      const name = saveDefaultPaths.at(-1) ?? '';
+      const toasted = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].some((item) =>
+        (item.textContent ?? '').includes(done),
+      );
+      const written = binaryWrites[before]?.base64.startsWith(head) === true;
+      const named = new RegExp(`^DawnTick-2026-2027 第一学期-整学期-\\d{4}-\\d{2}-\\d{2}\\.${format}$`).test(name);
+      semesterDone.push(`${format}:${written && named && toasted ? 'ok' : `写入=${written} 提示=${toasted} 文件名=${name || '(无)'}`}`);
+    }
+    check('整学期课表导出图片与 PDF，文件名与周课表区分', semesterDone.join() === 'png:ok,pdf:ok', semesterDone.join('；'));
   } finally {
     restoreCanvas();
   }
@@ -6758,6 +6788,28 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         fileBox.accept.includes('.xlsx') &&
         fileBox.accept.includes('.ics'),
       fileBox?.accept ?? '(无)',
+    );
+    const imageTabOpened = clickByText(importApp.container, importImageCopy.tab);
+    if (imageTabOpened) await flush(8);
+    const imageInput = importApp.container.querySelector<HTMLInputElement>('[data-role="import-image-file"]');
+    if (imageInput !== null) {
+      Object.defineProperty(imageInput, 'files', {
+        value: [new window.File(['课程'], '课表.txt', { type: 'text/plain' })],
+        configurable: true,
+      });
+      imageInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+      await flush(6);
+    }
+    const imageError = importApp.container.querySelector('[data-role="import-image-error"]')?.textContent?.trim() ?? '';
+    check(
+      featureVisible('ai') ? '截图识别页签：选了非图片文件就地报错，不出现预览与识别按钮' : 'AI 隐藏的渠道不出现截图识别页签',
+      featureVisible('ai')
+        ? imageInput !== null &&
+            imageError.includes(importImageCopy.notImage) &&
+            imageError.includes(importImageCopy.readNext) &&
+            importApp.container.querySelector('[data-role="import-image-preview"], [data-role="import-image-recognize"]') === null
+        : !imageTabOpened,
+      `页签=${imageTabOpened} 报错=${imageError || '(无)'}`,
     );
     if (clickByText(importApp.container, '粘贴网页课表')) await flush(8);
     const importPaste = importApp.container.querySelector<HTMLTextAreaElement>(
@@ -9374,8 +9426,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await classModeCases(check);
   await nightlyPreviewCases(check);
   await runRegressions(check);
+  await runCourseEventCases(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);
+  await runFreeTimeCases(check);
+  await runShareTargetCases(check);
+  await runSystemCalendarCases(check);
 
   return results;
 }

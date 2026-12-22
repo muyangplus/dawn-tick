@@ -2,6 +2,8 @@ import {
   addDays,
   dateWallClockToEpoch,
   expandEventDates,
+  formatTime,
+  isStepRow,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
@@ -95,7 +97,7 @@ export function collectEventExtras(
 ): CollectedEvents {
   const result: CollectedEvents = { events: [], rows: 0, skipped: 0, signMarkers: 0 };
   for (const row of rows) {
-    if (row.type === 'reschedule') continue;
+    if (row.type === 'reschedule' || isStepRow(row)) continue;
     if (row.type === 'holiday' || row.type === 'workday' || row.type === 'makeup') {
       result.signMarkers += 1;
       continue;
@@ -146,9 +148,13 @@ function timingOf(
   if (row.all_day === 1) return { start: allDayStart, end: allDayStart, allDay: true };
 
   if (typeof row.start_at === 'number') {
-    const startAt = row.start_at;
-    const end = typeof row.end_at === 'number' ? row.end_at : startAt + 45 * 60000;
-    return { start: startAt, end: end > startAt ? end : startAt + 45 * 60000, allDay: false };
+    const length = typeof row.end_at === 'number' && row.end_at > row.start_at ? row.end_at - row.start_at : 45 * 60000;
+    // 按周重复的条目只存首次的时刻：其余各周取同一钟点
+    const start =
+      typeof row.weeks_mask === 'number' && row.weeks_mask > 0
+        ? dateWallClockToEpoch(date, formatTime(row.start_at, timeZone), timeZone)
+        : row.start_at;
+    return { start, end: start + length, allDay: false };
   }
   if (typeof row.start_time === 'string' && row.start_time.length > 0) {
     const start = dateWallClockToEpoch(date, row.start_time, timeZone);

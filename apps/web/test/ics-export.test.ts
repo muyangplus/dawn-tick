@@ -281,3 +281,13 @@ test('导出再导入：课程 / 排课 / 周次与导出前一致', () => {
   assert.equal(first?.room, '教三-201');
   assert.equal(first?.teacher, '张老师 高数');
 });
+
+test('作业的步骤不写进 ICS，也不计条数', () => {
+  const due = dateWallClockToEpoch('2026-09-16', '20:00', TIME_ZONE);
+  const homework = event({ id: 'hw', type: 'homework', title: '课程论文', on_date: '2026-09-16', start_at: due, due_at: due });
+  const step = event({ id: 'st', type: 'todo', title: '查资料', parent_id: 'hw', on_date: '2026-09-16', start_at: due });
+  const result = buildIcsExport(input({ events: [homework, step] }), { includeEvents: true, now: NOW });
+  assert.equal(result.counts.events, 1);
+  assert.ok(result.text.includes('SUMMARY:课程论文'));
+  assert.ok(!result.text.includes('查资料'));
+});

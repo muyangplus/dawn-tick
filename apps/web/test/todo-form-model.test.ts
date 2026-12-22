@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStorage, REMINDER_LIMIT, createEvent, createSemester, ensureUser, setReminder, setReminders, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
+import { MemoryStorage, REMINDER_LIMIT, createEvent, createSemester, ensureUser, groupSteps, setReminder, setReminders, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
 import {
+  addStepsOrUndo,
   advanceChoices,
   blankTodoForm,
   clampWeeks,
   createEventWithReminder,
   eventTypeFor,
   kindDefaults,
+  newStep,
+  showsSteps,
   todoFormForCreate,
   todoFormFromEvent,
   todoFormOnCreate,
   loadEventAdvances,
+  sharedTextFields,
   syncEventReminders,
   toggleAdvance,
 } from '../src/screens/todo-form-model.ts';
@@ -233,4 +237,97 @@ test('C11 学期只有 10 周时，周次不超过第 10 周', () => {
   assert.equal(Math.max(...todoFormFromEvent(once, context).labWeeks), 10);
   const weekly = { ...once, weeks_mask: weeksToMask([9, 10, 11, 12]), as_day_of_week: 2 };
   assert.deepEqual(todoFormFromEvent(weekly, context).labWeeks, [9, 10]);
+});
+
+test('从课程详情新建：预选这门课，编辑过别的条目后也一样；没有预选时沿用草稿', () => {
+  const draft = { ...blankTodoForm('todo', '2026-03-10', 16), title: '买书', courseId: 'c-old' };
+  const context = { kind: 'exam' as const, today: '2026-03-10', defaultDate: '2026-03-10', totalWeeks: 16 };
+  for (const afterEdit of [false, true]) {
+    const form = todoFormOnCreate(draft, { ...context, afterEdit, courseId: 'c-1' });
+    assert.deepEqual([form.kind, form.courseId], ['exam', 'c-1']);
+  }
+  assert.equal(todoFormOnCreate(draft, { ...context, afterEdit: false, courseId: null }).courseId, 'c-old');
+  assert.equal(todoFormOnCreate(draft, { ...context, afterEdit: true, courseId: null }).courseId, '');
+});
+
+test('步骤：作业总是显示，其他类型只在已有步骤时显示', () => {
+  assert.equal(showsSteps({ kind: 'homework', steps: [] }), true);
+  assert.equal(showsSteps({ kind: 'exam', steps: [] }), false);
+  assert.equal(showsSteps({ kind: 'todo', steps: [newStep('查资料')] }), true);
+});
+
+test('步骤草稿：再次新建作业时保留，换成别的类型时清掉', () => {
+  const steps = [newStep('查资料')];
+  const draft = { ...blankTodoForm('homework', '2026-03-10', 16), steps };
+  const context = { today: '2026-03-10', defaultDate: '2026-03-10', afterEdit: false, totalWeeks: 16 };
+  assert.deepEqual(todoFormOnCreate(draft, { ...context, kind: 'homework' }).steps, steps);
+  assert.deepEqual(todoFormOnCreate(draft, { ...context, kind: 'exam' }).steps, []);
+});
+
+test('编辑回填步骤：沿用原 id 与完成状态', () => {
+  const steps = [
+    eventRowOf({ id: 's-1', parent_id: 'e-1', title: '查资料', done: 1 }),
+    eventRowOf({ id: 's-2', parent_id: 'e-1', title: '写初稿' }),
+  ];
+  const context = { timeZone: 'Asia/Shanghai', totalWeeks: 16, now: 0 };
+  const row = eventRowOf({ type: 'homework', on_date: '2026-03-10' });
+  assert.deepEqual(todoFormFromEvent(row, { ...context, steps }).steps, [
+    { id: 's-1', title: '查资料', done: true },
+    { id: 's-2', title: '写初稿', done: false },
+  ]);
+  assert.deepEqual(todoFormFromEvent(row, context).steps, []);
+});
+
+test('新建作业时步骤写失败：条目一起撤掉，重试后只有一份', async () => {
+  const storage = new MemoryStorage();
+  await ensureUser(storage, 'u1');
+  const input = { userId: 'u1', type: 'homework' as const, title: '课程论文', onDate: '2026-03-10' };
+  const steps = [newStep('查资料'), newStep('写初稿')];
+  const created = async () => ({ id: await createEventWithReminder(storage, input, [30]), userId: 'u1', semesterId: null });
+  const collection = storage.collection.bind(storage);
+  const first = await created();
+  let puts = 0;
+  storage.collection = ((name: Parameters<typeof collection>[0]) => {
+    const inner = collection(name);
+    if (name !== 'events') return inner;
+    const copy = Object.create(inner) as typeof inner;
+    copy.put = async (value) => {
+      puts += 1;
+      if (puts === 2) throw new Error('写入失败');
+      return inner.put(value);
+    };
+    return copy;
+  }) as typeof storage.collection;
+  const live = async (): Promise<EventRow[]> =>
+    ((await collection('events').getAll()) as EventRow[]).filter((row) => row.deleted_at === null);
+  await assert.rejects(addStepsOrUndo(storage, first, steps), { message: '写入失败' });
+  assert.deepEqual(await live(), []);
+  assert.deepEqual(await loadEventAdvances(storage, first.id), [], '提醒一起撤掉');
+
+  const second = await created();
+  await addStepsOrUndo(storage, second, steps);
+  const rows = await live();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(groupSteps(rows).get(second.id)?.map((row) => row.title), ['查资料', '写初稿']);
+});
+
+test('分享文字：一行放得下只填标题，多行时全文留在备注', () => {
+  assert.deepEqual(sharedTextFields('  周五交作业 \n'), { title: '周五交作业', note: '' });
+  assert.deepEqual(sharedTextFields('\r\n讲座\r\n周三 19:00\r\n'), { title: '讲座', note: '讲座\r\n周三 19:00' });
+  assert.deepEqual(sharedTextFields('讲座  \n\n报告厅'), { title: '讲座', note: '讲座  \n\n报告厅' });
+  assert.deepEqual(sharedTextFields(' \n '), { title: '', note: '' });
+});
+
+test('分享文字：首行超过 60 字时截断标题，备注留全文；表情不截成半个字符', () => {
+  const exact = '课'.repeat(60);
+  assert.deepEqual(sharedTextFields(exact), { title: exact, note: '' });
+  assert.deepEqual(sharedTextFields(`${exact}表`), { title: exact, note: `${exact}表` });
+
+  const emoji = '📚'.repeat(60);
+  assert.deepEqual(sharedTextFields(emoji), { title: emoji, note: '' });
+  const long = `${'a'.repeat(59)}📚📚`;
+  const fields = sharedTextFields(long);
+  assert.equal(fields.title, `${'a'.repeat(59)}📚`);
+  assert.doesNotMatch(fields.title, /\p{Surrogate}/u);
+  assert.equal(fields.note, long);
 });
