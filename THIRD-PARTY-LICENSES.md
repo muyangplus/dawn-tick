@@ -56,6 +56,7 @@
 | Windows | tauri | 2.12.2 | Apache-2.0 OR MIT |
 | Windows | tauri-build | 2.7.1 | Apache-2.0 OR MIT |
 | Windows | tauri-plugin-dialog | 2.8.2 | Apache-2.0 OR MIT |
+| Windows | tauri-plugin-global-shortcut | 2.4.1 | Apache-2.0 OR MIT |
 | Windows | tauri-plugin-http | 2.8.2 | Apache-2.0 OR MIT |
 | Windows | tauri-plugin-notification | 2.5.1 | Apache-2.0 OR MIT |
 | Windows | tauri-plugin-sql | 2.5.0 | Apache-2.0 OR MIT |
@@ -688,6 +689,10 @@ Apache License
 该包未随附许可证全文，许可证类型以上表声明为准。
 
 #### tauri-plugin-dialog 2.8.2（Windows）
+
+该包未随附许可证全文，许可证类型以上表声明为准。
+
+#### tauri-plugin-global-shortcut 2.4.1（Windows）
 
 该包未随附许可证全文，许可证类型以上表声明为准。
 

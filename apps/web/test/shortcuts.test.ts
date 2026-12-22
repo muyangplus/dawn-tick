@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchShortcut, PAGE_SHORTCUTS, pageShortcut, shortcutGroups, type ShortcutKeyEvent } from '../src/lib/shortcuts.ts';
+import { globalShortcutsCopy } from '../src/copy/settings-global-shortcuts.ts';
 import { shortcutsCopy } from '../src/copy/shortcuts.ts';
 
 const press = (overrides: Partial<ShortcutKeyEvent>): ShortcutKeyEvent => ({
@@ -80,4 +81,22 @@ test('清单与 PAGE_SHORTCUTS 同序，每页一行', () => {
   const keys = groups.flatMap((group) => group.rows.map((row) => row.keys.join('+')));
   assert.equal(new Set(keys).size, keys.length, '按键不重复');
   for (const key of ['←', '→', 'T', '/', '?', 'Esc']) assert.ok(keys.includes(key), key);
+});
+
+test('启用了系统级快捷键时末尾多一组，按键拆开显示；没有时不列', () => {
+  const base = shortcutGroups();
+  assert.deepEqual(shortcutGroups([]), base);
+  const groups = shortcutGroups([
+    { action: 'show', keys: 'Ctrl+Alt+K' },
+    { action: 'todo', keys: 'Ctrl+Shift+F2' },
+  ]);
+  assert.deepEqual(groups.slice(0, -1), base);
+  assert.deepEqual(groups.at(-1), {
+    title: shortcutsCopy.globalTitle,
+    rows: [
+      { keys: ['Ctrl', 'Alt', 'K'], label: globalShortcutsCopy.actions.show },
+      { keys: ['Ctrl', 'Shift', 'F2'], label: globalShortcutsCopy.actions.todo },
+    ],
+  });
+  assert.deepEqual(shortcutGroups([{ action: 'todo', keys: 'Ctrl+Alt+N' }]).at(-1)?.rows.length, 1, '只列启用的项');
 });
