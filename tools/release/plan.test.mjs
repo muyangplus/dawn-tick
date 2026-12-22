@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEV_ROLLING_TAG, nextBetaNumber, planRelease } from './plan.mjs';
+import { DEV_ROLLING_TAG, artifactPrefix, nextBetaNumber, planRelease } from './plan.mjs';
 
 const V = '0.1.0';
 
@@ -106,4 +106,23 @@ test('打的标签与 package.json 版本不一致时拒绝发布', () => {
   assert.throws(() => planRelease({ ref: 'refs/tags/v0.7.0', version: '0.6.12' }), /不一致/);
   assert.throws(() => planRelease({ ref: 'refs/tags/v0.7.0-beta.1', version: '0.6.12' }), /不一致/);
   assert.equal(planRelease({ ref: 'refs/tags/v0.7.0', version: '0.7.0' }).channel, 'release');
+});
+
+test('产物名前缀：-beta.N 标签带序号，其余标签只写渠道', () => {
+  const beta = (tag) => artifactPrefix({ appVersion: '0.9.2', channel: 'beta', tag });
+  assert.equal(beta('v0.9.2-beta.2'), 'DawnTick-0.9.2-beta.2');
+  assert.equal(beta('v0.9.2-beta.12'), 'DawnTick-0.9.2-beta.12');
+  assert.equal(beta('v0.9.2-beta'), 'DawnTick-0.9.2-beta');
+  assert.equal(beta('v0.9.2'), 'DawnTick-0.9.2-beta');
+  assert.equal(artifactPrefix({ appVersion: '0.9.2', channel: 'release', tag: 'v0.9.2' }), 'DawnTick-0.9.2-release');
+});
+
+test('发布计划里的产物名前缀随标签走，相邻两个测试版不重名', () => {
+  const beta = (n) => planRelease({ ref: `refs/tags/v0.9.2-beta.${n}`, version: '0.9.2' }).artifactPrefix;
+  assert.equal(beta(1), 'DawnTick-0.9.2-beta.1');
+  assert.equal(beta(2), 'DawnTick-0.9.2-beta.2');
+  assert.equal(planRelease({ ref: 'refs/tags/v0.9.2', version: '0.9.2' }).artifactPrefix, 'DawnTick-0.9.2-release');
+
+  const dev = planRelease({ ref: 'refs/heads/dev', version: '0.9.2', dispatchChannel: 'dev', runNumber: 9 });
+  assert.equal(dev.artifactPrefix, `DawnTick-${dev.appVersion}-dev`);
 });
