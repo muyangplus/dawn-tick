@@ -321,3 +321,52 @@ test('课程名带「周」字不当周次行', () => {
   assert.equal(zf?.courseName, '周易');
   assert.deepEqual(zf?.weeks, [3, 4, 5, 6, 7, 8, 9, 10]);
 });
+
+/** 强智式星期表头表格：第 1 行标签为第1节，周一放给定内容。 */
+function firstPeriodCell(cell: string, totalWeeks = 20) {
+  return extractTimetableFromHtml(
+    `<table><tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th></tr><tr><td>第1节</td><td>${cell}</td><td></td><td></td></tr></table>`,
+    { totalWeeks },
+  );
+}
+
+test('格内节次只认「节」前的数字，不把周次当节次', () => {
+  const bracket = firstPeriodCell('大学物理<br>李四<br>1-16(周)[03-04节]<br>教A101').schedules;
+  assert.equal(bracket.length, 1);
+  assert.deepEqual([bracket[0]?.periodStart, bracket[0]?.periodEnd, bracket[0]?.weeks.length], [3, 4, 16]);
+
+  const spaced = firstPeriodCell('大学物理<br>李四<br>1-16周 3-4节<br>教A101').schedules[0];
+  assert.deepEqual([spaced?.periodStart, spaced?.periodEnd, spaced?.weeks.length], [3, 4, 16]);
+
+  const energy = firstPeriodCell('节能技术<br>李四<br>1-16周<br>教A101').schedules[0];
+  assert.deepEqual([energy?.periodStart, energy?.periodEnd, energy?.weeks.length], [1, 1, 16], '「节能」不是节次');
+});
+
+test('网页一格两门课：正方课程块与分隔线都拆开', () => {
+  const block = (name: string, weeks: string): string =>
+    `<div class="timetable_con"><span class="title">${name}</span><p>${weeks}</p><p>教A101</p></div>`;
+  const grid = extractTimetableFromHtml(
+    `<table id="kbgrid_table_0"><tr><td id="1-1" rowspan="2">${block('高等数学', '(1-2节)1-8周')}${block('大学物理', '(1-2节)9-16周')}</td></tr></table>`,
+    { totalWeeks: 20 },
+  );
+  assert.deepEqual(
+    grid.schedules.map((item) => [item.courseName, item.weeks[0], item.weeks.at(-1), item.periodStart, item.periodEnd]),
+    [['高等数学', 1, 8, 1, 2], ['大学物理', 9, 16, 1, 2]],
+  );
+
+  const ruled = firstPeriodCell('高等数学<br>张三<br>1-8周<br>教A101<hr>大学物理<br>李四<br>9-16周<br>教B202').schedules;
+  assert.deepEqual(ruled.map((item) => [item.courseName, item.room]), [['高等数学', '教A101'], ['大学物理', '教B202']]);
+});
+
+test('网页周次截到学期周数，认不出的给提示', () => {
+  assert.deepEqual(firstPeriodCell('高等数学<br>17-24周', 25).schedules[0]?.weeks, [17, 18, 19, 20, 21, 22, 23, 24]);
+  assert.deepEqual(firstPeriodCell('高等数学<br>10-24周', 16).schedules[0]?.weeks, [10, 11, 12, 13, 14, 15, 16]);
+  const unread = firstPeriodCell('高等数学<br>张三<br>0周<br>教A101', 16);
+  assert.equal(unread.schedules[0]?.weeks.length, 16);
+  assert.ok(unread.warnings.some((item) => item.includes('高等数学')), unread.warnings.join('；'));
+});
+
+test('花括号里的周次', () => {
+  assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周}<br>张三').schedules[0]?.weeks, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周|双周}<br>张三').schedules[0]?.weeks, [2, 4, 6, 8]);
+});
