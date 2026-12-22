@@ -108,7 +108,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由 Web 层解析。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
+| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由 Web 层解析。内容经进程内的 `SchoolPayloadHolder` 交接（不走 Activity 结果，避开约 1 MB 的传输上限），取走即清空；`target=_blank` 的 http(s) 地址转到当前窗口打开，其他协议拦截。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
 | `available` | 无 | `platform?: string`、`supported?: boolean` | 当前平台是否支持内嵌窗口；安卓恒为 `{ platform: "android", supported: true }` |
 
 ## 3. DawnTickWidget
