@@ -19,11 +19,13 @@ export interface TimetableInput {
   /** 同一时段内相邻两节的间隔（分钟） */
   breakMinutes: number;
   blocks: readonly TimeBlockInput[];
+  /** 第一节的编号，默认 1 */
+  firstPeriodNo?: number;
 }
 
-/** 每节时长的可接受范围（分钟）：与 `generatePeriods` / `reflowPeriods` 同一口径 */
 /** 一天最多的节次数：节次表、排课、调课、导入共用这一个上限。 */
 export const MAX_PERIODS = 40;
+/** 每节时长的可接受范围（分钟）：与 `generatePeriods` / `reflowPeriods` 同一口径 */
 export const PERIOD_DURATION_MIN = 10;
 export const PERIOD_DURATION_MAX = 240;
 /** 课间间隔的可接受范围（分钟）：同上 */
@@ -58,6 +60,28 @@ export function formatClock(totalMinutes: number): string {
 
 export function addMinutes(time: string, minutes: number): string {
   return formatClock(parseClock(time) + minutes);
+}
+
+/**
+ * 由开始分钟数与时长得出一节的起止时刻。节次只存 HH:MM、没有日期，过零点会变成「结束早于开始」，所以直接拒绝；
+ * 库里与备份里已有的跨零点节次不经过这里，照常读取与导入。
+ */
+export function periodClock(
+  periodNo: number,
+  startMinutes: number,
+  durationMinutes: number,
+): { startTime: string; endTime: string } {
+  if (startMinutes + durationMinutes >= 1440) {
+    throw new Error(`第 ${periodNo} 节的下课时间会过零点，请减少节数或把上课时间提前`);
+  }
+  return { startTime: formatClock(startMinutes), endTime: formatClock(startMinutes + durationMinutes) };
+}
+
+/** 一节的结束分钟数：旧数据里跨零点的节次按次日计，接着往后排时才能认出已经过了零点。 */
+export function periodEndMinutes(startTime: string, endTime: string): number {
+  const start = parseClock(startTime);
+  const end = parseClock(endTime);
+  return end <= start ? end + 1440 : end;
 }
 
 /** 由起止时间推算单节时长；任一端不是完整时刻或时长不为正时返回 null。 */
@@ -246,25 +270,28 @@ export function generatePeriods(input: TimetableInput): GeneratedPeriod[] {
     throw new Error(`课间间隔需在 ${PERIOD_BREAK_MIN} 到 ${PERIOD_BREAK_MAX} 分钟之间`);
   }
 
+  // 节数先算总数：超上限比过零点更该先告诉用户
+  const counts = input.blocks.map((block) => Math.max(0, Math.min(20, Math.round(block.count))));
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total === 0) throw new Error('至少需要一个时段且节数大于零');
+  if (total > MAX_PERIODS) throw new Error(`节次不能超过 ${MAX_PERIODS} 节`);
+
   const periods: GeneratedPeriod[] = [];
-  let periodNo = 1;
-  for (const block of input.blocks) {
-    const count = Math.max(0, Math.min(20, Math.round(block.count)));
+  let periodNo = input.firstPeriodNo ?? 1;
+  for (const [blockIndex, block] of input.blocks.entries()) {
+    const count = counts[blockIndex] as number;
     if (count === 0) continue;
     let cursor = parseClock(block.startTime);
     for (let index = 0; index < count; index += 1) {
       periods.push({
         periodNo,
-        startTime: formatClock(cursor),
-        endTime: formatClock(cursor + duration),
+        ...periodClock(periodNo, cursor, duration),
         section: block.section,
       });
       periodNo += 1;
       cursor += duration + gap;
     }
   }
-  if (periods.length === 0) throw new Error('至少需要一个时段且节数大于零');
-  if (periods.length > MAX_PERIODS) throw new Error(`节次不能超过 ${MAX_PERIODS} 节`);
   return periods;
 }
 
@@ -303,6 +330,7 @@ export function regenerateSections(
     const fresh = generatePeriods({
       durationMinutes: input.durationMinutes,
       breakMinutes: input.breakMinutes,
+      firstPeriodNo: first.periodNo,
       blocks: [{ section, startTime: first.startTime, count: group.length }],
     });
     group.forEach((period, index) => {
@@ -378,7 +406,8 @@ export function reflowPeriods(
 
   let cursor = parseClock(anchor.start);
   for (const period of sorted.slice(anchorIndex)) {
-    result.push({ periodNo: period.periodNo, start: formatClock(cursor), end: formatClock(cursor + duration) });
+    const { startTime, endTime } = periodClock(period.periodNo, cursor, duration);
+    result.push({ periodNo: period.periodNo, start: startTime, end: endTime });
     cursor += duration + gap;
   }
   return result;
@@ -395,8 +424,9 @@ export function nextPeriod(
   if (last === undefined) {
     return { periodNo: 1, startTime: '08:00', endTime: addMinutes('08:00', duration), section: 'am' };
   }
-  const start = addMinutes(last.endTime, Math.max(0, Math.round(breakMinutes)));
-  return { periodNo: last.periodNo + 1, startTime: start, endTime: addMinutes(start, duration), section: sectionOf(start) };
+  const start = periodEndMinutes(last.startTime, last.endTime) + Math.max(0, Math.round(breakMinutes));
+  const clock = periodClock(last.periodNo + 1, start, duration);
+  return { periodNo: last.periodNo + 1, ...clock, section: sectionOf(clock.startTime) };
 }
 
 export function sectionOf(time: string): PeriodSection {

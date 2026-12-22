@@ -7,13 +7,15 @@ import {
   openDataDirectory,
   readStorageInfo,
   saveStoragePath,
+  type ExistingDatabaseChoice,
   type StorageInfo,
 } from '../../storage-config.ts';
 import { walEnabledByDefault } from '../../db/journal.ts';
-import { registerPendingRestart } from '../../pending-restart.ts';
+import { clearPendingRestartSource, registerPendingRestart } from '../../pending-restart.ts';
 import { useAction } from '../../lib/action.ts';
 import { fail } from '../../copy/common.ts';
 import { Button } from '../../components/ui/button.tsx';
+import { Dialog, DialogContent, DialogFooter } from '../../components/ui/dialog.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine, type StatusMessage } from '../../components/ui/status-line.tsx';
@@ -58,6 +60,8 @@ export function StorageCard({
   const [storagePathInput, setStoragePathInput] = useState('');
   const [storageMessage, setStorageMessage] = useState<StatusMessage | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
+  /** 目标位置已有数据库，等用户选怎么处理 */
+  const [existingTarget, setExistingTarget] = useState<{ path: string; info: StorageInfo } | null>(null);
   const storageAction = useAction();
   const platform = detectPlatform();
   const portableStorage = storageInfo?.portable === true;
@@ -76,24 +80,34 @@ export function StorageCard({
   }, []);
 
   /** 保存存储位置：成功后要重启才生效。 */
-  async function saveStorage(path: string): Promise<void> {
+  async function saveStorage(path: string, existing?: ExistingDatabaseChoice): Promise<void> {
     setStorageError(null);
     setStorageMessage(null);
+    setExistingTarget(null);
     const result = await storageAction.run({
       scope: 'storage',
       label: copy.saving,
       fail: false,
       task: async () => {
-        const saved = await saveStoragePath(path);
-        if (saved.info === null) {
-          toast.error(fail(copy.saveWhat, saved.error, copy.saveNext));
+        const { info, error } = await saveStoragePath(path, existing);
+        if (info === null) {
+          toast.error(fail(copy.saveWhat, error, copy.saveNext));
           return;
         }
-        setStorageInfo(saved.info);
-        setStoragePathInput(saved.info.customPath);
-        const copied = saved.info.copied.length;
-        setStorageMessage(said(copy.saved(copied)));
-        toast.success(copy.savedTo(saved.info.dir, copied));
+        if (info.needsChoice) {
+          setExistingTarget({ path, info });
+          return;
+        }
+        setStorageInfo(info);
+        setStoragePathInput(info.customPath);
+        if (info.activeDir === info.dir) {
+          // 改回了正在用的位置：没有要搬的数据，也不用重启
+          setStorageMessage(said(copy.savedCurrent));
+          clearPendingRestartSource('storage-path');
+          return;
+        }
+        setStorageMessage(said(existing === 'use' ? copy.savedUse : copy.saved));
+        toast.success(copy.savedTo(info.dir));
         // 存储位置要重启才生效：只登记，不在这里渲染提示与按钮
         registerPendingRestart('storage-path');
       },
@@ -180,6 +194,45 @@ export function StorageCard({
                 )}
               </span>
             )}
+            <Dialog
+              open={existingTarget !== null}
+              onOpenChange={(open) => {
+                if (!open) setExistingTarget(null);
+              }}
+            >
+              <DialogContent
+                title={copy.existingTitle}
+                description={
+                  existingTarget === null
+                    ? ''
+                    : copy.existingDescription(existingTarget.info.dbFile, Math.round(existingTarget.info.dbBytes / 1024))
+                }
+              >
+                <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-ink" data-role="storage-existing">
+                  <li>{copy.existingUseHint}</li>
+                  <li>{copy.existingReplaceHint}</li>
+                </ul>
+                <DialogFooter>
+                  <Button variant="ghost" onClick={() => setExistingTarget(null)}>
+                    {copy.existingCancelButton}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    data-role="storage-existing-replace"
+                    onClick={() => void saveStorage(existingTarget?.path ?? '', 'replace')}
+                  >
+                    {copy.existingReplaceButton}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    data-role="storage-existing-use"
+                    onClick={() => void saveStorage(existingTarget?.path ?? '', 'use')}
+                  >
+                    {copy.existingUseButton}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
             {storageError !== null && (
               <StatusLine dataRole="storage-error" tone="danger">
                 {storageError}

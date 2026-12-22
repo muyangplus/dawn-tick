@@ -1,5 +1,6 @@
 import { dayOfWeek as nextDayOfWeek } from '@dawn-tick/core';
 import { formatMonthDayRange } from '../lib/dates.ts';
+import { moveRecordOf } from '../screens/timetable/lesson-adjustment.ts';
 import type { AdjustTarget } from '../components/adjust-dialog.tsx';
 import type { AppData, CourseDetail, LessonCell } from '../data.ts';
 
@@ -20,10 +21,11 @@ export function formatWindowRange(data: AppData): string {
 /** 按当天课次还原课程卡信息：时间线课次不是周视图格子，详情与周视图共用同一份数据。 */
 export function lessonCellOf(data: AppData, target: AdjustTarget): LessonCell {
   const occurrence = (data.lessonsByDate.get(target.date) ?? []).find(
-    (item) => item.scheduleId === target.scheduleId,
+    (item) => item.scheduleId === target.scheduleId && item.periodStart === target.periodStart,
   );
   const periodStart = occurrence?.periodStart ?? target.periodStart;
   const periodEnd = occurrence?.periodEnd ?? target.periodEnd;
+  const moved = moveRecordOf(data.reschedules, { scheduleId: target.scheduleId, date: target.date, periodStart });
   const slotOf = (period: number): string =>
     data.slots.find((slot) => slot.period_no === period)?.start_time ?? '';
   const endSlotOf = (period: number): string =>
@@ -45,7 +47,8 @@ export function lessonCellOf(data: AppData, target: AdjustTarget): LessonCell {
     holiday: data.holidayLabels.has(target.date),
     cancelled: false,
     movedOut: false,
-    movedIn: false,
+    movedIn: moved !== undefined,
+    ...(moved === undefined ? {} : { adjustId: moved.id }),
     lab: false,
   };
 }

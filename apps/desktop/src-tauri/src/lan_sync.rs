@@ -39,6 +39,8 @@ const PAIR_FAILURE_LIMIT: u32 = 10;
 const PAIR_FAILURE_WINDOW_MS: u64 = 10 * 60 * 1000;
 /// accept 轮询间隔（非阻塞监听 + 运行标志）。
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
+/// accept 报错后的停顿：错误持续出现时不空转、不刷日志。
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(500);
 
 /// 监听地址，返回给 TS 拼配对码与提示文案。
 ///
@@ -215,6 +217,12 @@ fn accept_loop(listener: TcpListener, shared: Shared) {
     while shared.running.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((mut stream, remote)) => {
+                // Windows 上接受到的 socket 沿用监听 socket 的非阻塞属性，读写超时随之失效：
+                // 请求体晚到一个包就读失败，大响应写一半就断
+                if let Err(error) = stream.set_nonblocking(false) {
+                    crate::log_warn("sync", format!("连接切回阻塞模式失败，已放弃 error={error}"));
+                    continue;
+                }
                 if shared.active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
                     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
                     write_json(&mut stream, 503, &error_body("busy", crate::copy::lan_sync::BUSY_CONNECTIONS));
@@ -231,7 +239,11 @@ fn accept_loop(listener: TcpListener, shared: Shared) {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(ACCEPT_POLL);
             }
-            Err(_) => break,
+            // 对端在 accept 之前重置连接等偶发错误：记下来继续监听，只有 stop() 才结束循环
+            Err(error) => {
+                crate::log_warn("sync", format!("接受局域网连接失败，继续监听 error={error}"));
+                std::thread::sleep(ACCEPT_ERROR_BACKOFF);
+            }
         }
     }
 }
@@ -834,6 +846,33 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
         assert!(response.contains("{\"token\":\"abc\"}"), "{response}");
         assert!(!response.contains("Access-Control-Allow-Origin"), "不再给浏览器跨域许可：{response}");
+        server.stop();
+    }
+
+    /// 手机端常把请求头和请求体分两个包发出，中间隔几百毫秒。
+    #[test]
+    fn body_in_later_packet_is_read() {
+        let server = LanSyncServer::start_on(Ipv4Addr::LOCALHOST).expect("应能监听环回地址");
+        let address = server.address();
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(&address).expect("应能连上本机监听");
+            stream.set_read_timeout(Some(Duration::from_secs(5))).expect("应能设置读超时");
+            let head = format!("POST /import HTTP/1.1\r\nHost: {address}\r\nContent-Length: 11\r\n\r\n");
+            for part in [head.as_str(), "{\"a\":", "\"课\"}"] {
+                stream.write_all(part.as_bytes()).expect("应能写出请求");
+                stream.flush().unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            let mut response = String::new();
+            stream.read_to_string(&mut response).expect("应能读到响应");
+            response
+        });
+        let request = wait_for_request(&server);
+        assert_eq!(request.path, "/import");
+        assert_eq!(request.body, "{\"a\":\"课\"}");
+        server.respond(request.id, 200, "{}".to_string()).expect("应能回写");
+        let response = client.join().expect("客户端线程应结束");
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
         server.stop();
     }
 

@@ -1,7 +1,7 @@
 import { plusMinutesText } from '@dawn-tick/core';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
-import { ADVANCE_OPTIONS } from '../todo-form-model.ts';
+import { advanceChoices } from '../todo-form-model.ts';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
@@ -10,6 +10,7 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
   const { kind: current, dueDate, dueTime, advance, customTime, startTime, endTime } = form;
   const isExam = current === 'exam';
   const isLab = current === 'lab';
+  const choices = advanceChoices(advance);
   return (
     <>
       <div className="flex flex-wrap gap-3">
@@ -55,12 +56,12 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
           </>
         )}
         <Field label={todoFormCopy.advanceLabel}>
-          <Select value={advance} onValueChange={(value) => update({ advance: value })}>
+          <Select value={advance} onValueChange={(value) => update({ advance: value, advanceTouched: true })}>
             <SelectTrigger aria-label={isExam ? todoFormCopy.advanceAriaExam : todoFormCopy.advanceAria}>
-              {ADVANCE_OPTIONS.find((item) => item.id === advance)?.label ?? todoFormCopy.advance.day}
+              {choices.find((item) => item.id === advance)?.label ?? todoFormCopy.advance.day}
             </SelectTrigger>
             <SelectContent>
-              {ADVANCE_OPTIONS.map((item) => (
+              {choices.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
                   {item.label}
                 </SelectItem>

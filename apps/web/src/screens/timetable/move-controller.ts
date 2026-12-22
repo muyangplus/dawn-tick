@@ -5,11 +5,14 @@ import {
   createSchedule,
   dateWallClockToEpoch,
   dayOfWeek,
+  deleteEvent,
+  listReschedules,
   rangesOverlap,
   truncateScheduleWeeks,
   updateSchedule,
   weekOfDate,
   weeksIntersect,
+  type EventRow,
   type ManagedCourse,
   type ManagedSchedule,
   type SemesterRow,
@@ -17,6 +20,7 @@ import {
   type TimeSlotRow,
 } from '@dawn-tick/core';
 import { dayRangeOf } from '../../lib/day-nav.ts';
+import { periodClockOf } from '../../lib/period-clock.ts';
 import { weekDateOf } from '../../data.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
@@ -73,6 +77,52 @@ export function semesterDateError(semester: SemesterRow | null, date: string, la
   return null;
 }
 
+/** 调休上课日 → 按星期几上课；原日期校验用它认出补课日。 */
+export function makeupDaysOf(events: readonly EventRow[]): Map<string, number> {
+  const days = new Map<string, number>();
+  for (const row of events) {
+    if (row.type !== 'makeup' || row.deleted_at !== null || row.on_date === null || row.as_day_of_week === null) continue;
+    days.set(row.on_date, row.as_day_of_week);
+  }
+  return days;
+}
+
+/** 某排课在这一天是否有课：周次与星期都对得上；补课日按它顶替的星期算。 */
+export function hasLessonOn(
+  semester: SemesterRow,
+  schedule: Pick<ManagedSchedule, 'dayOfWeek' | 'weeks'>,
+  date: string,
+  makeupDays?: ReadonlyMap<string, number>,
+): boolean {
+  const day = makeupDays?.get(date) ?? dayOfWeek(date);
+  return day === schedule.dayOfWeek && schedule.weeks.includes(weekOfDate(date, semester.start_date));
+}
+
+/** 原日期校验：在学期内，且那天确实有这节课。 */
+function sourceDateError(
+  semester: SemesterRow,
+  schedule: ManagedSchedule,
+  date: string,
+  makeupDays?: ReadonlyMap<string, number>,
+): string | null {
+  const error = semesterDateError(semester, date, adjustCopy.sourceDateLabel);
+  if (error !== null) return error;
+  return hasLessonOn(semester, schedule, date, makeupDays) ? null : adjustCopy.noLessonOnSource(date);
+}
+
+/**
+ * 写一条停课 / 调课记录并删掉同一课次的旧记录：同一「排课 + 原日期」只留最新一条。
+ * 先写后删，写失败时旧记录还在。
+ */
+export async function writeReschedule(
+  storage: Storage,
+  input: Parameters<typeof createReschedule>[1],
+): Promise<void> {
+  const previous = await listReschedules(storage, input.refScheduleId, input.onDate);
+  await createReschedule(storage, input);
+  for (const row of previous) await deleteEvent(storage, String(row['id']));
+}
+
 /** 冲突判定：目标位置已有的课。week 为 null 表示不限周次（每周生效）。 */
 export function overlapAt(
   courses: readonly ManagedCourse[],
@@ -122,6 +172,8 @@ export interface MoveInput {
   targetWeek: string;
   periodStart: number;
   periodEnd: number;
+  /** 调休上课日，见 `makeupDaysOf` */
+  makeupDays?: ReadonlyMap<string, number>;
 }
 
 /** 改期：先做溢出/同位置/跨周校验，再给出要落库的计划；不写库。 */
@@ -163,6 +215,9 @@ export function planMove(input: MoveInput): MovePlanResult {
   }
 
   // 这一次 / 指定周 / 指定日期：都只改原日期这一次课
+  if (!hasLessonOn(semester, schedule, input.sourceDate, input.makeupDays)) {
+    return { ok: false, message: adjustCopy.noLessonOnSource(input.sourceDate) };
+  }
   let finalDate = input.newDate;
   if (input.scope === 'week') {
     const wanted = Number(input.targetWeek);
@@ -216,7 +271,7 @@ export async function applyMove(storage: Storage, plan: MovePlan, input: MoveWri
     });
     return;
   }
-  await createReschedule(storage, {
+  await writeReschedule(storage, {
     userId: input.userId,
     semesterId: input.semesterId,
     refScheduleId: plan.scheduleId,
@@ -231,16 +286,17 @@ export async function applyMove(storage: Storage, plan: MovePlan, input: MoveWri
   });
 }
 
-/** 停课校验：只看原日期是否落在学期内。 */
+/** 停课校验：原日期在学期内且那天有这节课。 */
 export function planCancel(input: {
   semester: SemesterRow | null;
   schedule: ManagedSchedule | undefined;
   sourceDate: string;
+  makeupDays?: ReadonlyMap<string, number>;
 }): MovePlanResult {
   if (input.semester === null || input.schedule === undefined) {
     return { ok: false, message: adjustCopy.pickCancelSource };
   }
-  const error = semesterDateError(input.semester, input.sourceDate, adjustCopy.sourceDateLabel);
+  const error = sourceDateError(input.semester, input.schedule, input.sourceDate, input.makeupDays);
   if (error !== null) return { ok: false, message: error };
   return {
     ok: true,
@@ -340,6 +396,26 @@ export function planCancelBatch(input: {
   return { ok: true, entries, truncations, endWeek };
 }
 
+/** 截掉的周次上的停课与调课记录：原课次没有了，调到别的日子的那次也不再上。 */
+async function reschedulesAfter(
+  storage: Storage,
+  semester: SemesterRow,
+  truncation: CancelTruncation,
+): Promise<string[]> {
+  const last = Math.max(0, ...truncation.keepWeeks);
+  const events = await storage.collection<EventRow>('events').getAll();
+  return events
+    .filter(
+      (row) =>
+        row.deleted_at === null &&
+        row.type === 'reschedule' &&
+        row.ref_schedule_id === truncation.scheduleId &&
+        row.on_date !== null &&
+        weekOfDate(row.on_date, semester.start_date) > last,
+    )
+    .map((row) => row.id);
+}
+
 /** 落库：逐条写停课记录，结课时再截短排课。返回写入的停课条数。 */
 export async function applyCancelBatch(
   storage: Storage,
@@ -347,7 +423,7 @@ export async function applyCancelBatch(
   input: { userId: string; semesterId: string; courseName: string; totalWeeks: number },
 ): Promise<number> {
   for (const entry of plan.entries) {
-    await createReschedule(storage, {
+    await writeReschedule(storage, {
       userId: input.userId,
       semesterId: input.semesterId,
       refScheduleId: entry.scheduleId,
@@ -356,8 +432,14 @@ export async function applyCancelBatch(
       title: adjustCopy.cancelRecordTitle(input.courseName),
     });
   }
+  const semester = await storage.collection<SemesterRow>('semesters').get(input.semesterId);
   for (const truncation of plan.truncations ?? []) {
-    await truncateScheduleWeeks(storage, { ...truncation, totalWeeks: input.totalWeeks });
+    const orphans = semester === undefined ? [] : await reschedulesAfter(storage, semester, truncation);
+    await truncateScheduleWeeks(storage, {
+      ...truncation,
+      dropEventIds: [...new Set([...truncation.dropEventIds, ...orphans])],
+      totalWeeks: input.totalWeeks,
+    });
   }
   return plan.entries.length;
 }
@@ -368,7 +450,7 @@ export async function applyCancel(
   plan: MovePlan,
   input: MoveWriteInput,
 ): Promise<void> {
-  await createReschedule(storage, {
+  await writeReschedule(storage, {
     userId: input.userId,
     semesterId: input.semesterId,
     refScheduleId: plan.scheduleId,
@@ -415,19 +497,11 @@ export interface ExamInput {
   note: string;
   slots: readonly TimeSlotRow[];
   timeZone: string;
+  makeupDays?: ReadonlyMap<string, number>;
 }
 
 /** 节次对应的起止钟点：缺这一节时返回 null，由调用方给出可读的错误。 */
-export function examClockOf(
-  slots: readonly TimeSlotRow[],
-  periodStart: number,
-  periodEnd: number,
-): { startTime: string; endTime: string } | null {
-  const start = slots.find((slot) => slot.period_no === periodStart);
-  const end = slots.find((slot) => slot.period_no === periodEnd);
-  if (start === undefined || end === undefined) return null;
-  return { startTime: start.start_time, endTime: end.end_time };
-}
+export const examClockOf = periodClockOf;
 
 /** 改为考试：校验日期/节次并算出要落库的考试；不写库。 */
 export function planExam(input: ExamInput): ExamPlanResult {
@@ -438,7 +512,7 @@ export function planExam(input: ExamInput): ExamPlanResult {
   if (!periodsValid(input.periodStart, input.periodEnd)) {
     return { ok: false, message: adjustCopy.invalidPeriods };
   }
-  const sourceError = semesterDateError(semester, input.sourceDate, adjustCopy.sourceDateLabel);
+  const sourceError = sourceDateError(semester, schedule, input.sourceDate, input.makeupDays);
   if (sourceError !== null) return { ok: false, message: sourceError };
   const targetError = semesterDateError(semester, input.date, adjustCopy.examDateLabel);
   if (targetError !== null) return { ok: false, message: targetError };
@@ -490,7 +564,7 @@ export async function applyExam(
     asDayOfWeek: plan.dayOfWeek,
     showInTimetable: true,
   });
-  await createReschedule(storage, {
+  await writeReschedule(storage, {
     userId: input.userId,
     semesterId: input.semesterId,
     refScheduleId: plan.scheduleId,

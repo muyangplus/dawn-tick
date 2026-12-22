@@ -52,6 +52,13 @@ PUBLISH_VERSION_JSON_REQUIRED = [
 ]
 
 
+# 产物名前缀只由 plan.mjs 计算（-beta.N 标签带序号），工作流不自己拼
+PUBLISH_ARTIFACT_NAME_REQUIRED = [
+    'artifactPrefix: ${{ steps.compute.outputs.artifactPrefix }}',
+    'SUFFIX="${ARTIFACT_PREFIX:?',
+]
+
+
 def check_publish_notes(text: str) -> list:
     problems = [f'publish.yml 缺少发布说明比较基准的约束: {item}' for item in PUBLISH_NOTES_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少 Full Changelog 链接: {item}' for item in PUBLISH_FULL_CHANGELOG_REQUIRED if item not in text]
@@ -61,6 +68,7 @@ def check_publish_notes(text: str) -> list:
     problems += [f'publish.yml 滚动发布不应先删除: {item}' for item in PUBLISH_ROLLING_FORBIDDEN if item in text]
     problems += [f'publish.yml 便携包说明缺少: {item}' for item in PUBLISH_PORTABLE_README_REQUIRED if item not in text]
     problems += [f'publish.yml 便携包说明写错数据目录: {item}' for item in PUBLISH_PORTABLE_README_FORBIDDEN if item in text]
+    problems += [f'publish.yml 产物名没有取自 plan 的前缀: {item}' for item in PUBLISH_ARTIFACT_NAME_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少更新兜底清单的约束: {item}' for item in PUBLISH_VERSION_JSON_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少 assets 仓库同步的约束: {item}' for item in PUBLISH_ASSETS_REQUIRED if item not in text]
     problems += [f'publish.yml 仍在 CI 里直连 Gitee（已改为 assets 仓库 + Gitee 镜像）: {item}' for item in PUBLISH_ASSETS_FORBIDDEN if item in text]

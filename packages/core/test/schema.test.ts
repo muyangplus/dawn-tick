@@ -96,7 +96,7 @@ test('DDL 建表与约束', async () => {
       user_id: USER_ID,
       target_type: 'course',
       target_id: 'c-1',
-      advance_minutes: 1441,
+      advance_minutes: 10081,
       created_at: NOW,
       updated_at: NOW,
     }),

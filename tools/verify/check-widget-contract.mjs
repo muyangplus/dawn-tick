@@ -3,8 +3,8 @@
  * 小组件快照契约检查：TS 接口字段 ↔ Kotlin WidgetStore.kt 的 JSON 键名。
  *
  * 快照由 Web 层写、Android 小组件读，两端各写一份字段名：
- * - TS 契约源：apps/web/src/widget-snapshot.ts 的 WidgetSnapshot / WidgetLesson /
- *   WidgetGridLesson / WidgetExam / WidgetColors 接口（WidgetColors 含卡面底色 surface
+ * - TS 契约源：apps/web/src/widget-snapshot.ts 的 WidgetSnapshot / WidgetDay /
+ *   WidgetLesson / WidgetGridLesson / WidgetExam / WidgetColors 接口（WidgetColors 含卡面底色 surface
  *   与强调色 accent，danger 为 A-15 兼容字段）；
  * - Kotlin 读取端：apps/mobile/android/app/src/main/java/com/dawntick/app/widget/WidgetStore.kt
  *   里 `xxx.optString("key")` 一类的 JSON 键名。
@@ -29,6 +29,7 @@ const KOTLIN_FILE = join(
  */
 const GROUPS = [
   { type: 'WidgetSnapshot', withRootKeys: true },
+  { type: 'WidgetDay', withRootKeys: false },
   { type: 'WidgetLesson', withRootKeys: false },
   { type: 'WidgetGridLesson', withRootKeys: false },
   { type: 'WidgetExam', withRootKeys: false },

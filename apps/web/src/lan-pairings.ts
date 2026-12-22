@@ -266,6 +266,22 @@ export function findLanPairingByPeer(
   return pairings.find((item) => item.host === peer.host && item.port === peer.port) ?? null;
 }
 
+/** 会话与配对记录是否同一台：令牌相同即是（换 IP / 端口不影响），令牌已换过时按地址认。 */
+export function sessionMatchesPairing(session: LanSession, pairing: LanPairing): boolean {
+  return (
+    session.token === pairing.token ||
+    (session.peer.host === pairing.host && session.peer.port === pairing.port)
+  );
+}
+
+/** 按会话找记录：先认令牌，再认地址。 */
+export function findLanPairingBySession(
+  pairings: readonly LanPairing[],
+  session: LanSession,
+): LanPairing | null {
+  return pairings.find((item) => item.token === session.token) ?? findLanPairingByPeer(pairings, session.peer);
+}
+
 /** 更新最近同步时间：同步成功也算「见到了对方」。 */
 export function markLanPairingSynced(
   pairings: readonly LanPairing[],
@@ -327,6 +343,19 @@ export function updateLanPairingAddress(
         }
       : item,
   );
+}
+
+/** 把 UDP 发现更新过的地址与设备标识并进最新列表：令牌不动，已移除的记录不加回来。 */
+export function mergeDiscoveredPairings(
+  pairings: readonly LanPairing[],
+  discovered: readonly LanPairing[],
+): LanPairing[] {
+  return pairings.map((item) => {
+    const found = discovered.find((entry) => entry.id === item.id);
+    if (found === undefined) return item;
+    const { deviceId, name, discoveryName, host, port, lastSeen } = found;
+    return { ...item, deviceId, name, discoveryName, host, port, lastSeen };
+  });
 }
 
 /** 配对记录 → 传输会话。 */

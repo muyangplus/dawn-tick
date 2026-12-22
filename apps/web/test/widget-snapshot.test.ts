@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS } from '@dawn-tick/core';
+import { DEFAULT_SETTINGS, type SemesterRow } from '@dawn-tick/core';
+import { semesterRow } from '@dawn-tick/core/testing';
 import {
   WIDGET_TRANSPARENT_ALPHA,
   buildWidgetColors,
@@ -300,4 +301,37 @@ test('A13 一周概览只含本周实际要上的课：别周虚线课、已调�
     snapshot.grid.map((item) => item.dayOfWeek),
     [1],
   );
+});
+
+test('D1 快照带从今天起连续 7 天，没课的日子也在，课按时间排', () => {
+  // 2026-09-26 是第 3 周的周六；跨月跨周都要接上
+  const late = occurrenceOf({ scheduleId: 's-late', courseName: '晚课', date: '2026-09-28', startAt: 3000, endAt: 4000 });
+  const early = occurrenceOf({ scheduleId: 's-early', courseName: '早课', date: '2026-09-28', startAt: 1000, endAt: 2000 });
+  const data = appData({
+    today: '2026-09-26',
+    semester: semesterRow({ start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow,
+    lessonsByDate: new Map([['2026-09-28', [late, early]], ['2026-10-03', [early]]]),
+  });
+  const { days } = buildWidgetSnapshot(data, DEFAULT_SETTINGS, 42);
+  assert.deepEqual(
+    days.map((day) => [day.date, day.week, day.lessons.map((item) => item.title)]),
+    [
+      ['2026-09-26', 3, []],
+      ['2026-09-27', 3, []],
+      ['2026-09-28', 4, ['早课', '晚课']],
+      ['2026-09-29', 4, []],
+      ['2026-09-30', 4, []],
+      ['2026-10-01', 4, []],
+      ['2026-10-02', 4, []],
+    ],
+  );
+});
+
+test('D1 开学前按第 1 周，没有学期时沿用当前周', () => {
+  const semester = semesterRow({ start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow;
+  const before = buildWidgetSnapshot(appData({ today: '2026-08-30', semester }), DEFAULT_SETTINGS, 42);
+  assert.ok(before.days.every((day) => day.week === 1));
+  const none = buildWidgetSnapshot(appData({ week: 5 }), DEFAULT_SETTINGS, 42);
+  assert.equal(none.days.length, 7);
+  assert.ok(none.days.every((day) => day.week === 5 && day.lessons.length === 0));
 });

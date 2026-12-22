@@ -64,6 +64,20 @@ const WINDOWS_TIME_ZONES: Record<string, string> = {
   'Coordinated Universal Time': 'UTC',
 };
 
+/** RFC 5545 时长（PT1H40M、P1D、P1W）→ 毫秒；负时长与写法不对返回 null。 */
+function parseIcsDuration(value: string): number | null {
+  const match = /^\+?P(?=[\dT])(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(value.trim());
+  if (match === null) return null;
+  const [weeks, days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0)) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return ((((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000;
+}
+
 function unfold(text: string): string[] {
   const raw = text.replace(/^﻿/, '').split(/\r?\n/);
   const lines: string[] = [];
@@ -242,7 +256,23 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
 
   const first = (name: string): Property | undefined => current?.get(name)?.[0];
 
+  // 单次改期（RECURRENCE-ID）可能写在主事件之前，读完全部事件再统一从主事件里排除
+  const overrides: { uid: string; value: DateValue }[] = [];
+  const masters: ParsedIcsEvent[] = [];
+
   const flush = (): void => {
+    const uid = first('UID')?.value ?? '';
+    const recurrenceRaw = first('RECURRENCE-ID');
+    if (recurrenceRaw !== undefined) {
+      const recurrence = parseIcsValue(recurrenceRaw.value, recurrenceRaw.params, resolveZone);
+      if (recurrence === null) warnings.push(`无法解析 RECURRENCE-ID: ${recurrenceRaw.value}`);
+      else if (uid !== '') overrides.push({ uid, value: recurrence });
+      if (paramOf(recurrenceRaw.params, 'RANGE')?.toUpperCase() === 'THISANDFUTURE') {
+        warnings.push(`「此后全部」的改期只按单次导入: ${unescapeIcsText(first('SUMMARY')?.value ?? uid)}`);
+      }
+    }
+    // 取消的事件不导入；取消的若是某一次，上面已记下要从主事件排除
+    if (first('STATUS')?.value.trim().toUpperCase() === 'CANCELLED') return;
     const startRaw = first('DTSTART');
     const summary = first('SUMMARY');
     if (startRaw === undefined || summary === undefined) {
@@ -256,6 +286,13 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
     }
     const endRaw = first('DTEND');
     const end = endRaw === undefined ? null : parseIcsValue(endRaw.value, endRaw.params, resolveZone);
+    let endEpoch = end?.epoch ?? start.epoch;
+    const durationRaw = first('DURATION');
+    if (end === null && durationRaw !== undefined) {
+      const duration = parseIcsDuration(durationRaw.value);
+      if (duration === null) warnings.push(`无法解析 DURATION: ${durationRaw.value}`);
+      else endEpoch = start.epoch + duration;
+    }
     const rdates: number[] = [];
     for (const property of current?.get('RDATE') ?? []) {
       for (const item of property.value.split(',')) {
@@ -275,20 +312,22 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
     }
     const location = first('LOCATION');
     const description = first('DESCRIPTION');
-    events.push({
-      uid: first('UID')?.value ?? '',
+    const event: ParsedIcsEvent = {
+      uid,
       summary: unescapeIcsText(summary.value),
       location: location === undefined ? null : unescapeIcsText(location.value),
       description: description === undefined ? null : unescapeIcsText(description.value),
       start: start.epoch,
-      end: end?.epoch ?? start.epoch,
+      end: endEpoch,
       allDay: start.date !== null,
       timeZone: start.timeZone,
       rrule: first('RRULE')?.value ?? null,
       rdates,
       exdates,
       exdateDays,
-    });
+    };
+    events.push(event);
+    if (recurrenceRaw === undefined) masters.push(event);
   };
 
   for (const rawLine of unfold(text)) {
@@ -324,7 +363,22 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
     current.set(key, list);
   }
 
+  for (const { uid, value } of overrides) {
+    for (const master of masters) {
+      if (master.uid !== uid) continue;
+      if (value.date !== null) master.exdateDays.push(value.date);
+      else master.exdates.push(value.epoch);
+    }
+  }
+
   return { events, warnings };
+}
+
+/** 没有 RRULE 的事件：首次加 RDATE，去掉被排除的。 */
+function singleDates(event: ParsedIcsEvent): number[] {
+  return [...new Set([event.start, ...event.rdates])].filter(
+    (epoch) => !event.exdates.includes(epoch) && !event.exdateDays.includes(formatDate(epoch, event.timeZone)),
+  );
 }
 
 /** 把 ICS 事件按「课程名 + 星期 + 节次 + 地点」聚合为可写入的排课；多值 BYDAY 拆成多条。 */
@@ -345,7 +399,7 @@ export function icsToSchedules(
     }
     const expanded =
       event.rrule === null
-        ? { dates: [event.start, ...event.rdates.filter((item) => item !== event.start)], warnings: [] }
+        ? { dates: singleDates(event), warnings: [] }
         : expandWeeklyRrule(event.start, event.rrule, {
             rdates: event.rdates,
             exdates: event.exdates,
@@ -387,7 +441,7 @@ export function icsToSchedules(
         existing.weeks.push(week);
       }
     }
-    if (inRange === 0) warnings.push(`事件不在学期范围内: ${event.summary}`);
+    if (inRange === 0 && expanded.dates.length > 0) warnings.push(`事件不在学期范围内: ${event.summary}`);
   }
 
   for (const schedule of merged.values()) schedule.weeks.sort((a, b) => a - b);

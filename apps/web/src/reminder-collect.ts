@@ -1,4 +1,5 @@
 import {
+  REMINDER_ADVANCE_MAX,
   addDays,
   computeReminders,
   formatDate,
@@ -42,7 +43,10 @@ export interface SnoozedDelivery {
   triggerAt: number;
 }
 
-const LOOKAHEAD_DAYS = 7;
+/** 触发时刻的前瞻窗口：安卓一次排完，超过一周没打开应用也不漏 */
+const LOOKAHEAD_DAYS = 14;
+/** 课次要多展开最长提前量，否则提前几天的提醒在课次进入窗口时已经过点 */
+const OCCURRENCE_DAYS = LOOKAHEAD_DAYS + Math.ceil(REMINDER_ADVANCE_MAX / (24 * 60));
 
 export function hashKey(key: string): number {
   let hash = 0;
@@ -101,7 +105,7 @@ function deliveryOf(occurrence: ReminderOccurrence, eventTypes: Map<string, stri
   };
 }
 
-/** 扫描未来 7 天要投递的提醒；已完成条目（events.done = 1）直接过滤掉。 */
+/** 扫描未来 14 天要投递的提醒；已完成条目（events.done = 1）直接过滤掉。 */
 export async function collect(
   storage: Storage,
   semesterId: string,
@@ -111,7 +115,7 @@ export async function collect(
 ): Promise<DeliveryItem[]> {
   const now = window.now ?? Date.now();
   const today = formatDate(now, timeZone);
-  const data = await loadReminderData(storage, semesterId, today, addDays(today, LOOKAHEAD_DAYS));
+  const data = await loadReminderData(storage, semesterId, today, addDays(today, OCCURRENCE_DAYS));
   if (data === undefined) return [];
   const courseIds = new Set(data.occurrences.map((item) => item.courseId));
   const events = new Map(data.events.map((event) => [event.id, event]));
@@ -121,6 +125,8 @@ export async function collect(
     reminders: withGlobalDefaults(data.reminders, defaults, courseIds),
     events: data.events,
     dayKinds: data.dayKinds,
+    semester: data.semester,
+    timeSlots: data.timeSlots,
     timeZone: data.timeZone,
     now,
     ...(defaults.quietHours === undefined ? {} : { quietHours: defaults.quietHours }),

@@ -233,12 +233,13 @@ export async function deleteSnapshot(storage: Storage, entry: SnapshotEntry): Pr
   }
 }
 
-/** 只保留最新的 keep 份，返回删掉的份数。 */
-export async function pruneSnapshots(storage: Storage, keep: number): Promise<number> {
+/** 只保留最新的 keep 份，返回删掉的份数；`protectedId` 是正要恢复的那份，超出份数也不删。 */
+export async function pruneSnapshots(storage: Storage, keep: number, protectedId?: string): Promise<number> {
   const entries = await listSnapshots(storage);
-  const extra = entries.slice(Math.max(1, keep));
+  const extra = entries.slice(Math.max(1, keep)).filter((entry) => entry.id !== protectedId);
   if (extra.length === 0) return 0;
-  if (snapshotKind() === 'file') {
+  // 原生命令只按份数删，要留下指定的一份时逐个删
+  if (snapshotKind() === 'file' && protectedId === undefined) {
     try {
       return (await invokeNative<number>('prune_backups', { keep: Math.max(1, keep) })) ?? 0;
     } catch (cause: unknown) {
@@ -251,6 +252,22 @@ export async function pruneSnapshots(storage: Storage, keep: number): Promise<nu
     if (await deleteSnapshot(storage, entry)) removed += 1;
   }
   return removed;
+}
+
+/**
+ * 覆盖本机数据之前留一份当前状态；留不下来就抛错，调用方不得继续覆盖。
+ * `restoring` 是正要恢复的快照：清理旧快照时跳过它，新快照的时间也不与它相同（id 按毫秒取）。
+ */
+export async function createSafetySnapshot(
+  storage: Storage,
+  keep: number,
+  restoring?: SnapshotEntry,
+): Promise<SnapshotEntry> {
+  const now = restoring === undefined ? Date.now() : Math.max(Date.now(), restoring.createdAt + 1);
+  const entry = await createSnapshot(storage, now);
+  if (entry === null) throw new Error(snapshotsCopy.safetyFailed);
+  await pruneSnapshots(storage, keep, restoring?.id);
+  return entry;
 }
 
 export interface RestoreOutcome {

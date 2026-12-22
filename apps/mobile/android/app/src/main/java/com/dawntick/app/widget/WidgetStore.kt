@@ -3,6 +3,7 @@ package com.dawntick.app.widget
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.dawntick.app.diag.NativeLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -15,6 +16,14 @@ data class WidgetLesson(
     val room: String?,
     val startsAt: Long,
     val endsAt: Long,
+)
+
+/** 某一天的课；没课的日子也有一项。 */
+data class WidgetDay(
+    /** 快照时区的日期 `YYYY-MM-DD`。 */
+    val date: String,
+    val week: Int,
+    val lessons: List<WidgetLesson>,
 )
 
 data class WidgetGridLesson(
@@ -54,11 +63,13 @@ data class WidgetColors(
 data class WidgetSnapshot(
     val updatedAt: Long,
     val week: Int,
-    /** 快照写入时的时区；小组件目前按设备时区渲染，保留字段供后续按快照时区格式化。 */
+    /** 课表时区：日期与时刻都按它换算，见 [WidgetClock.zoneOf]。 */
     val timeZone: String,
     val background: String,
     val colors: WidgetColors?,
-    /** 当前正在进行中的课程，没有进行中的课程时为 null。 */
+    /** 从写入当天起连续 7 天的课；旧快照没有这一列，为空。 */
+    val days: List<WidgetDay>,
+    /** 以下三项是写入时刻的结果，显示时由 [WidgetClock] 按当前时刻重新判断。 */
     val current: WidgetLesson?,
     val next: WidgetLesson?,
     val today: List<WidgetLesson>,
@@ -236,10 +247,17 @@ object WidgetStore {
     private fun parseSnapshot(json: String): WidgetSnapshot {
         val root = JSONObject(json)
 
-        val today = mutableListOf<WidgetLesson>()
-        root.optJSONArray("today")?.let { array ->
+        val days = mutableListOf<WidgetDay>()
+        root.optJSONArray("days")?.let { array ->
             for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { today.add(parseLesson(it)) }
+                val item = array.optJSONObject(index) ?: continue
+                days.add(
+                    WidgetDay(
+                        date = item.optString("date"),
+                        week = item.optInt("week", 0),
+                        lessons = parseLessons(item.optJSONArray("lessons")),
+                    ),
+                )
             }
         }
 
@@ -282,12 +300,18 @@ object WidgetStore {
             timeZone = root.optString("timeZone", ""),
             background = root.optString("background", "light"),
             colors = root.optJSONObject("colors")?.let { parseColors(it) },
+            days = days,
             current = root.optJSONObject("current")?.let { parseLesson(it) },
             next = root.optJSONObject("next")?.let { parseLesson(it) },
-            today = today,
+            today = parseLessons(root.optJSONArray("today")),
             grid = grid,
             exams = exams,
         )
+    }
+
+    private fun parseLessons(array: JSONArray?): List<WidgetLesson> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { parseLesson(it) } }
     }
 
     private fun parseLesson(item: JSONObject): WidgetLesson = WidgetLesson(

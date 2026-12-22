@@ -1,4 +1,16 @@
-import { deleteReminder, formatDate, formatTime, maskToWeeks, setReminder, type EventRow, type Storage } from '@dawn-tick/core';
+import {
+  createEvent,
+  deleteEvent,
+  deleteReminder,
+  formatDate,
+  formatTime,
+  maskToWeeks,
+  MAX_WEEKS,
+  setReminder,
+  type EventRow,
+  type ReminderRow,
+  type Storage,
+} from '@dawn-tick/core';
 import { todoFormCopy } from '../copy/todo-form.ts';
 
 export type EventFormKind = 'todo' | 'homework' | 'exam' | 'lab';
@@ -20,19 +32,24 @@ export function eventTypeFor(kind: EventFormKind, linked: boolean): EventRow['ty
   return linked ? 'todo' : 'temp';
 }
 
-/** 条目已有提醒的提前分钟 → 下拉选项；没有提醒为「不提醒」，不在选项里的取最接近的一项。 */
+/** 不在下拉选项里的提前量：id 带上分钟数，原样显示、原样写回 */
+const CUSTOM_ADVANCE = 'custom:';
+
+/** 条目已有提醒的提前分钟 → 下拉选项；没有提醒为「不提醒」，不在选项里的单独成一项。 */
 export function advanceIdFor(minutes: number | null): string {
-  if (minutes === null) return 'none';
-  let best = ADVANCE_OPTIONS[1]!;
-  for (const option of ADVANCE_OPTIONS) {
-    if (option.minutes < 0) continue;
-    if (Math.abs(option.minutes - minutes) < Math.abs(best.minutes - minutes)) best = option;
-  }
-  return best.id;
+  if (minutes === null || minutes < 0) return 'none';
+  return ADVANCE_OPTIONS.find((option) => option.minutes === minutes)?.id ?? `${CUSTOM_ADVANCE}${minutes}`;
 }
 
 export function advanceMinutesOf(id: string): number {
+  if (id.startsWith(CUSTOM_ADVANCE)) return Number(id.slice(CUSTOM_ADVANCE.length));
   return ADVANCE_OPTIONS.find((item) => item.id === id)?.minutes ?? -1;
+}
+
+/** 下拉里列出的提前量：当前值不在固定选项里时追加一项。 */
+export function advanceChoices(id: string): ReadonlyArray<{ id: string; label: string }> {
+  if (!id.startsWith(CUSTOM_ADVANCE)) return ADVANCE_OPTIONS;
+  return [...ADVANCE_OPTIONS, { id, label: todoFormCopy.advanceCustom(advanceMinutesOf(id)) }];
 }
 
 /** 条目当前生效的提醒提前分钟；没有提醒返回 null。 */
@@ -55,15 +72,48 @@ export async function syncEventReminder(
   eventId: string,
   minutes: number,
 ): Promise<void> {
-  if (minutes >= 0) {
-    await setReminder(storage, { userId, targetType: 'event', targetId: eventId, advanceMinutes: minutes, skipHolidays: true });
+  const rows = (await storage.collection<ReminderRow>('reminders').getAll()).filter(
+    (row) => row.deleted_at === null && row.target_type === 'event' && row.target_id === eventId,
+  );
+  if (minutes < 0) {
+    for (const row of rows) await deleteReminder(storage, row.id);
     return;
   }
-  const rows = await storage.collection<Record<string, unknown>>('reminders').getAll();
-  for (const row of rows) {
-    if (row['deleted_at'] !== null || row['target_type'] !== 'event' || row['target_id'] !== eventId) continue;
-    await deleteReminder(storage, String(row['id']));
+  const current = rows[0];
+  await setReminder(storage, {
+    userId,
+    targetType: 'event',
+    targetId: eventId,
+    advanceMinutes: minutes,
+    // 这里只改提前量：跳过假日、响铃等沿用原提醒
+    ...(current === undefined
+      ? { skipHolidays: true }
+      : {
+          skipHolidays: current.skip_holidays === 1,
+          sound: current.sound === 1,
+          vibrate: current.vibrate === 1,
+          dnd: current.dnd as 0 | 1 | 2,
+          snoozeMinutes: current.snooze_minutes,
+        }),
+  });
+}
+
+/** 新建条目连同提醒：提醒写失败时撤掉刚建的条目，重试不会多出一条。返回条目 id。 */
+export async function createEventWithReminder(
+  storage: Storage,
+  input: Parameters<typeof createEvent>[1],
+  minutes: number,
+): Promise<string> {
+  const id = String((await createEvent(storage, input))['id']);
+  if (minutes < 0) return id;
+  try {
+    await syncEventReminder(storage, input.userId, id, minutes);
+  } catch (cause: unknown) {
+    // 撤销失败也只抛原来的错误：用户要看的是保存为什么没成
+    await deleteEvent(storage, id).catch(() => undefined);
+    throw cause;
   }
+  return id;
 }
 
 /** 待办表单的全部输入。 */
@@ -74,6 +124,8 @@ export interface TodoFormState {
   dueDate: string;
   dueTime: string;
   advance: string;
+  /** 用户改过提前量：编辑时没改就不动原提醒 */
+  advanceTouched: boolean;
   location: string;
   seatNo: string;
   note: string;
@@ -95,12 +147,25 @@ export interface TodoFormState {
 
 const allWeeks = (count: number): number[] => Array.from({ length: count }, (_, index) => index + 1);
 
+/** 新实验默认勾选的周数 */
+const DEFAULT_LAB_WEEKS = 16;
+
+/** 默认周次：前 16 周，学期更短时到学期末。 */
+function defaultLabWeeks(totalWeeks: number | null): number[] {
+  return allWeeks(Math.min(DEFAULT_LAB_WEEKS, totalWeeks ?? DEFAULT_LAB_WEEKS));
+}
+
+/** 周次限制在学期内；不知道总周数时不裁。 */
+export function clampWeeks(weeks: readonly number[], totalWeeks: number | null): number[] {
+  return weeks.filter((week) => week >= 1 && (totalWeeks === null || week <= totalWeeks));
+}
+
 /** 某类型的开关默认值：作业与考试默认开倒计时，作业默认手动确认完成。 */
 export function kindDefaults(kind: EventFormKind): Pick<TodoFormState, 'kind' | 'countdown' | 'manualDone'> {
   return { kind, countdown: kind === 'homework' || kind === 'exam', manualDone: kind === 'homework' };
 }
 
-export function blankTodoForm(kind: EventFormKind, today: string): TodoFormState {
+export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: number | null = null): TodoFormState {
   return {
     ...kindDefaults(kind),
     title: '',
@@ -108,6 +173,7 @@ export function blankTodoForm(kind: EventFormKind, today: string): TodoFormState
     dueDate: today,
     dueTime: '09:00',
     advance: 'half',
+    advanceTouched: false,
     location: '',
     seatNo: '',
     note: '',
@@ -115,7 +181,7 @@ export function blankTodoForm(kind: EventFormKind, today: string): TodoFormState
     labWeekday: 1,
     labPeriodStart: '1',
     labPeriodEnd: '2',
-    labWeeks: allWeeks(16),
+    labWeeks: defaultLabWeeks(totalWeeks),
     customTime: false,
     startTime: '19:00',
     endTime: '21:00',
@@ -125,7 +191,32 @@ export function blankTodoForm(kind: EventFormKind, today: string): TodoFormState
 
 /** 新建打开时重置的字段：类型、开关、时刻与提前量回到默认，已填的标题等保留。 */
 export function todoFormForCreate(kind: EventFormKind): Partial<TodoFormState> {
-  return { ...kindDefaults(kind), dueTime: '09:00', advance: 'half', customTime: false, showInTimetable: kind === 'lab' };
+  return {
+    ...kindDefaults(kind),
+    dueTime: '09:00',
+    advance: 'half',
+    advanceTouched: false,
+    customTime: false,
+    showInTimetable: kind === 'lab',
+  };
+}
+
+/**
+ * 打开新建时的表单：刚编辑过别的条目时从空白开始；取消掉的新建草稿保留标题、日期等，
+ * 日期还停在当时的默认值（跨天后的旧「今天」）时换成今天，周次裁到学期内。
+ */
+export function todoFormOnCreate(
+  previous: TodoFormState,
+  context: { kind: EventFormKind; today: string; defaultDate: string; afterEdit: boolean; totalWeeks: number | null },
+): TodoFormState {
+  const { kind, today, totalWeeks } = context;
+  if (context.afterEdit) return blankTodoForm(kind, today, totalWeeks);
+  return {
+    ...previous,
+    ...todoFormForCreate(kind),
+    dueDate: previous.dueDate === context.defaultDate ? today : previous.dueDate,
+    labWeeks: clampWeeks(previous.labWeeks, totalWeeks),
+  };
 }
 
 export function kindOfEvent(row: EventRow): EventFormKind {
@@ -150,6 +241,7 @@ export function todoFormFromEvent(
     dueDate: row.on_date ?? formatDate(anchor ?? context.now, context.timeZone),
     dueTime: anchor === null ? '09:00' : formatTime(anchor, context.timeZone),
     advance: 'none',
+    advanceTouched: false,
     location: row.location ?? '',
     seatNo: row.seat_no ?? '',
     note: row.note ?? '',
@@ -159,7 +251,7 @@ export function todoFormFromEvent(
     labWeekday: row.as_day_of_week ?? 1,
     labRepeat: row.weeks_mask !== null,
     labWeeks:
-      row.weeks_mask === null ? allWeeks(context.totalWeeks ?? 16) : maskToWeeks(row.weeks_mask, context.totalWeeks ?? 20),
+      row.weeks_mask === null ? defaultLabWeeks(context.totalWeeks) : maskToWeeks(row.weeks_mask, context.totalWeeks ?? MAX_WEEKS),
     labPeriodStart: String(row.period_start ?? 1),
     labPeriodEnd: String(row.period_end ?? row.period_start ?? 2),
     showInTimetable: row.show_in_timetable === 1,

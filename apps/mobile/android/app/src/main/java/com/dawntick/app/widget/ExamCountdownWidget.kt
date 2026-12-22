@@ -11,5 +11,6 @@ class ExamCountdownWidget : AppWidgetProvider() {
         for (id in appWidgetIds) {
             manager.updateAppWidget(id, WidgetRenderer.buildExamCountdown(context, read, id))
         }
+        WidgetAlarm.schedule(context, read.snapshot)
     }
 }

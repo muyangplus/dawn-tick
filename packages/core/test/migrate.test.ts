@@ -182,3 +182,38 @@ test('A9 表结构探测与各迁移对应', async () => {
     assert.equal(await probeSchemaVersion(db), list[count - 1]?.id);
   }
 });
+
+test('007 迁移保留提醒并放宽到 7 天，索引仍在', async () => {
+  const list = migrations();
+  const until = list.findIndex((item) => item.id.startsWith('007'));
+  assert.ok(until > 0, '缺少 007 迁移');
+  const db = openNodeSqlite(':memory:');
+  await migrate(db, list.slice(0, until));
+  const insert = (id: string, advance: number): Promise<unknown> =>
+    db.run(
+      `INSERT INTO reminders (id, user_id, target_type, target_id, advance_minutes, enabled, skip_holidays, sound, vibrate, dnd, snooze_minutes, created_at, updated_at, deleted_at, rev, dirty)
+       VALUES (?, 'u1', 'event', 'e-1', ?, 0, 0, 0, 1, 2, 15, 11, 12, NULL, 3, 1)`,
+      [id, advance],
+    );
+  await db.run('INSERT INTO users (id, nickname, created_at, updated_at) VALUES (?, ?, 1, 1)', ['u1', '我']);
+  await insert('r-old', 1440);
+  await assert.rejects(insert('r-early', 10080));
+  const before = await db.get('SELECT * FROM reminders WHERE id = ?', ['r-old']);
+
+  assert.equal(await migrate(db, list), LATEST);
+  assert.deepEqual(await db.get('SELECT * FROM reminders WHERE id = ?', ['r-old']), before);
+  await insert('r-week', 10080);
+  await assert.rejects(insert('r-over', 10081));
+  const index = await db.get<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'ix_reminders_target'");
+  assert.equal(index?.name, 'ix_reminders_target');
+  assert.ok(!(await tableNames(db)).some((name) => name.includes('legacy')));
+  await db.run('DELETE FROM users WHERE id = ?', ['u1']);
+  assert.equal((await db.all('SELECT id FROM reminders')).length, 0, '删除用户仍级联删除提醒');
+});
+
+test('007 之后版本号被改小也不重放', async () => {
+  const db = await createSqlite();
+  assert.equal(await probeSchemaVersion(db), '007_reminder_advance');
+  await writeMeta(db, 'schema_version', '005_due_at_any');
+  assert.equal(await migrate(db, migrations()), LATEST);
+});

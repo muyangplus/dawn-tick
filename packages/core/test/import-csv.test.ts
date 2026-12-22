@@ -83,3 +83,113 @@ test('缺少星期表头时给出警告', () => {
   assert.deepEqual(parsed.slots, []);
   assert.ok(parsed.warnings.some((warning) => warning.includes('星期表头')));
 });
+
+/** 周一一格课的矩阵；返回课次与警告。 */
+function mondayCell(cell: string, label = '1-2节') {
+  return parseTimetableMatrix([['节次', '周一', '周二', '周三'], [label, cell, '', '']], 20);
+}
+
+test('节次标签里的钟点、连接号与中文数字', () => {
+  const first = { periodStart: 1, periodEnd: 1, timeSlot: { periodNo: 1, startTime: '08:00', endTime: '08:45' } };
+  for (const label of ['第1节 08:00~08:45', '第1节 8:00–8:45', '第1节\n08:00\n08:45', '1\n08:00\n08:45', '第一节 08:00-08:45']) {
+    assert.deepEqual(parsePeriodLabel(label), first, JSON.stringify(label));
+  }
+  assert.deepEqual(parsePeriodLabel('第一节'), { periodStart: 1, periodEnd: 1, timeSlot: null });
+  assert.deepEqual(parsePeriodLabel('第十一节'), { periodStart: 11, periodEnd: 11, timeSlot: null });
+  assert.deepEqual(parsePeriodLabel('第三、四节'), { periodStart: 3, periodEnd: 4, timeSlot: null });
+  assert.equal(parsePeriodLabel('08:00-08:45'), null, '只有钟点时没有节次');
+});
+
+test('含「周」「单」的课程名与教师名不当周次', () => {
+  const chip = mondayCell('单片机原理\n张三\n教A101\n1-8周');
+  assert.equal(chip.slots.length, 1);
+  assert.equal(chip.slots[0]?.name, '单片机原理');
+  assert.equal(chip.slots[0]?.teacher, '张三');
+  assert.deepEqual(chip.slots[0]?.weeks, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+  const math = mondayCell('高等数学\n周杰\n教A101\n1-8周').slots[0];
+  assert.equal(math?.teacher, '周杰');
+  assert.equal(math?.room, '教A101');
+  assert.deepEqual(math?.weeks, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+  const book = mondayCell('周易研究\n1-8周\n张三').slots[0];
+  assert.equal(book?.name, '周易研究');
+  assert.equal(book?.teacher, '张三');
+});
+
+test('C/C++ 不按斜杠拆开，斜杠分隔的单行格照常拆', () => {
+  const lang = mondayCell('C/C++程序设计\n张三\n教A101\n1-8周').slots;
+  assert.equal(lang.length, 1);
+  assert.equal(lang[0]?.name, 'C/C++程序设计');
+  assert.equal(lang[0]?.teacher, '张三');
+  const inline = mondayCell('高等数学/张三/教A101/1-8周').slots[0];
+  assert.equal(inline?.name, '高等数学');
+  assert.equal(inline?.room, '教A101');
+  assert.equal(inline?.weeks?.length, 8);
+});
+
+test('一格两门课分别导入', () => {
+  for (const cell of [
+    '高等数学\n1-8周\n张三\n教A101\n大学物理\n9-16周\n李四\n教B202',
+    '高等数学\n1-8周\n张三\n教A101\n----------\n大学物理\n9-16周\n李四\n教B202',
+  ]) {
+    const { slots } = mondayCell(cell);
+    assert.deepEqual(
+      slots.map((slot) => [slot.name, slot.weeks?.[0], slot.weeks?.at(-1), slot.teacher, slot.room]),
+      [['高等数学', 1, 8, '张三', '教A101'], ['大学物理', 9, 16, '李四', '教B202']],
+    );
+  }
+});
+
+test('同一门课的两段周次不拆出多余课程', () => {
+  const { slots } = mondayCell('高等数学\n1-4周\n6-8周\n张三\n教A101');
+  assert.equal(slots.length, 1);
+  assert.deepEqual(slots[0]?.weeks, [1, 2, 3, 4, 6, 7, 8]);
+});
+
+test('周次或节次写了却认不出时给出提示', () => {
+  const weeks = mondayCell('高等数学\n0周\n张三');
+  assert.equal(weeks.slots[0]?.weeks, null);
+  assert.ok(weeks.warnings.some((item) => item.includes('高等数学') && item.includes('0周')), weeks.warnings.join('；'));
+
+  const period = mondayCell('高等数学\n1-8周', '晚自习');
+  assert.equal(period.slots.length, 0);
+  assert.ok(period.warnings.some((item) => item.includes('晚自习')), period.warnings.join('；'));
+});
+
+/** 1..n 或 from..to 的连续周次。 */
+function weekSpan(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_item, index) => from + index);
+}
+
+test('同一门课前后半学期节次不同：各成一条排课', () => {
+  const { slots } = mondayCell('物理\n1-8周(3-4节)\n9-16周(5-6节)\n张三', '3-4节');
+  assert.deepEqual(
+    slots.map((slot) => [slot.name, slot.periodStart, slot.periodEnd, slot.weeks, slot.teacher]),
+    [['物理', 3, 4, weekSpan(1, 8), '张三'], ['物理', 5, 6, weekSpan(9, 16), '张三']],
+  );
+});
+
+test('一格多门课行数对不上时提示核对', () => {
+  const { slots, warnings } = mondayCell('高数\n1-16周\n张三\n体育\n操场\n1-8周');
+  assert.equal(slots[0]?.name, '高数');
+  assert.ok(warnings.some((item) => item.includes('高数') && item.includes('核对')), warnings.join('；'));
+
+  assert.deepEqual(mondayCell('高数\n1-8周\n张三\n体育\n9-16周\n李四').warnings, [], '行数对得上时不提示');
+});
+
+test('周次与课程名写在同一行', () => {
+  const cases: Array<[string, string, number[] | null]> = [
+    ['高等数学(1-8周)\n张三', '高等数学', weekSpan(1, 8)],
+    ['高等数学 1-8周\n张三', '高等数学', weekSpan(1, 8)],
+    ['高等数学（1-7周单）\n张三', '高等数学', [1, 3, 5, 7]],
+    ['大学物理2 1-8周(单)\n张三', '大学物理2', [1, 3, 5, 7]],
+    ['30周年校史\n张三', '30周年校史', null],
+    // 后面另有周次行时，以周次行为准
+    ['周易\n1-8周\n张三', '周易', weekSpan(1, 8)],
+  ];
+  for (const [cell, name, weeks] of cases) {
+    const { slots } = mondayCell(cell);
+    assert.deepEqual(slots.map((slot) => [slot.name, slot.weeks, slot.teacher]), [[name, weeks, '张三']], JSON.stringify(cell));
+  }
+});

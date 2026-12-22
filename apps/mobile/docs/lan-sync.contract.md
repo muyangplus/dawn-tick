@@ -131,12 +131,15 @@
    明文令牌只在 `/pair` 与 `/pair/refresh` 的响应里出现一次。
 4. 已配对设备不再受「同时只有一个会话」限制：服务端可保存多条可信令牌，
    重新生成配对码后可再配对新设备。配对码仍是一次性的。
-5. `POST /pair/refresh` 用现有令牌换新令牌并**顺延 180 天**；旧哈希立即作废。
+5. `POST /pair/refresh` 用现有令牌换新令牌并**顺延 180 天**。请求所带的旧令牌
+   保留到新令牌第一次使用（`/export`、`/import`、`/pair/refresh` 任一请求带上它）：刷新响应丢失时，
+   客户端用旧令牌再刷新一次即可，不必重新配对；未送达的那枚新令牌随之作废。
    客户端在页面打开、`online` 事件与每 30 秒自动调用它做重连探测。
 6. `POST /pair/revoke` 吊销当前令牌（设备页「移除」时调用）；成功返回
-   `{"revoked":true}`，之后该令牌的请求一律 401。
+   `{"revoked":true}`，之后该设备的新旧令牌一律 401。
 7. 服务端可信令牌列表持久化在 `app_meta` 键 **`lan_trusted_tokens_v1`**：
-   `{ tokenHash, name, createdAt, lastUsedAt, expiresAt }[]`；服务端启动（开启配对）时加载，
+   `{ tokenHash, previousHash?, name, createdAt, lastUsedAt, expiresAt }[]`；`previousHash` 是上述保留的
+   旧令牌哈希，没有时省略。服务端启动（开启配对）时加载，
    鉴权成功会刷新 `lastUsedAt`。到期令牌在配对/刷新时顺手清理。
 8. 客户端配对记录持久化：`app_meta` 键 **`lan_pairings_v1`**，Web 端降级到
    `localStorage` 键 `dt.lan.pairings.v1`：
@@ -221,12 +224,13 @@ dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=123456&name=PC&device
   `packages/core/src/backup.ts` 的 `importBackup` 规则）；`overwrite` 直接覆盖。
 - 统一错误体：`{"error":{"code":"…","message":"…"}}`，
   `code` ∈ `bad_request` / `unauthorized` / `not_found` / `method_not_allowed` /
-  `payload_too_large` / `busy` / `timeout` / `forbidden` / `internal`。
+  `payload_too_large` / `busy` / `timeout` / `forbidden` / `too_many_attempts` / `internal`。
 - 请求体上限 **5MB**（`MAX_REQUEST_BYTES`），响应体上限 **20MB**；超限 413/500。
 - 原生层等待 TS 处理的上限 **10 秒**，超时回 504 并把请求从队列里丢掉。
 - 响应不带 CORS 头；带 `Origin` 的请求一律 403；`Host` 必须是 IPv4 字面量 + 本服务端口（防 DNS 重绑定），否则 403；
-- 桌面端另有：同时连接上限 16（超出 503）、整请求 15 秒读完（否则 408）、同一来源配对失败 10 次后 10 分钟内拒绝配对（429）、发布构建拒绝回环来源；
-  响应头 `Cache-Control: no-store`。连接一律 `Connection: close`。
+- 两端相同的限制：同时连接上限 16（超出 503）、整请求 15 秒读完（否则 408 `timeout`）、同一来源 10 分钟内配对失败 10 次后拒绝配对（429 `too_many_attempts`）；
+- 桌面端另有：发布构建拒绝回环来源；
+- 响应头 `Cache-Control: no-store`。连接一律 `Connection: close`。
 
 ### 5.1 `POST /pair`
 
@@ -238,7 +242,7 @@ dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=123456&name=PC&device
 ### 5.2 `POST /pair/refresh`
 
 请求：空 JSON 或 `{"schemaVersion":1}`，鉴权 `Bearer <token>`。
-成功 200：`{"token":"<新 32 hex>","expiresAt":<now+180d>,"schemaVersion":1}`；旧令牌立即失效。
+成功 200：`{"token":"<新 32 hex>","expiresAt":<now+180d>,"schemaVersion":1}`；旧令牌在新令牌第一次使用后失效。
 失败 401（缺失、无效或过期）。
 
 ### 5.3 `POST /pair/revoke`
@@ -346,6 +350,8 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
   （同名设备按 `host:port` 覆盖），拉取/推送成功更新 `lastSyncAt`。
 - 触发探测：组件挂载、列表变化、浏览器 `online` 事件、每 **30 秒**
   （`LAN_RECONNECT_INTERVAL_MS`）。探测 = `POST /pair/refresh`。
+- 同一条配对同时只发一次探测，其余调用等同一结果；探测用的令牌从持久化里取最新值，
+  换到的新令牌在探测结束前写回，期间被移除的记录不写回。当前会话按令牌（其次地址）认回同一台。
 - 在线：换新令牌并写入持久化，显示「在线」；[立即同步] 再拉取全部范围并合并。
 - 离线：显示「离线，仍在重试」，**不删除配对**；断网恢复后下一次探测自动回到在线。
 - 401：显示「配对已失效，可移除后重新配对」；不自动删除，避免误删用户数据。
@@ -375,7 +381,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 - 原生层**不校验**配对码/令牌，`Authorization` 原样带给 TS；`/ping`、`/pair`、`/pair/refresh`、
   `/pair/revoke` 也照常入队（都在原生路径白名单里）。
 - 入队前已完成的拒绝：非局域网来源 403、路径不在白名单 404、方法不符 405、请求头过大 431、
-  请求体超过 5MB 413、请求不是合法 UTF-8/HTTP 400。
+  请求体超过 5MB 413、请求不是合法 UTF-8/HTTP 400、连接数超限 503、读取超时 408、配对失败过多 429。
 - 轮询间隔由 TS 决定（`LAN_SYNC_POLL_INTERVAL_MS = 400`）；停止配对后不再轮询。
 - 开配对成功即启动 UDP 广播；停止配对/页面销毁即停广播；广播不含配对码。
 - TS 侧字段命名与 Rust `#[serde(rename_all = "camelCase")]`、Kotlin `JSObject` 一致：
@@ -392,6 +398,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 | `apps/web/src/components/scan/` | 通用扫码 UI：工具区图标入口、相机覆盖层、文本结果面板（显示 / 复制 / 关闭） |
 | `apps/web/src/lan-pair-scan.ts` | 配对面板沿用的扫码入口，转发到 `lib/scan.ts`（保留旧名字） |
 | `apps/web/src/lan-pairings.ts` | 客户端配对持久化（meta/localStorage）、自动重连状态机与探测 |
+| `apps/web/src/lan-sync-probe.ts` | 已保存配对的探测：同一配对合并并发、换到的令牌先落盘 |
 | `apps/web/src/lan-trust-store.ts` | 服务端可信令牌读写 `lan_trusted_tokens_v1`（只存哈希） |
 | `apps/web/src/lan-sync-payload.ts` | 信封编解码、`importBackup` 应用与 `handleLanRequest`（服务端纯函数） |
 | `apps/web/src/lan-sync.ts` | 服务端生命周期（开/停监听、轮询、回写、运行时令牌） |
@@ -435,7 +442,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 - 二维码与标准链接包含配对码，只在开配对期间展示；拍照/截屏风险由用户自行控制。
 - 监听 socket 绑定通配地址，但**逐请求校验来源地址**；只接受局域网目标（客户端侧同样校验）。
 - 配对设备可长期访问本机同步接口（180 天），可在「已配对设备」里随时移除；
-  移除会调 `/pair/revoke`，服务端删除哈希后旧令牌立即 401。
+  移除会调 `/pair/revoke`，服务端删除整条记录（含 `previousHash`）后该设备立即 401。
 - 桌面局域网 HTTP 由原生 `TcpStream` 直连，**不读取系统代理设置**，也不跟随重定向、
   不带 cookie：请求不会被代理或第三方看到；目标必须是局域网 IPv4。
 - 请求体 5MB / 响应体 20MB / 每请求 10 秒处理窗口 / 队列 32 条。

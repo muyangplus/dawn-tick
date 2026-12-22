@@ -1,6 +1,6 @@
 // 用户、学期与节次表。
 import { DEFAULT_TIME_ZONE } from '../time.ts';
-import { MAX_PERIODS, addMinutes, parseClock, sectionOf } from '../timetable.ts';
+import { MAX_PERIODS, PERIOD_DURATION_MAX, parseClock, periodClock, periodEndMinutes, sectionOf } from '../timetable.ts';
 import type { Storage } from '../storage.ts';
 import type { PeriodSection } from '../types.ts';
 import {
@@ -79,13 +79,33 @@ export interface PeriodInput {
   label?: string | null;
 }
 
-/** 用给定课次替换整个时间表；被课次引用的排课不会被删除。 */
+/** 整张节次表的校验：有一节不对就整体拒绝，不留下只写了一半的时间表。 */
+function assertPeriods(periods: readonly PeriodInput[]): void {
+  const seen = new Set<number>();
+  for (const { periodNo, startTime, endTime } of periods) {
+    if (!Number.isInteger(periodNo) || periodNo < 1 || periodNo > MAX_PERIODS) {
+      throw new Error(`节次编号应在 1 到 ${MAX_PERIODS} 之间：${periodNo}`);
+    }
+    if (seen.has(periodNo)) throw new Error(`节次编号重复：${periodNo}`);
+    seen.add(periodNo);
+    assertPeriodOrder(periodNo, startTime, endTime);
+  }
+}
+
+function assertPeriodOrder(periodNo: number, startTime: string, endTime: string): void {
+  if (parseClock(endTime) <= parseClock(startTime)) {
+    throw new Error(`第 ${periodNo} 节的下课时间要晚于上课时间，且不能过零点（${startTime}-${endTime}）`);
+  }
+}
+
+/** 用给定课次替换整个时间表；被课次引用的排课不会被删除。先校验整张表，再动已有节次。 */
 export async function replaceTimeSlots(
   storage: Storage,
   semesterId: string,
   periods: readonly PeriodInput[],
   options: WriteOptions = {},
 ): Promise<Row[]> {
+  assertPeriods(periods);
   const ctx = context(storage, options);
   const existing = (await storage.collection<Row>('time_slots').getAll()).filter(
     (row) => isAlive(row) && row['semester_id'] === semesterId,
@@ -121,28 +141,36 @@ async function aliveTimeSlots(storage: Storage, semesterId: string): Promise<Row
   return rows.sort((left, right) => Number(left['period_no']) - Number(right['period_no']));
 }
 
+export interface AppendTimeSlotOptions extends WriteOptions {
+  /** 指定起止时间；不给时按时长与课间接在最后一节之后 */
+  clock?: { startTime: string; endTime: string };
+}
+
 /** 在末尾追加一节；时间取最后一节的结束时间加课间，时长为固定上课时长。 */
 export async function appendTimeSlot(
   storage: Storage,
   semesterId: string,
   durationMinutes: number,
   breakMinutes: number,
-  options: WriteOptions = {},
+  options: AppendTimeSlotOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
   const existing = await aliveTimeSlots(storage, semesterId);
   const last = existing.at(-1);
   const duration = Math.max(10, Math.round(durationMinutes));
   const gap = Math.max(0, Math.round(breakMinutes));
-  const startTime = last === undefined ? '08:00' : addMinutes(String(last['end_time']), gap);
   const periodNo = last === undefined ? 1 : Number(last['period_no']) + 1;
   if (periodNo > MAX_PERIODS) throw new Error(`节次不能超过 ${MAX_PERIODS} 节`);
+  const start =
+    last === undefined ? 8 * 60 : periodEndMinutes(String(last['start_time']), String(last['end_time'])) + gap;
+  const { startTime, endTime } = options.clock ?? periodClock(periodNo, start, duration);
+  assertPeriodOrder(periodNo, startTime, endTime);
   return insert(ctx, 'time_slots', {
     id: ctx.id(),
     semester_id: semesterId,
     period_no: periodNo,
     start_time: startTime,
-    end_time: addMinutes(startTime, duration),
+    end_time: endTime,
     label: null,
     section: sectionOf(startTime),
     created_at: ctx.now(),
@@ -151,6 +179,21 @@ export async function appendTimeSlot(
     rev: 0,
     dirty: 1,
   });
+}
+
+/**
+ * 改后的起止时间是否可写。起止一起给时要求下课晚于上课；
+ * 只给一端时另一端可能随后才改（如把上午的一节挪到晚上，先改开始），只拦下确定过零点的写法。
+ */
+function assertPeriodEdit(row: Row, changes: { startTime?: string; endTime?: string }): void {
+  const startTime = changes.startTime ?? String(row['start_time']);
+  const endTime = changes.endTime ?? String(row['end_time']);
+  const periodNo = Number(row['period_no']);
+  const paired = changes.startTime !== undefined && changes.endTime !== undefined;
+  const crosses =
+    parseClock(endTime) <= parseClock(startTime) &&
+    periodEndMinutes(startTime, endTime) - parseClock(startTime) <= PERIOD_DURATION_MAX;
+  if (paired || crosses) assertPeriodOrder(periodNo, startTime, endTime);
 }
 
 /** 修改单节课次的时间；用于大课间等个别调整。 */
@@ -172,15 +215,46 @@ export async function updateTimeSlot(
     patchRow['end_time'] = changes.endTime;
   }
   if (changes.label !== undefined) patchRow['label'] = changes.label;
-  if (Object.keys(patchRow).length === 0) {
-    const existing = await storage.collection<Row>('time_slots').get(id);
-    if (existing === undefined) throw new Error(`time_slots 不存在: ${id}`);
-    return existing;
-  }
+  const existing = await storage.collection<Row>('time_slots').get(id);
+  if (existing === undefined) throw new Error(`time_slots 不存在: ${id}`);
+  if (Object.keys(patchRow).length === 0) return existing;
+  if (changes.startTime !== undefined || changes.endTime !== undefined) assertPeriodEdit(existing, changes);
   return patch(ctx, 'time_slots', id, patchRow);
 }
 
-/** 删除一节；被排课引用时拒绝，返回引用数量。 */
+/** 占用某一节的安排数：排课、改到这一节的调课，以及按节次安排的实验等日程。 */
+export async function countPeriodUse(storage: Storage, semesterId: string, periodNo: number): Promise<number> {
+  const covers = (start: unknown, end: unknown): boolean =>
+    typeof start === 'number' && start <= periodNo && (typeof end === 'number' ? end : start) >= periodNo;
+  const courseIds = new Set(
+    (await storage.collection<Row>('courses').getAll())
+      .filter((row) => isAlive(row) && row['semester_id'] === semesterId)
+      .map((row) => String(row['id'])),
+  );
+  const schedules = new Map(
+    (await storage.collection<Row>('course_schedules').getAll())
+      .filter((row) => isAlive(row) && courseIds.has(String(row['course_id'])))
+      .map((row) => [String(row['id']), row]),
+  );
+  const events = (await storage.collection<Row>('events').getAll()).filter((row) => {
+    if (!isAlive(row)) return false;
+    // 调课挂在排课上，semester_id 可能为空；没改节次的那一端沿用排课
+    const schedule = schedules.get(String(row['ref_schedule_id']));
+    const moved = row['new_period_start'] != null || row['new_period_end'] != null;
+    if (row['type'] === 'reschedule' && schedule !== undefined && moved) {
+      return covers(
+        row['new_period_start'] ?? schedule['period_start'],
+        row['new_period_end'] ?? schedule['period_end'],
+      );
+    }
+    return row['semester_id'] === semesterId && covers(row['period_start'], row['period_end']);
+  });
+  return (
+    [...schedules.values()].filter((row) => covers(row['period_start'], row['period_end'])).length + events.length
+  );
+}
+
+/** 删除一节；仍被排课、调课或实验占用时拒绝，返回占用数量。 */
 export async function deleteTimeSlot(
   storage: Storage,
   semesterId: string,
@@ -188,16 +262,7 @@ export async function deleteTimeSlot(
   options: WriteOptions = {},
 ): Promise<{ deleted: boolean; usedBy: number }> {
   const ctx = context(storage, options);
-  const courses = (await storage.collection<Row>('courses').getAll())
-    .filter((row) => isAlive(row) && row['semester_id'] === semesterId)
-    .map((row) => String(row['id']));
-  const usedBy = (await storage.collection<Row>('course_schedules').getAll()).filter(
-    (row) =>
-      isAlive(row) &&
-      courses.includes(String(row['course_id'])) &&
-      Number(row['period_start']) <= periodNo &&
-      Number(row['period_end']) >= periodNo,
-  ).length;
+  const usedBy = await countPeriodUse(storage, semesterId, periodNo);
   if (usedBy > 0) return { deleted: false, usedBy };
 
   const target = (await aliveTimeSlots(storage, semesterId)).find(

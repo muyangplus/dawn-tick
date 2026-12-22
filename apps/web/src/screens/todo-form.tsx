@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   createEvent,
   dateWallClockToEpoch,
   deleteEvent,
   formatDate,
   MAX_PERIODS,
+  MAX_WEEKS,
   periodsForClockRange,
   updateEvent,
   weeksToMask,
@@ -15,6 +16,7 @@ import {
 } from '@dawn-tick/core';
 import { logDebug, logError, logInfo } from '../log.ts';
 import { useBusyAction } from '../lib/busy.ts';
+import { periodClockOf } from '../lib/period-clock.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { confirmAction } from '../components/ui/confirm-dialog.tsx';
 import { todoFormCopy } from '../copy/todo-form.ts';
@@ -24,11 +26,13 @@ import {
   advanceIdFor,
   advanceMinutesOf,
   blankTodoForm,
+  clampWeeks,
+  createEventWithReminder,
   eventTypeFor,
   kindDefaults,
   loadEventAdvance,
   syncEventReminder,
-  todoFormForCreate,
+  todoFormOnCreate,
   todoFormFromEvent,
   type EventFormKind,
   type TodoFormState,
@@ -90,7 +94,12 @@ export function TodoForm({
   onCreated,
   container = 'dialog',
 }: TodoFormProps) {
-  const [form, setForm] = useState(() => blankTodoForm(kind, formatDate(Date.now(), timeZone)));
+  const totalWeeks = semester?.total_weeks ?? null;
+  const [form, setForm] = useState(() => blankTodoForm(kind, formatDate(Date.now(), timeZone), totalWeeks));
+  /** 上一次打开是编辑：再新建时不能带着那一条的内容 */
+  const afterEdit = useRef(false);
+  /** 新建草稿的默认日期；跨天后据此认出没改过的日期 */
+  const defaultDate = useRef(form.dueDate);
   const update = (patch: Partial<TodoFormState>): void => setForm((previous) => ({ ...previous, ...patch }));
   const [aiOpen, setAiOpen] = useState(false);
   const {
@@ -125,13 +134,19 @@ export function TodoForm({
   useEffect(() => {
     if (!open) return;
     if (editing === null) {
-      update(todoFormForCreate(kind));
+      const today = formatDate(Date.now(), timeZone);
+      const context = { kind, today, defaultDate: defaultDate.current, afterEdit: afterEdit.current, totalWeeks };
+      setForm((previous) => todoFormOnCreate(previous, context));
+      afterEdit.current = false;
+      defaultDate.current = today;
       return;
     }
-    setForm(todoFormFromEvent(editing, { timeZone, totalWeeks: semester?.total_weeks ?? null, now: Date.now() }));
+    afterEdit.current = true;
+    setForm(todoFormFromEvent(editing, { timeZone, totalWeeks, now: Date.now() }));
     let cancelled = false;
     void loadEventAdvance(storage, editing.id).then((minutes) => {
-      if (!cancelled) update({ advance: advanceIdFor(minutes) });
+      if (cancelled) return;
+      setForm((previous) => (previous.advanceTouched ? previous : { ...previous, advance: advanceIdFor(minutes) }));
     });
     return () => {
       cancelled = true;
@@ -152,10 +167,6 @@ export function TodoForm({
 
   async function saveTodo(): Promise<void> {
     try {
-      const at = customTime
-        ? dateWallClockToEpoch(dueDate, startTime, timeZone)
-        : dateWallClockToEpoch(dueDate, dueTime, timeZone);
-      const endAt = customTime ? dateWallClockToEpoch(dueDate, endTime, timeZone) : null;
       const linked = !isExam && courseId.length > 0;
       const derived = customTime && isLab ? periodsForClockRange(slots, startTime, endTime) : null;
       // 节次只写数字：自定义时间算不出重叠节次、或输入不是数字时，退回该条原有节次
@@ -167,6 +178,16 @@ export function TodoForm({
       const periodEnd = isLab
         ? Math.max(periodStart ?? 1, derived?.periodEnd ?? toPeriod(labPeriodEnd, periodStart ?? 1))
         : null;
+      // 实验按节次上课：起止时间取自作息表，缺这几节时退回表单里的时刻
+      const clock = customTime
+        ? { startTime, endTime }
+        : periodStart === null
+          ? null
+          : periodClockOf(slots, periodStart, periodEnd ?? periodStart);
+      const at = dateWallClockToEpoch(dueDate, clock?.startTime ?? dueTime, timeZone);
+      const endAt = clock === null ? null : dateWallClockToEpoch(dueDate, clock.endTime, timeZone);
+      const weeks = isLab && labRepeat ? clampWeeks(labWeeks, totalWeeks) : [];
+      const weeksMask = weeks.length > 0 ? weeksToMask(weeks) : null;
       logDebug('todo', '开始保存待办', {
         editing: editing?.id ?? null,
         type: current,
@@ -178,7 +199,7 @@ export function TodoForm({
         manualDone: switches.manualDone,
         periodStart,
         periodEnd,
-        repeat: isLab && labRepeat ? labWeeks.length : 0,
+        repeat: weeks.length,
       });
       if (editing !== null) {
         // 只写列名（snake_case），避免 camelCase 与列名同时出现把行写脏
@@ -200,21 +221,22 @@ export function TodoForm({
           end_time: customTime ? endTime : null,
           period_start: periodStart,
           period_end: periodEnd,
-          weeks_mask: isLab && labRepeat ? weeksToMask(labWeeks) : null,
-          as_day_of_week: isLab && labRepeat ? labWeekday : null,
+          weeks_mask: weeksMask,
+          as_day_of_week: weeksMask === null ? null : labWeekday,
           nature: isLab ? 'lab' : editing.nature,
           show_in_timetable: timetable ? 1 : 0,
         });
-        await syncEventReminder(storage, userId, editing.id, advanceMinutesOf(advance));
+        if (form.advanceTouched) await syncEventReminder(storage, userId, editing.id, advanceMinutesOf(advance));
         logInfo('todo', '已保存待办', { id: editing.id, kind: current });
         toast.success(todoFormCopy.saved(KIND_LABEL[current], title.trim()));
         onCreated();
         onOpenChange(false);
         return;
       }
-      let created: Record<string, unknown>;
+      const minutes = advanceMinutesOf(advance);
+      let createdId: string;
       if (isLab) {
-        created = await createEvent(storage, {
+        createdId = await createEventWithReminder(storage, {
           userId,
           type: 'lab',
           title: title.trim(),
@@ -232,12 +254,12 @@ export function TodoForm({
           endTime: customTime ? endTime : null,
           periodStart,
           periodEnd,
-          weeksMask: labRepeat ? weeksToMask(labWeeks) : null,
-          asDayOfWeek: labRepeat ? labWeekday : null,
+          weeksMask,
+          asDayOfWeek: weeksMask === null ? null : labWeekday,
           showInTimetable: timetable,
-        });
+        }, minutes);
       } else {
-        created = await createEvent(storage, {
+        createdId = await createEventWithReminder(storage, {
           userId,
           type: eventTypeFor(current, linked),
           title: title.trim(),
@@ -255,13 +277,9 @@ export function TodoForm({
           startTime: customTime ? startTime : null,
           endTime: customTime ? endTime : null,
           showInTimetable: timetable,
-        });
+        }, minutes);
       }
-      const minutes = advanceMinutesOf(advance);
-      if (created['id'] !== undefined && minutes >= 0) {
-        await syncEventReminder(storage, userId, String(created['id']), minutes);
-      }
-      logInfo('todo', '已添加待办', { id: String(created['id'] ?? ''), kind: current });
+      logInfo('todo', '已添加待办', { id: createdId, kind: current });
       toast.success(todoFormCopy.added(KIND_LABEL[current], title.trim()));
       update({ title: '', note: '', location: '', seatNo: '' });
       onCreated();
@@ -384,7 +402,7 @@ export function TodoForm({
         <TodoLabFields
           form={form}
           update={update}
-          totalWeeks={semester?.total_weeks ?? 20}
+          totalWeeks={totalWeeks ?? MAX_WEEKS}
           clockPeriods={clockPeriods}
         />
       )}

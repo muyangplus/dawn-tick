@@ -33,6 +33,7 @@ export const courseFormCopy = {
 
   colorTitle: '颜色',
   colorAria: (index: number) => `课程色 ${index}`,
+  colorOriginalAria: '原来的颜色',
   cancel: '取消',
   save: '保存',
 } as const;

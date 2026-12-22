@@ -10,6 +10,7 @@ export * from './migrate.ts';
 export * from './sqlite-storage.ts';
 export * from './types.ts';
 export * from './expand.ts';
+export * from './event-dates.ts';
 export * from './repository.ts';
 export * from './mutations.ts';
 export * from './settings.ts';
