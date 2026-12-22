@@ -25,7 +25,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
         </activity>
+
+        <!-- 图标快捷方式的中转页：taskAffinity 为空，系统清任务栈时不影响主界面 -->
+        <activity
+            android:name=".quick.ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <activity
             android:name=".school.SchoolWebActivity"
@@ -89,6 +102,40 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_exam_info" />
         </receiver>
+
+        <!-- 快捷设置磁贴：只允许系统绑定 -->
+        <service
+            android:name=".quick.TodayTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_today"
+            android:label="@string/quick_today_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quick.TodoTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_todo"
+            android:label="@string/quick_todo_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quick.ScanTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_scan"
+            android:label="@string/quick_scan_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- 到上课、下课、零点等时刻重绘小组件：只由应用自己的 PendingIntent 触发 -->
         <receiver

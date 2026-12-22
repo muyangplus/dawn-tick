@@ -36,6 +36,11 @@
         <item>周日</item>
     </string-array>
 
+    <!-- 图标快捷方式与快捷设置磁贴 -->
+    <string name="quick_today_label">今日课表</string>
+    <string name="quick_todo_label">加待办</string>
+    <string name="quick_scan_label">扫一扫</string>
+
     <!-- 教务窗口；school_import_* 注入到教务页，与 apps/desktop/src-tauri/src/import-injection.js 保持一致 -->
     <string name="school_window_title">登录教务并打开课表页</string>
     <string name="school_missing_url">缺少教务地址，请在导入页填写后重试</string>

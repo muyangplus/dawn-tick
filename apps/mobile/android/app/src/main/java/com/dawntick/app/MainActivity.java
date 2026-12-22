@@ -8,6 +8,8 @@ import com.dawntick.app.ai.AiStreamPlugin;
 import com.dawntick.app.diag.NativeLog;
 import com.dawntick.app.install.ApkInstallerPlugin;
 import com.dawntick.app.lan.LanSyncPlugin;
+import com.dawntick.app.quick.QuickActions;
+import com.dawntick.app.quick.QuickActionsPlugin;
 import com.dawntick.app.reminder.ReminderActionsPlugin;
 import com.dawntick.app.school.SchoolWindowPlugin;
 import com.dawntick.app.secret.SecretStorePlugin;
@@ -31,6 +33,7 @@ public class MainActivity extends BridgeActivity {
         "ReminderActions",
         "SecretStore",
         "AiStream",
+        "QuickActions",
     };
 
     @Override
@@ -50,6 +53,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SecretStorePlugin.class);
         // AI 助手：SSE 流式回复（CapacitorHttp 会整段缓冲）
         registerPlugin(AiStreamPlugin.class);
+        // 图标快捷方式与快捷设置磁贴：把动作交给 Web 层
+        registerPlugin(QuickActionsPlugin.class);
+        // 进程被回收后重建时，系统会带回最初的 Intent：快捷入口已经执行过，去掉动作
+        if (savedInstanceState != null) getIntent().removeExtra(QuickActions.EXTRA_ACTION);
         super.onCreate(savedInstanceState);
         logStartupSelfCheck();
     }

@@ -358,6 +358,16 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         ],
         goTo: { page: 'settings', group: 'widget', label: '悬浮窗与小组件' },
       },
+      {
+        id: 'shortcut-android',
+        title: 'Android 快捷入口',
+        summary: '长按图标或在快捷设置里直达常用功能',
+        keywords: ['快捷方式', '快捷设置', '磁贴', '长按', '图标', '今日课表', '待办', '扫一扫', 'Android', '安卓'],
+        steps: [
+          '长按晓刻图标，选「今日课表」「加待办」或「扫一扫」。',
+          '下拉通知栏展开快捷设置，点编辑按钮，把晓刻的入口拖进去。',
+        ],
+      },
     ],
   },
   {
