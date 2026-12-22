@@ -52,6 +52,7 @@ import { timelineCopy } from '../src/copy/home-timeline.ts';
 import { onboardingCopy } from '../src/copy/onboarding.ts';
 import { transferCopy } from '../src/copy/backup-transfer.ts';
 import { helpCopy } from '../src/copy/help.ts';
+import { importImageCopy } from '../src/copy/import-image.ts';
 import { HELP_CATEGORIES, HELP_ENTRY_COUNT, findHelpEntry } from '../src/help/help-content.ts';
 import { appRecoveryCopy } from '../src/copy/app-recovery.ts';
 import { lanSyncCopy } from '../src/copy/sync-lan.ts';
@@ -6075,6 +6076,28 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         fileBox.accept.includes('.xlsx') &&
         fileBox.accept.includes('.ics'),
       fileBox?.accept ?? '(无)',
+    );
+    const imageTabOpened = clickByText(importApp.container, importImageCopy.tab);
+    if (imageTabOpened) await flush(8);
+    const imageInput = importApp.container.querySelector<HTMLInputElement>('[data-role="import-image-file"]');
+    if (imageInput !== null) {
+      Object.defineProperty(imageInput, 'files', {
+        value: [new window.File(['课程'], '课表.txt', { type: 'text/plain' })],
+        configurable: true,
+      });
+      imageInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+      await flush(6);
+    }
+    const imageError = importApp.container.querySelector('[data-role="import-image-error"]')?.textContent?.trim() ?? '';
+    check(
+      featureVisible('ai') ? '截图识别页签：选了非图片文件就地报错，不出现预览与识别按钮' : 'AI 隐藏的渠道不出现截图识别页签',
+      featureVisible('ai')
+        ? imageInput !== null &&
+            imageError.includes(importImageCopy.notImage) &&
+            imageError.includes(importImageCopy.readNext) &&
+            importApp.container.querySelector('[data-role="import-image-preview"], [data-role="import-image-recognize"]') === null
+        : !imageTabOpened,
+      `页签=${imageTabOpened} 报错=${imageError || '(无)'}`,
     );
     if (clickByText(importApp.container, '粘贴网页课表')) await flush(8);
     const importPaste = importApp.container.querySelector<HTMLTextAreaElement>(

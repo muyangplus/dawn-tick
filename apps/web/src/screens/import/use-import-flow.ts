@@ -42,7 +42,7 @@ export interface ImportFlowApi {
   visibleSelectedCount: number;
   busy: boolean;
   pickChannel: (channel: 'paste' | 'window') => void;
-  pickPasteSource: (source: 'page' | 'file') => void;
+  pickPasteSource: (source: PasteSource) => void;
   back: () => void;
   accept: (next: ImportedSchedule[], nextWarnings: string[]) => void;
   confirm: () => Promise<void>;
@@ -94,7 +94,7 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
     dispatch({ type: 'pick-channel', channel });
   }
 
-  function pickPasteSource(source: 'page' | 'file'): void {
+  function pickPasteSource(source: PasteSource): void {
     dispatch({ type: 'pick-paste-source', source });
   }
 

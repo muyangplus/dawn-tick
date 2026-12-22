@@ -309,6 +309,20 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         goTo: { page: 'settings', group: 'semesters', label: '学期设置' },
       },
       {
+        id: 'import-image',
+        title: '用截图识别课表',
+        summary: '由你配置的 AI 服务识别图片，预览后导入',
+        keywords: ['截图', '照片', '图片', 'AI', '识别', '拍照', '视觉模型', '多模态'],
+        steps: [
+          '先在「设置 → AI」配置服务，并选择支持图片的模型。',
+          '在「导入课表 → 粘贴文本 / 文件 / 截图 → 截图识别」选择图片；电脑上也可以直接粘贴截图。',
+          '点「识别并预览」，图片会发送到所填的 AI 服务。',
+          '对照原图核对星期、节次与周次，再确认导入。',
+          '提示模型不接受图片时，换用支持图片的模型。',
+        ],
+        goTo: { page: 'settings', group: 'ai', label: 'AI' },
+      },
+      {
         id: 'import-window',
         title: '在教务窗口里导入',
         summary: '在应用内登录教务，点「导入到晓刻」带回课表',

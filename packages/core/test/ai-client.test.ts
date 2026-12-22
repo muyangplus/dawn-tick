@@ -107,6 +107,133 @@ test('客户端 chat：400 正文读过一次后仍能认出不支持函数调�
   assert.equal(calls.length, 1);
 });
 
+// ---- 图片 ----
+
+const IMAGE = 'data:image/jpeg;base64,AAAA';
+const errorBody = (message: string): string => JSON.stringify({ error: { message } });
+
+/** 发一次请求并取回报错文字。 */
+async function failureOf(model: string, status: number, body: string, images?: readonly string[]): Promise<string> {
+  const { fetch } = scripted([status, body]);
+  const request = createOpenAiCompatibleClient(configOf(model), fetch).complete({
+    messages: [{ role: 'user', content: '识别', ...(images === undefined ? {} : { images }) }],
+  });
+  return request.then(
+    () => assert.fail(`${status} 应当报错`),
+    (error: Error) => error.message,
+  );
+}
+
+test('客户端：不带图片或图片为空时正文仍是字符串，不多出字段', async () => {
+  const { fetch, calls } = scripted([200, OK]);
+  await createOpenAiCompatibleClient(configOf('text-only'), fetch).complete({
+    messages: [
+      { role: 'system', content: '规则' },
+      { role: 'user', content: '问', images: [] },
+    ],
+  });
+  assert.deepEqual(calls[0]!.body['messages'], [
+    { role: 'system', content: '规则' },
+    { role: 'user', content: '问' },
+  ]);
+});
+
+test('客户端：带图片的消息改用分段正文，文字在前、图片按顺序在后，其余消息不变', async () => {
+  const { fetch, calls } = scripted([200, OK]);
+  const second = 'data:image/png;base64,BBBB';
+  await createOpenAiCompatibleClient(configOf('with-image'), fetch).complete({
+    messages: [
+      { role: 'system', content: '规则' },
+      { role: 'user', content: '识别', images: [IMAGE, second] },
+    ],
+  });
+  assert.deepEqual(calls[0]!.body['messages'], [
+    { role: 'system', content: '规则' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '识别' },
+        { type: 'image_url', image_url: { url: IMAGE } },
+        { type: 'image_url', image_url: { url: second } },
+      ],
+    },
+  ]);
+});
+
+test('客户端：去掉 temperature 重发时图片仍在；重发后图片被拒照样认得出', async () => {
+  const messages = [{ role: 'user' as const, content: '识别', images: [IMAGE] }];
+  const ok = scripted([400, NO_TEMPERATURE], [200, OK]);
+  assert.equal(await createOpenAiCompatibleClient(configOf('image-fixed'), ok.fetch).complete({ messages }), '好');
+  assert.deepEqual(ok.calls[1]!.body['messages'], ok.calls[0]!.body['messages']);
+
+  const refused = scripted([400, NO_TEMPERATURE], [400, errorBody('image input is not supported')]);
+  await assert.rejects(
+    createOpenAiCompatibleClient(configOf('image-fixed-refused'), refused.fetch).complete({ messages }),
+    /当前模型不接受图片（400）/,
+  );
+});
+
+test('客户端：各家拒绝图片的说法都报「当前模型不接受图片」并带原文', async () => {
+  const cases: Array<[number, string]> = [
+    [400, 'Invalid content type. image_url is only supported by certain models.'],
+    [400, 'This model does not support vision'],
+    [404, 'No endpoints found that support image input'],
+    [415, 'unsupported media: image'],
+    [422, 'messages[1].content: invalid type: sequence, expected a string'],
+    [400, 'model is not a multimodal model'],
+    [400, 'model is not a multi-modal model'],
+  ];
+  for (const [status, message] of cases) {
+    assert.equal(await failureOf('refuse-image', status, errorBody(message), [IMAGE]), `当前模型不接受图片（${status}）：${message}`);
+  }
+  assert.equal(await failureOf('refuse-image', 400, '<p>image not supported</p>', [IMAGE]), '当前模型不接受图片（400）', '非 JSON 正文不外露');
+});
+
+test('客户端：图片被拒的原文截到 200 字', async () => {
+  const message = await failureOf('refuse-long', 400, errorBody(`image ${'x'.repeat(500)}`), [IMAGE]);
+  assert.equal(message, `当前模型不接受图片（400）：image ${'x'.repeat(194)}`);
+});
+
+test('客户端：带图片时的密钥、额度、服务故障与超长上下文仍按原来的说法报', async () => {
+  const cases: Array<[number, string, RegExp]> = [
+    [401, errorBody('no access to image models'), /^AI 服务拒绝访问（401）/],
+    [403, errorBody('vision is not enabled for this key'), /^AI 服务拒绝访问（403）/],
+    [429, errorBody('image quota exceeded'), /^AI 服务请求过多或额度不足（429）$/],
+    [500, errorBody('image worker crashed'), /^AI 服务返回错误（500）：image worker crashed$/],
+    [404, 'not found', /^AI 服务找不到接口（404）/],
+    [404, errorBody('The model `qwen-max` does not exist'), /^AI 服务找不到接口（404）/],
+    [
+      400,
+      errorBody("This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens. Please reduce the length of the messages."),
+      /^AI 服务返回错误（400）：This model's maximum context length/,
+    ],
+  ];
+  for (const [status, body, expected] of cases) assert.match(await failureOf('image-other', status, body, [IMAGE]), expected);
+});
+
+test('客户端：没发图片时，错误里提到 image 也不说成图片被拒', async () => {
+  for (const images of [undefined, []]) {
+    assert.equal(
+      await failureOf('no-image-sent', 400, errorBody('image is not supported'), images),
+      'AI 服务返回错误（400）：image is not supported',
+    );
+  }
+});
+
+test('客户端：超长报错里提到 multimodal / image tokens 时不当成图片被拒', async () => {
+  for (const message of [
+    'The decoder prompt (length 9000) is longer than the maximum model length of 8192. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens.',
+    "This model's maximum context length is 8192 tokens, including image tokens.",
+  ]) {
+    assert.doesNotMatch(await failureOf('image-too-long', 400, errorBody(message), [IMAGE]), /不接受图片/, message);
+  }
+});
+
+test('客户端：模型名里带 vision 且不存在时仍报找不到', async () => {
+  const message = await failureOf('gpt-4-vision-preview', 404, errorBody('The model `gpt-4-vision-preview` does not exist'), [IMAGE]);
+  assert.match(message, /找不到接口（404），检查接口地址与模型名称/);
+});
+
 // ---- 流式回调 ----
 
 test('客户端 chat：服务按流式返回时回调一次 onStreamed，整段返回时不回调', async () => {

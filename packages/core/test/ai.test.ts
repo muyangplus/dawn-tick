@@ -10,6 +10,7 @@ import {
   extractJson,
   parseEventDrafts,
   parseScheduleDrafts,
+  scheduleImagePromptMessages,
   schedulePromptMessages,
   type AiConfig,
   type AiFetch,
@@ -458,6 +459,27 @@ test('课表提示词：带学期周数与节次对照，用户内容单独一�
 
   const empty = schedulePromptMessages('x', { totalWeeks: 16, periods: [] });
   assert.match(empty[0]!.content, /节次对照：（未提供）/);
+});
+
+test('截图提示词：图片只随用户消息发送，学期上下文与文字识别一致', () => {
+  const image = `data:image/jpeg;base64,${'A'.repeat(AI_INPUT_LIMIT + 10)}`;
+  const context = { totalWeeks: 18, periods: ['1 08:00-08:45', '2 08:55-09:40'] };
+  const [system, user, ...rest] = scheduleImagePromptMessages(image, context);
+  assert.deepEqual(rest, []);
+  assert.equal(system!.role, 'system');
+  assert.equal(system!.images, undefined);
+  assert.match(system!.content, /截图/);
+  assert.match(system!.content, /本学期共 18 周。节次对照：1 08:00-08:45；2 08:55-09:40/);
+  const formatOf = (content: string): string => content.split('\n').slice(1).join('\n');
+  assert.equal(
+    formatOf(system!.content),
+    formatOf(schedulePromptMessages('x', context)[0]!.content),
+    '两种来源的输出格式要求相同，解析共用',
+  );
+  assert.equal(user!.role, 'user');
+  assert.deepEqual(user!.images, [image], '图片不按文字上限截断');
+  assert.doesNotMatch(user!.content, /data:/, '图片数据不混进文字');
+  assert.notEqual(user!.content.trim(), '');
 });
 
 test('日程提示词：带今天、星期与时区', () => {

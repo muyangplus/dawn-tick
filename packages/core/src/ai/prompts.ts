@@ -13,19 +13,32 @@ export interface SchedulePromptContext {
   periods: readonly string[];
 }
 
-export function schedulePromptMessages(input: string, context: SchedulePromptContext): AiMessage[] {
+function schedulePrompt(source: string, context: SchedulePromptContext): AiMessage {
   const periods = context.periods.length === 0 ? '（未提供）' : context.periods.join('；');
+  return {
+    role: 'system',
+    content: [
+      `你把用户给出的${source}整理成 JSON 数组，只输出 JSON，不要解释。`,
+      '每个元素：{"courseName": 课程名, "dayOfWeek": 1-7（周一为 1）, "periodStart": 开始节次, "periodEnd": 结束节次, "weeks": 上课周次数组如 [1,2,3] 或文本 "1-16"、"1-16单"、"2-16双", "room": 教室或 null, "teacher": 教师或 null}。',
+      `本学期共 ${context.totalWeeks} 周。节次对照：${periods}。只有时间没有节次时按对照换算。`,
+      '同一门课每个上课时段一项；不确定的字段填 null，不要编造。',
+    ].join('\n'),
+  };
+}
+
+export function schedulePromptMessages(input: string, context: SchedulePromptContext): AiMessage[] {
+  return [schedulePrompt('课表内容（网页文本、表格或描述）', context), { role: 'user', content: clip(input) }];
+}
+
+/** 识别课表截图或照片；`image` 是 data URL。 */
+export function scheduleImagePromptMessages(image: string, context: SchedulePromptContext): AiMessage[] {
   return [
+    schedulePrompt('课表截图或照片', context),
     {
-      role: 'system',
-      content: [
-        '你把用户给出的课表内容（网页文本、表格或描述）整理成 JSON 数组，只输出 JSON，不要解释。',
-        '每个元素：{"courseName": 课程名, "dayOfWeek": 1-7（周一为 1）, "periodStart": 开始节次, "periodEnd": 结束节次, "weeks": 上课周次数组如 [1,2,3] 或文本 "1-16"、"1-16单"、"2-16双", "room": 教室或 null, "teacher": 教师或 null}。',
-        `本学期共 ${context.totalWeeks} 周。节次对照：${periods}。只有时间没有节次时按对照换算。`,
-        '同一门课每个上课时段一项；不确定的字段填 null，不要编造。',
-      ].join('\n'),
+      role: 'user',
+      content: '识别图里的全部课程。先按表头确定每一列是星期几，再按左侧节次或时间确定每格占哪几节；一格里有多门课时分开列。',
+      images: [image],
     },
-    { role: 'user', content: clip(input) },
   ];
 }
 
