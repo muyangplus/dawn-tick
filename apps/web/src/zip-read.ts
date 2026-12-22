@@ -63,11 +63,9 @@ async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'function') {
     throw new Error(appBackupCopy.zip.deflateUnsupported);
   }
-  const stream = new DecompressionStream('deflate-raw');
-  const writer = stream.writable.getWriter();
-  await writer.write(new Uint8Array(data));
-  await writer.close();
-  const buffer = await new Response(stream.readable).arrayBuffer();
+  // 边写边读：先写完再读会在输出超过流的内部缓冲时互相等待
+  const stream = new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const buffer = await new Response(stream).arrayBuffer();
   return new Uint8Array(buffer);
 }
 
