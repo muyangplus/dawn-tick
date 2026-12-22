@@ -142,7 +142,7 @@ class AiStreamPlugin : Plugin() {
         const val SCOPE = "app"
         const val EVENT = "aiStream"
         const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 120_000
+        const val READ_TIMEOUT_MS = 180_000
         const val BUFFER_CHARS = 2048
     }
 }

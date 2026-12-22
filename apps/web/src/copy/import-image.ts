@@ -1,0 +1,20 @@
+/** 导入课表：截图或照片识别。 */
+export const importImageCopy = {
+  tab: '截图识别',
+  privacy: '图片会发送到「设置 → AI」所填的服务，需要模型支持图片。',
+  fileAria: '选择课表图片',
+  pick: '选择图片',
+  change: '换一张',
+  pasteHint: '也可以在这里粘贴截图',
+  previewAlt: '待识别的课表图片',
+  recognize: '识别并预览',
+  reading: '正在读取图片…',
+  running: '正在识别图片…',
+  readWhat: '读取图片',
+  readNext: '请换一张 PNG 或 JPEG 图片',
+  recognizeWhat: '识别图片',
+  recognizeNext: '请换用支持图片的模型，或换一张更清晰的截图',
+  unreadable: '图片无法打开',
+  notImage: '所选文件不是图片',
+  noResult: '没有识别出课程',
+} as const;

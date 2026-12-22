@@ -2,10 +2,13 @@ import {
   listTimeSlots,
   loadSemester,
   parseScheduleDrafts,
+  scheduleImagePromptMessages,
   schedulePromptMessages,
   stripPageMarkers,
   type AiClient,
+  type AiMessage,
   type ImportedSchedule,
+  type SchedulePromptContext,
   type Storage,
 } from '@dawn-tick/core';
 import { importPasteCopy } from '../../copy/import-paste.ts';
@@ -41,6 +44,11 @@ export function aiInputOf(text: string): string {
     .trim();
 }
 
+interface RecognizeResult {
+  schedules: ImportedSchedule[];
+  warnings: string[];
+}
+
 /** 用 AI 把粘贴的内容整理成导入草稿；结果仍走导入预览，不直接写入。 */
 export async function recognizeWithAi(
   client: AiClient,
@@ -48,12 +56,33 @@ export async function recognizeWithAi(
   semesterId: string,
   text: string,
   signal?: AbortSignal,
-): Promise<{ schedules: ImportedSchedule[]; warnings: string[] }> {
+): Promise<RecognizeResult> {
+  return recognize(client, storage, semesterId, (context) => schedulePromptMessages(aiInputOf(text), context), signal);
+}
+
+/** 识别课表截图或照片；`image` 是 data URL。 */
+export async function recognizeImageWithAi(
+  client: AiClient,
+  storage: Storage,
+  semesterId: string,
+  image: string,
+  signal?: AbortSignal,
+): Promise<RecognizeResult> {
+  return recognize(client, storage, semesterId, (context) => scheduleImagePromptMessages(image, context), signal);
+}
+
+async function recognize(
+  client: AiClient,
+  storage: Storage,
+  semesterId: string,
+  messagesOf: (context: SchedulePromptContext) => AiMessage[],
+  signal: AbortSignal | undefined,
+): Promise<RecognizeResult> {
   const semester = await loadSemester(storage, semesterId);
   if (semester === undefined) throw new Error(importPasteCopy.noSemester);
   const slots = await listTimeSlots(storage, semesterId);
   const output = await client.complete({
-    messages: schedulePromptMessages(aiInputOf(text), {
+    messages: messagesOf({
       totalWeeks: semester.total_weeks,
       periods: slots.map((slot) => `${slot.period_no} ${slot.start_time}-${slot.end_time}`),
     }),

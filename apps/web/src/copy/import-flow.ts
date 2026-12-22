@@ -4,10 +4,10 @@ import { COUNT } from './common.ts';
 export const importFlowCopy = {
   channels: {
     paste: {
-      title: '粘贴文本 / 文件',
-      scenario: '适用：自己登录教务后复制网页课表，或已有课表文件',
+      title: '粘贴文本 / 文件 / 截图',
+      scenario: '适用：自己登录教务后复制网页课表，或已有课表文件、截图',
       output: '产出：解析出的排课预览，勾选后导入',
-      formats: '网页文本 · CSV · Excel · ICS',
+      formats: '网页文本 · CSV · Excel · ICS · 截图',
     },
     window: {
       title: '教务系统内嵌窗口',

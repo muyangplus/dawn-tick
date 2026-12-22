@@ -9,7 +9,7 @@ import {
 
 /** 帮助页的内容与搜索契约：分类齐全、每条可引导、搜索覆盖标题/关键词/正文。 */
 
-const SETTINGS_GROUPS = new Set(['semesters', 'reminders', 'appearance', 'timetable', 'slots', 'widget', 'time']);
+const SETTINGS_GROUPS = new Set(['semesters', 'reminders', 'appearance', 'timetable', 'slots', 'widget', 'time', 'ai']);
 const DEVICES_GROUPS = new Set(['storage', 'backup', 'update', 'webdav', 'lan', 'maintenance', 'about']);
 
 test('帮助分类覆盖九类常见问题，分类与条目 id 都唯一', () => {

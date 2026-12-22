@@ -47,6 +47,13 @@ test('步骤状态机：解析成功进预览、上一步回取材、完成与�
   assert.equal(canGoBack(4), false);
 });
 
+test('步骤状态机：截图取材识别后进预览，上一步回到截图页签', () => {
+  const source = reduceFlow(INITIAL_FLOW, { type: 'pick-paste-source', source: 'image' });
+  assert.equal(source.step, 2);
+  const back = reduceFlow(reduceFlow(source, { type: 'accepted' }), { type: 'back' });
+  assert.deepEqual([back.step, back.pasteSource], [2, 'image']);
+});
+
 test('窄屏步骤文案给出第几步与标题', () => {
   assert.equal(compactStepLabel(1), '第 1/4 步 · 选择方式');
   assert.equal(compactStepLabel(2), '第 2/4 步 · 获取课表');

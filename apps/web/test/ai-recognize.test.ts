@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStorage, createSemester, type AiClient, type AiRequest, type Storage } from '@dawn-tick/core';
-import { aiInputOf, recognizeWithAi } from '../src/screens/import/ai-recognize.ts';
+import { aiInputOf, recognizeImageWithAi, recognizeWithAi } from '../src/screens/import/ai-recognize.ts';
 
 /** 假客户端：记下请求，回固定输出。 */
 function fakeClient(output: string): { client: AiClient; requests: AiRequest[] } {
@@ -162,4 +162,57 @@ test('recognizeWithAi：客户端错误原样抛出', async () => {
     },
   };
   await assert.rejects(recognizeWithAi(client, storage, semesterId, 'x'), /401/);
+});
+
+const IMAGE = 'data:image/jpeg;base64,AAAA';
+
+test('recognizeImageWithAi：图片与学期作息一起发出，转交取消信号', async () => {
+  const { storage, semesterId } = await seed();
+  const { client, requests } = fakeClient('[]');
+  const { signal } = new AbortController();
+  assert.deepEqual(await recognizeImageWithAi(client, storage, semesterId, IMAGE, signal), { schedules: [], warnings: [] });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.signal, signal);
+  const [system, user] = requests[0]!.messages;
+  assert.match(system!.content, /本学期共 16 周/);
+  assert.match(system!.content, /1 08:00-08:45；2 08:55-09:40/);
+  assert.deepEqual(user!.images, [IMAGE]);
+});
+
+test('recognizeImageWithAi：非法条目逐条跳过并说明，合法条目保留', async () => {
+  const { storage, semesterId } = await seed();
+  const row = { dayOfWeek: 1, periodStart: 1, periodEnd: 2, weeks: '1-4双' };
+  const { client } = fakeClient(
+    `识别结果：\n${JSON.stringify([
+      { ...row, courseName: '高等数学', room: '', teacher: '张老师' },
+      { ...row, courseName: null },
+      { ...row, courseName: '看不清星期', dayOfWeek: null },
+      { ...row, courseName: '周八课', dayOfWeek: 8 },
+      { ...row, courseName: '看不清节次', periodStart: null, periodEnd: null },
+      { ...row, courseName: '节次倒置', periodStart: 4, periodEnd: 3 },
+      { ...row, courseName: '超出作息', periodStart: 10, periodEnd: 11 },
+      { ...row, courseName: '学期外', weeks: '17-20' },
+      '备注',
+    ])}`,
+  );
+  const result = await recognizeImageWithAi(client, storage, semesterId, IMAGE);
+  assert.deepEqual(result.schedules, [
+    { courseName: '高等数学', dayOfWeek: 1, periodStart: 1, periodEnd: 2, weeks: [2, 4], room: null, teacher: '张老师' },
+  ]);
+  assert.deepEqual(result.warnings, [
+    '第 2 条缺少课程名，已跳过',
+    '「看不清星期」星期不在 1–7，已跳过',
+    '「周八课」星期不在 1–7，已跳过',
+    '「看不清节次」节次不在 1–10，已跳过',
+    '「节次倒置」节次不在 1–10，已跳过',
+    '「超出作息」节次不在 1–10，已跳过',
+    '「学期外」周次不在本学期内，已跳过',
+    '第 9 条不是对象，已跳过',
+  ]);
+});
+
+test('recognizeImageWithAi：学期不存在时图片不外发', async () => {
+  const { client, requests } = fakeClient('[]');
+  await assert.rejects(recognizeImageWithAi(client, new MemoryStorage(), 'missing', IMAGE), /学期不存在/);
+  assert.equal(requests.length, 0);
 });
