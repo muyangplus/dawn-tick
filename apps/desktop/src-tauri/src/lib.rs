@@ -17,6 +17,7 @@ mod widget_window;
 mod storage;
 mod backup;
 mod logging;
+mod mcp_stdio;
 mod import_window;
 mod startup;
 mod shell;
@@ -44,6 +45,7 @@ use lan_discovery::lan_discovery_scan;
 use lan_http::lan_http_request;
 use lan_network::lan_network_list;
 use lan_sync::{lan_sync_poll, lan_sync_respond, lan_sync_start, lan_sync_stop};
+use mcp_stdio::{mcp_stdio_send, mcp_stdio_start, mcp_stdio_stop};
 use paths::reveal_path;
 use portable_update::{exit_for_update, prepare_portable_update};
 use reminder_actions::{clear_pending_reminder, set_pending_reminders};
@@ -256,7 +258,10 @@ pub fn run() {
             set_pending_reminders,
             clear_pending_reminder,
             secret_encrypt,
-            secret_decrypt
+            secret_decrypt,
+            mcp_stdio_start,
+            mcp_stdio_send,
+            mcp_stdio_stop
         ])
         .plugin(
             tauri_plugin_sql::Builder::default()
