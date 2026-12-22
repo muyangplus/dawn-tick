@@ -59,6 +59,8 @@ function makeData(overrides: Partial<AppData> = {}): AppData {
     lessonsByDate: new Map([['2026-10-13', [LESSON]]]),
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     semester: null,
     semesters: [],
     slots: [],

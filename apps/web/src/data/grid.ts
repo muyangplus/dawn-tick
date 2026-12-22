@@ -43,7 +43,7 @@ export interface GridInput {
   events: readonly EventRow[];
   windowDates: readonly string[];
   weekOfDay: readonly number[];
-  holidays: HolidayContext;
+  holidays: Pick<HolidayContext, 'holidayDates' | 'makeupDays'>;
   timeZone: string;
 }
 
@@ -74,6 +74,8 @@ export function buildGrid(input: GridInput): GridResult {
   const courseById = new Map(activeCourses.map((row) => [row.id, row]));
   const semesterEvents = events.filter((row) => row.deleted_at === null && row.semester_id === semester.id);
   const holidayDates = holidays.holidayDates;
+  /** 这一天按星期几的课表上课：补课日按它顶替的星期 */
+  const lessonDayOf = (date: string): number => holidays.makeupDays.get(date) ?? dayOfWeek(date);
   // 停课与调课都按「排课 + 那天」记录：停课的格子灰显，调课的格子标出原位置与落点
   // 值是停课/调课记录的 id：课表单击时据此找回记录做修改与删除
   const cancelledKeys = new Map<string, string>();
@@ -166,9 +168,10 @@ export function buildGrid(input: GridInput): GridResult {
     const date = windowDates[index] as string;
     const week = weekOfDay[index] as number;
     const day = dayOfWeek(date);
+    const lessonDay = lessonDayOf(date);
     for (const schedule of schedules) {
       if (schedule.deleted_at !== null || !activeIds.has(schedule.course_id)) continue;
-      if (schedule.day_of_week !== day || !hasWeek(schedule.weeks_mask, week)) continue;
+      if (schedule.day_of_week !== lessonDay || !hasWeek(schedule.weeks_mask, week)) continue;
       const course = courseById.get(schedule.course_id);
       if (course === undefined) continue;
       const custom = customOf(schedule.id);
@@ -292,7 +295,7 @@ export function buildGrid(input: GridInput): GridResult {
     if (course === undefined) continue;
     for (let index = 0; index < windowDates.length; index += 1) {
       const date = windowDates[index] as string;
-      if (dayOfWeek(date) !== schedule.day_of_week) continue;
+      if (lessonDayOf(date) !== schedule.day_of_week) continue;
       if (hasWeek(schedule.weeks_mask, weekOfDay[index] as number)) continue;
       const key = `${date}:${schedule.period_start}`;
       const list = grid.get(key) ?? [];
@@ -306,7 +309,7 @@ export function buildGrid(input: GridInput): GridResult {
           room: schedule.room,
           periodStart: schedule.period_start,
           periodEnd: schedule.period_end,
-          day: schedule.day_of_week,
+          day: dayOfWeek(date),
           date,
           inWeek: false,
         }),

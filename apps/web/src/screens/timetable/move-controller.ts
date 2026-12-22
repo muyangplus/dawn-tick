@@ -22,6 +22,7 @@ import {
 import { dayRangeOf } from '../../lib/day-nav.ts';
 import { periodClockOf } from '../../lib/period-clock.ts';
 import { weekDateOf } from '../../data.ts';
+import { writeDayKind } from '../cards/day-kind.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -593,18 +594,18 @@ export function planSwap(input: {
   return { ok: true, plan: { from: input.restFrom, to: input.restTo } };
 }
 
-/** 落库：把原日期那天的课表整体搬到目标上课日。 */
+/** 落库：把原日期那天的课表整体搬到目标上课日；那天已有的判定直接改写。 */
 export async function applySwap(
   storage: Storage,
   plan: SwapPlan,
   input: { userId: string; semesterId: string },
 ): Promise<void> {
-  await createEvent(storage, {
+  await writeDayKind(storage, {
     userId: input.userId,
     semesterId: input.semesterId,
+    dates: [plan.to],
     type: 'makeup',
     title: adjustCopy.swapEventTitle(plan.from, plan.to),
-    onDate: plan.to,
     asDayOfWeek: dayOfWeek(plan.from),
   });
 }
