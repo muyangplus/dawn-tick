@@ -221,12 +221,13 @@ dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=123456&name=PC&device
   `packages/core/src/backup.ts` 的 `importBackup` 规则）；`overwrite` 直接覆盖。
 - 统一错误体：`{"error":{"code":"…","message":"…"}}`，
   `code` ∈ `bad_request` / `unauthorized` / `not_found` / `method_not_allowed` /
-  `payload_too_large` / `busy` / `timeout` / `forbidden` / `internal`。
+  `payload_too_large` / `busy` / `timeout` / `forbidden` / `too_many_attempts` / `internal`。
 - 请求体上限 **5MB**（`MAX_REQUEST_BYTES`），响应体上限 **20MB**；超限 413/500。
 - 原生层等待 TS 处理的上限 **10 秒**，超时回 504 并把请求从队列里丢掉。
 - 响应不带 CORS 头；带 `Origin` 的请求一律 403；`Host` 必须是 IPv4 字面量 + 本服务端口（防 DNS 重绑定），否则 403；
-- 桌面端另有：同时连接上限 16（超出 503）、整请求 15 秒读完（否则 408）、同一来源配对失败 10 次后 10 分钟内拒绝配对（429）、发布构建拒绝回环来源；
-  响应头 `Cache-Control: no-store`。连接一律 `Connection: close`。
+- 两端相同的限制：同时连接上限 16（超出 503）、整请求 15 秒读完（否则 408 `timeout`）、同一来源 10 分钟内配对失败 10 次后拒绝配对（429 `too_many_attempts`）；
+- 桌面端另有：发布构建拒绝回环来源；
+- 响应头 `Cache-Control: no-store`。连接一律 `Connection: close`。
 
 ### 5.1 `POST /pair`
 
@@ -375,7 +376,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 - 原生层**不校验**配对码/令牌，`Authorization` 原样带给 TS；`/ping`、`/pair`、`/pair/refresh`、
   `/pair/revoke` 也照常入队（都在原生路径白名单里）。
 - 入队前已完成的拒绝：非局域网来源 403、路径不在白名单 404、方法不符 405、请求头过大 431、
-  请求体超过 5MB 413、请求不是合法 UTF-8/HTTP 400。
+  请求体超过 5MB 413、请求不是合法 UTF-8/HTTP 400、连接数超限 503、读取超时 408、配对失败过多 429。
 - 轮询间隔由 TS 决定（`LAN_SYNC_POLL_INTERVAL_MS = 400`）；停止配对后不再轮询。
 - 开配对成功即启动 UDP 广播；停止配对/页面销毁即停广播；广播不含配对码。
 - TS 侧字段命名与 Rust `#[serde(rename_all = "camelCase")]`、Kotlin `JSObject` 一致：
