@@ -20,6 +20,7 @@ import {
   type TimeSlotRow,
 } from '@dawn-tick/core';
 import { dayRangeOf } from '../../lib/day-nav.ts';
+import { periodClockOf } from '../../lib/period-clock.ts';
 import { weekDateOf } from '../../data.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
@@ -474,16 +475,7 @@ export interface ExamInput {
 }
 
 /** 节次对应的起止钟点：缺这一节时返回 null，由调用方给出可读的错误。 */
-export function examClockOf(
-  slots: readonly TimeSlotRow[],
-  periodStart: number,
-  periodEnd: number,
-): { startTime: string; endTime: string } | null {
-  const start = slots.find((slot) => slot.period_no === periodStart);
-  const end = slots.find((slot) => slot.period_no === periodEnd);
-  if (start === undefined || end === undefined) return null;
-  return { startTime: start.start_time, endTime: end.end_time };
-}
+export const examClockOf = periodClockOf;
 
 /** 改为考试：校验日期/节次并算出要落库的考试；不写库。 */
 export function planExam(input: ExamInput): ExamPlanResult {

@@ -18,6 +18,14 @@ export const todoFormCopy = {
     week: '提前 1 周',
   },
 
+  /** 不在下拉选项里的提前量（助手或导入写入的） */
+  advanceCustom: (minutes: number) =>
+    minutes % 1440 === 0
+      ? `提前 ${minutes / 1440} 天`
+      : minutes % 60 === 0
+        ? `提前 ${minutes / 60} 小时`
+        : `提前 ${minutes} 分钟`,
+
   createTitle: '添加待办',
   editTitle: '待办详情',
   createDescription: '日程、作业、考试或实验',

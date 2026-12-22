@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MemoryStorage, createEvent, createSemester, ensureUser } from '@dawn-tick/core';
 import {
   advanceIdFor,
+  advanceMinutesOf,
   blankTodoForm,
   eventTypeFor,
   kindDefaults,
@@ -20,12 +21,13 @@ test('A12 表单类型与关联课程决定条目类型，新建与编辑同一�
   assert.equal(eventTypeFor('todo', false), 'temp');
 });
 
-test('A12 已有提醒回填为最接近的选项，没有提醒回填「不提醒」', () => {
+test('A12 已有提醒回填为对应选项，不在选项里的原样保留，没有提醒回填「不提醒」', () => {
   assert.equal(advanceIdFor(null), 'none');
   assert.equal(advanceIdFor(0), 'same');
   assert.equal(advanceIdFor(30), 'half');
   assert.equal(advanceIdFor(24 * 60), 'day');
-  assert.equal(advanceIdFor(45), 'half');
+  assert.equal(advanceIdFor(45), 'custom:45');
+  assert.equal(advanceMinutesOf('custom:45'), 45);
 });
 
 test('A12 编辑时改提前量写回提醒，改为不提醒则删除', async () => {
