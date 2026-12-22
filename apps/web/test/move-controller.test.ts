@@ -1182,3 +1182,34 @@ test('C8 一段日期停课盖过调走的课次：只剩停课，落点上不�
     [[START, 'cancel'], ['2026-03-09', 'cancel']],
   );
 });
+
+test('结课删掉原课次被截掉的调课，保留周次与其他排课的记录不动', async () => {
+  const { storage, semester, math } = await seedTwoSchedules('', validatedStorage(createStorage()));
+  const monday = scheduleOn(math, 1);
+  const wednesday = scheduleOn(math, 3);
+  const move = async (scheduleId: string, onDate: string, newDate: string): Promise<void> => {
+    await createReschedule(storage, {
+      userId: USER_ID, semesterId: semester.id, refScheduleId: scheduleId, onDate, action: 'move', newDate, newPeriodStart: 1, newPeriodEnd: 2,
+    });
+  };
+  const keptWeek = weekDateOf(semester, 3, 1);
+  const cutWeek = weekDateOf(semester, 8, 1);
+  const otherSchedule = weekDateOf(semester, 9, 3);
+  // 第 3 周的课推迟到结课之后仍要上；第 8 周的课提前到结课之前，原课次已截掉
+  await move(monday.id, keptWeek, weekDateOf(semester, 10, 2));
+  await move(monday.id, cutWeek, weekDateOf(semester, 5, 5));
+  await move(wednesday.id, otherSchedule, weekDateOf(semester, 9, 4));
+
+  const from = weekDateOf(semester, 6, 1);
+  const planned = planCancelBatch({
+    semester, course: math, schedule: monday, range: 'from', target: 'schedule', from, to: from, cancelledKeys: new Map(),
+  });
+  assert.ok(planned.ok);
+  await applyCancelBatch(storage, planned, {
+    userId: USER_ID, semesterId: semester.id, courseName: math.name, totalWeeks: TOTAL_WEEKS,
+  });
+  assert.deepEqual(
+    (await liveReschedules(storage)).map((row) => [row.on_date, row.action]).sort(),
+    [[keptWeek, 'move'], [from, 'cancel'], [otherSchedule, 'move']].sort(),
+  );
+});
