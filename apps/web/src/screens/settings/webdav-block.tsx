@@ -8,7 +8,7 @@ import {
   type ApplyMode,
   type DavSettings,
 } from '../../webdav.ts';
-import { createSnapshot, pruneSnapshots } from '../../backup.ts';
+import { createSafetySnapshot } from '../../backup.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../../components/ui/dialog.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
@@ -26,6 +26,7 @@ import { fail } from '../../copy/common.ts';
 import { toast } from '../../components/ui/toaster.tsx';
 import { uiCopy } from '../../copy/ui.ts';
 import { formatBytes, said } from './format.ts';
+import { snapshotsCopy } from '../../copy/backup-snapshots.ts';
 import { webdavCopy as copy } from '../../copy/sync-webdav.ts';
 
 export interface WebdavBlockProps {
@@ -206,10 +207,9 @@ export function WebdavBlock({
     await davAction.run({
       scope: 'sync',
       label: copy.downloading,
-      fail: false,
+      fail: { what: copy.downloadWhat, next: snapshotsCopy.safetyNext },
       task: async () => {
-        const safe = await createSnapshot(storage);
-        await pruneSnapshots(storage, settings.backupKeep);
+        await createSafetySnapshot(storage, settings.backupKeep);
         const result = await downloadAndApply(storage, davSettings(), mode);
         await onSnapshotsChanged();
         if (!result.ok) {
@@ -221,13 +221,13 @@ export function WebdavBlock({
         const outcome = result.outcome;
         if (mode === 'settings') {
           const count = outcome?.settings?.imported ?? 0;
-          const message = copy.appliedSettings(count, outcome?.presets === true, safe !== null);
+          const message = copy.appliedSettings(count, outcome?.presets === true, true);
           setDavStatus(said(message));
           toast.success(message);
           await onSettingsReplaced();
           return;
         }
-        const message = copy.restoredAll(outcome?.full?.imported ?? 0, outcome?.full?.removed ?? 0, safe !== null);
+        const message = copy.restoredAll(outcome?.full?.imported ?? 0, outcome?.full?.removed ?? 0, true);
         setDavStatus(said(message));
         toast.success(message);
         // 整库恢复要重启才完全生效：统一登记给待重启条

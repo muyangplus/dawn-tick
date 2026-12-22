@@ -5,6 +5,7 @@ import {
   type Storage,
 } from '@dawn-tick/core';
 import {
+  createSafetySnapshot,
   createSnapshot,
   deleteSnapshot,
   pruneSnapshots,
@@ -110,10 +111,9 @@ export function BackupBlock({ storage, settings, onPatch, snapshots, onChanged }
     await snapshotAction.run({
       scope: 'backup',
       label: copy.restoring,
-      fail: false,
+      fail: { what: copy.restoreWhat, next: copy.safetyNext },
       task: async () => {
-        const safe = await createSnapshot(storage);
-        await pruneSnapshots(storage, settings.backupKeep);
+        await createSafetySnapshot(storage, settings.backupKeep, entry);
         const outcome = await restoreSnapshot(storage, entry);
         if (!outcome.ok) {
           toast.error(fail(copy.restoreWhat, outcome.error, copy.checkLogNext));
@@ -131,7 +131,7 @@ export function BackupBlock({ storage, settings, onPatch, snapshots, onChanged }
         const text =
           result === null
             ? copy.restored
-            : copy.restoredWithCounts(result.imported, result.removed, safe !== null);
+            : copy.restoredWithCounts(result.imported, result.removed, true);
         setSnapshotMessage(said(text));
         toast.success(text);
         onChanged();
