@@ -1,6 +1,6 @@
 import { readSystemsConfig, type SchoolSystemId, type SystemConfig } from '../config/index.ts';
 import type { ImportedSchedule } from './apply.ts';
-import { markCourseBlocks, splitCourseCell, unreadWeeksWarning } from './course-cell.ts';
+import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
 import { looksLikeRoom, matchWeekday, periodsBeforeMark } from './csv.ts';
 import { findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells, type HtmlTable } from './html-grid.ts';
 import { parseTimetable, parseTimetableCells } from './jwglxt.ts';
@@ -155,7 +155,7 @@ function buildSchedules(
   );
   return parts.map((part) => {
     const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
-    const unread = unreadWeeksWarning(part);
+    const unread = cellWarning(part);
     if (unread !== null) warnings.push(unread);
     return {
       courseName: part.name,

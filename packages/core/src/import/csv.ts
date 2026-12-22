@@ -1,5 +1,5 @@
 import { MAX_PERIODS } from '../timetable.ts';
-import { splitCourseCell, unreadWeeksWarning } from './course-cell.ts';
+import { splitCourseCell, cellWarning } from './course-cell.ts';
 import { normalizeImportText } from './weeks-text.ts';
 
 export interface ParsedSlot {
@@ -216,16 +216,20 @@ export function parseTimetableMatrix(
       const dayOfWeek = headerDays[column] ?? null;
       if (dayOfWeek === null) continue;
 
-      for (const part of splitCourseCell(splitCellLines(raw), totalWeeks)) {
+      const parts = splitCourseCell(splitCellLines(raw), totalWeeks);
+      for (const part of parts) {
+        // 一格多门课时，写明在别的节次上课的那门按自己写的节次，其余以行标签为准
+        const written = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
+        const own = written !== null && (written.periodEnd < period.periodStart || written.periodStart > period.periodEnd) ? written : period;
         const others = part.details.filter((line) => !/^\d+(\.\d+)?$/.test(line));
         const room = others.find((line) => looksLikeRoom(line)) ?? null;
         const teacher = others.find((line) => line !== room) ?? null;
-        const unread = unreadWeeksWarning(part);
+        const unread = cellWarning(part);
         if (unread !== null) warnings.push(unread);
         slots.push({
           dayOfWeek,
-          periodStart: period.periodStart,
-          periodEnd: period.periodEnd,
+          periodStart: own.periodStart,
+          periodEnd: own.periodEnd,
           name: part.name,
           teacher,
           room,
