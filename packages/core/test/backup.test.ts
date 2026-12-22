@@ -7,11 +7,12 @@ import {
   importBackup,
   parseBackup,
   summarizeBackup,
+  type ImportBackupOptions,
 } from '../src/backup.ts';
 import { createSemester } from '../src/mutations.ts';
 import { EXPORT_EXCLUDED_KEYS, LAN_EXCLUDED_KEYS, SETTING_META_KEYS, readSettings, writeSettings } from '../src/settings.ts';
 import { activeSemester, weekView } from '../src/repository.ts';
-import { START_DATE, USER_ID, createStorage, eventRow, weekRange } from './kit/index.ts';
+import { START_DATE, USER_ID, createStorage, eventRow, semesterRow, timeSlotRow, userRow, weekRange } from './kit/index.ts';
 import { validatedStorage } from '../src/validation.ts';
 import { addDays } from '../src/time.ts';
 import type { Storage } from '../src/storage.ts';
@@ -482,4 +483,110 @@ test('导入时每张表只读一次，不随行数线性增长', async () => {
   assert.equal(result.skipped, 0, JSON.stringify(result.warnings));
   assert.ok(reads <= 4, `events 表读了 ${reads} 次`);
   assert.ok(base === undefined || (await target.collection('events').get(String(base['id']))) !== undefined);
+});
+
+function semesterWith(id: string, active: 0 | 1, updatedAt: number, overrides: Record<string, unknown> = {}) {
+  return semesterRow({ id, name: id, is_active: active, updated_at: updatedAt, ...overrides });
+}
+
+type SemesterLike = ReturnType<typeof semesterWith>;
+
+/** 本机与来源各一组学期，导入后返回结果与学期行。 */
+async function importSemesters(
+  local: readonly SemesterLike[],
+  incoming: readonly SemesterLike[],
+  options: ImportBackupOptions,
+) {
+  const storage = validatedStorage(createStorage());
+  await storage.collection('users').put(userRow());
+  for (const row of local) await storage.collection('semesters').put(row);
+  const result = await importBackup(
+    storage,
+    { format: BACKUP_FORMAT, version: 1, exportedAt: 0, stores: { users: [userRow()], semesters: [...incoming] }, meta: {} },
+    { now: 9_000, ...options },
+  );
+  const rows = await storage.collection<SemesterLike>('semesters').getAll();
+  return { result, rows, active: rows.filter((row) => row.is_active === 1 && row.deleted_at === null).map((row) => row.id) };
+}
+
+test('合并选「用来源的当前学期」：来源那行较旧也切过去，且只剩一个当前学期', async () => {
+  const { rows, active } = await importSemesters(
+    [semesterWith('S1', 0, 20, { name: '本机改过的名称' }), semesterWith('S2', 1, 20)],
+    [semesterWith('S1', 1, 10), semesterWith('S2', 0, 10)],
+    { mode: 'merge', activeSemester: 'use-incoming' },
+  );
+  assert.deepEqual(active, ['S1']);
+  assert.equal(rows.find((row) => row.id === 'S1')?.name, '本机改过的名称', '较旧的来源行只影响当前标记');
+});
+
+test('合并默认保留本机当前学期：来源较新的行写着非当前时，其余字段照常更新', async () => {
+  const { rows, active } = await importSemesters(
+    [semesterWith('S1', 1, 10), semesterWith('S2', 0, 10)],
+    [semesterWith('S1', 0, 20, { name: '来源的新名称' }), semesterWith('S2', 1, 20)],
+    { mode: 'merge' },
+  );
+  assert.deepEqual(active, ['S1']);
+  assert.equal(rows.find((row) => row.id === 'S1')?.name, '来源的新名称');
+});
+
+test('合并：本机没有的来源当前学期，按选择保留或切换', async () => {
+  for (const [choice, expected] of [['keep-local', 'S1'], ['use-incoming', 'S9']] as const) {
+    const { rows, active } = await importSemesters(
+      [semesterWith('S1', 1, 10)],
+      [semesterWith('S9', 1, 20)],
+      { mode: 'merge', activeSemester: choice },
+    );
+    assert.deepEqual(active, [expected], choice);
+    assert.equal(rows.length, 2);
+  }
+});
+
+test('跳过模式：两种选择都恰有一个当前学期', async () => {
+  for (const [choice, expected] of [['keep-local', 'S2'], ['use-incoming', 'S1']] as const) {
+    const { active } = await importSemesters(
+      [semesterWith('S1', 0, 20), semesterWith('S2', 1, 20)],
+      [semesterWith('S1', 1, 10), semesterWith('S2', 0, 10)],
+      { mode: 'skip', activeSemester: choice },
+    );
+    assert.deepEqual(active, [expected], choice);
+  }
+});
+
+test('合并：来源的当前学期已删除或校验不过时，本机当前学期不变', async () => {
+  const deleted = await importSemesters(
+    [semesterWith('S1', 1, 10)],
+    [semesterWith('S2', 1, 20, { deleted_at: 20 })],
+    { mode: 'merge', activeSemester: 'use-incoming' },
+  );
+  assert.deepEqual(deleted.active, ['S1']);
+  const invalid = await importSemesters(
+    [semesterWith('S1', 1, 10)],
+    [semesterWith('S2', 1, 20, { total_weeks: 99 })],
+    { mode: 'merge', activeSemester: 'use-incoming' },
+  );
+  assert.deepEqual(invalid.active, ['S1']);
+  assert.equal(invalid.result.skipped, 2, '用户行较旧、学期行非法');
+});
+
+test('同一份备份再合并一次没有新增改动', async () => {
+  const local = [semesterWith('S1', 0, 20), semesterWith('S2', 1, 20)];
+  const storage = validatedStorage(createStorage());
+  await storage.collection('users').put(userRow());
+  for (const row of local) await storage.collection('semesters').put(row);
+  const payload = await exportBackup(storage);
+  const again = await importBackup(storage, payload, { mode: 'merge', activeSemester: 'use-incoming' });
+  assert.equal(again.imported, 0, '否则每次局域网同步都会报告有改动');
+});
+
+test('旧备份里跨零点的节次仍可导入', async () => {
+  const storage = validatedStorage(createStorage());
+  const result = await importBackup(storage, {
+    format: BACKUP_FORMAT,
+    version: 1,
+    exportedAt: 0,
+    stores: { users: [userRow()], semesters: [semesterRow()], time_slots: [timeSlotRow(1, '23:30', '00:15')] },
+    meta: {},
+  });
+  assert.deepEqual(result.warnings, []);
+  assert.equal((await storage.collection('time_slots').getAll()).length, 1);
 });
