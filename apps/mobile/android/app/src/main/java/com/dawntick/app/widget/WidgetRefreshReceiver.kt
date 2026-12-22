@@ -4,10 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** 解锁屏幕时刷新小组件，弥补系统 30 分钟周期刷新的延迟。 */
+/** 到达 [WidgetAlarm] 排定的时刻时重绘小组件，并排定下一次。 */
 class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_USER_PRESENT) return
+        if (intent.action != WidgetAlarm.ACTION) return
         WidgetRefresher.refreshAll(context)
     }
 }

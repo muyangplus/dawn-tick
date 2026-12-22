@@ -136,6 +136,14 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 |---|---|---|---|
 | `refresh` | 无 | 无（resolve 空） | Web 层写完小组件快照后请求立即重绘 |
 
+快照（`app_meta.widget_snapshot`，结构见 `apps/web/src/widget-snapshot.ts`）与重绘：
+
+- `days` 是从写入当天起连续 7 天的 `{ date, week, lessons }`，没课的日子也有一项；`date` 是 `timeZone` 时区的日期；
+- 小组件显示时由 `WidgetClock` 按当前时刻与 `timeZone` 选今天、正在上与下一节，7 天内没课时用 `next`；
+- `current` / `next` / `today` 是写入时刻的结果，供旧版 APK 读取；新版读到没有 `days` 的旧快照时，`today` 只在写入当天有效；
+- 当天不在 `days` 内时提示「打开晓刻更新课表」；
+- `WidgetAlarm` 在下一次上课、下课、零点或考试消失时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
+
 ## 5. ApkInstaller
 
 | 项 | 内容 |
