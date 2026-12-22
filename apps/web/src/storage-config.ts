@@ -10,7 +10,7 @@ export { canConfigureStorage };
 export interface StorageInfo {
   /** 本次运行实际在用的数据目录；改了存储位置、尚未重启时与 dir 不同（旧版桌面壳不返回） */
   activeDir?: string;
-  /** 实际使用的数据目录 */
+  /** 重启后使用的数据目录；没改过位置时就是当前目录 */
   dir: string;
   /** 没设置自定义位置时使用的目录 */
   defaultDir: string;
@@ -30,9 +30,12 @@ export interface StorageInfo {
   /** 数据库旁边的 -wal / -shm / -journal 文件 */
   sidecars: string[];
   logDir: string;
-  /** 上一次改位置时复制过去的文件名 */
-  copied: string[];
+  /** 目标位置已有数据库、还没选怎么处理：此时什么都没保存 */
+  needsChoice: boolean;
 }
+
+/** 目标位置已有数据库时的处理：直接用它，或改名留存后换成当前数据。 */
+export type ExistingDatabaseChoice = 'use' | 'replace';
 
 /** 存储状态行上的回退标记：设备页把它拼在真实存储类型后面。 */
 export const STORAGE_FALLBACK_LABEL = storageCopy.fallbackLabel;
@@ -57,13 +60,17 @@ export interface StoragePathResult {
   error: string | null;
 }
 
-/** 保存自定义存储位置；传空字符串表示恢复默认。 */
-export async function saveStoragePath(path: string): Promise<StoragePathResult> {
+/**
+ * 保存自定义存储位置；传空字符串表示恢复默认。数据在重启时、打开数据库之前搬过去。
+ * 目标已有数据库且没给 `existing` 时不保存，返回的 `info.needsChoice` 为真。
+ */
+export async function saveStoragePath(path: string, existing?: ExistingDatabaseChoice): Promise<StoragePathResult> {
   if (!canConfigureStorage()) return { info: null, error: storageCopy.unsupported };
   try {
-    const info = await invokeNative<StorageInfo>('set_storage_path', { path });
+    const info = await invokeNative<StorageInfo>('set_storage_path', { path, existing: existing ?? null });
     if (info === undefined) return { info: null, error: storageCopy.unsupported };
-    logInfo('storage', '存储位置已保存', { dir: pathForLog(info.dir), custom: info.customPath, copied: info.copied.length });
+    if (info.needsChoice) logInfo('storage', '目标位置已有数据库，等待选择', { dir: pathForLog(info.dir) });
+    else logInfo('storage', '存储位置已保存', { dir: pathForLog(info.dir), existing: existing ?? null });
     return { info, error: null };
   } catch (cause: unknown) {
     const message = nativeErrorMessage(cause);
