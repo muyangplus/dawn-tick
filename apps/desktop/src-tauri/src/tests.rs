@@ -845,13 +845,14 @@ fn copy_log_files_keeps_existing_target() {
 /// 建一个正常的 SQLite 库，供自检与恢复的测试当样本。
 #[cfg(desktop)]
 fn write_sqlite_file(path: &std::path::Path, sql: &str) {
+    use sqlx::Connection as _;
     tauri::async_runtime::block_on(async {
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true);
-        let pool = sqlx::SqlitePool::connect_with(options).await.expect("建库");
-        sqlx::query(sql).execute(&pool).await.expect("执行 SQL");
-        pool.close().await;
+        let mut conn = sqlx::SqliteConnection::connect_with(&options).await.expect("建库");
+        sqlx::query(sql).execute(&mut conn).await.expect("执行 SQL");
+        conn.close().await.expect("关闭样本库");
     });
 }
 

@@ -260,7 +260,9 @@ fn has_corrupt_code(lower: &str) -> bool {
 
 /// 自检：`quick_check` 返回的行全是 ok 才算健康；打不开或锁冲突按健康处理，避免误判。
 /// 只读打开：判定损坏的文件不能被顺手 checkpoint 或改写。
+/// 用单个连接而不是连接池：池的 `close()` 可能早于归还中的连接返回，Windows 上随后的改名会撞上占用。
 pub(crate) async fn database_healthy_async(file: &std::path::Path) -> bool {
+    use sqlx::Connection as _;
     if !file.is_file() {
         return true;
     }
@@ -268,14 +270,14 @@ pub(crate) async fn database_healthy_async(file: &std::path::Path) -> bool {
         .filename(file)
         .create_if_missing(false)
         .read_only(true);
-    let pool = match sqlx::SqlitePool::connect_with(options).await {
-        Ok(pool) => pool,
+    let mut conn = match sqlx::SqliteConnection::connect_with(&options).await {
+        Ok(conn) => conn,
         Err(error) => return !is_corrupt_message(&error.to_string()),
     };
     let rows = sqlx::query_as::<_, (String,)>("PRAGMA quick_check")
-        .fetch_all(&pool)
+        .fetch_all(&mut conn)
         .await;
-    let _ = pool.close().await;
+    let _ = conn.close().await;
     match rows {
         Ok(rows) => rows.is_empty() || rows.iter().all(|row| row.0.trim().eq_ignore_ascii_case("ok")),
         Err(error) => !is_corrupt_message(&error.to_string()),
