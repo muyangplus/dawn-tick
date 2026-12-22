@@ -1,5 +1,5 @@
 import { updateDialogCopy } from '../../copy/update-dialog.ts';
-import type { UpdatePlan } from '../../lib/update-download.ts';
+import type { UpdatePlan, UpdatePlatform } from '../../lib/update-download.ts';
 import type { UpdateTask, UpdateTaskStatus } from '../../lib/update-task.ts';
 
 /**
@@ -42,9 +42,14 @@ export const PORTABLE_INSTALL_LABEL: string = updateDialogCopy.portableInstall;
 /** 下载完成自动进入安装：状态行直接说「正在安装」，不再让用户找安装按钮。 */
 export const INSTALLING_TEXT: string = updateDialogCopy.installing;
 
-function primaryLabelOf(kind: UpdatePrimaryKind, installKind: InstallKind | null): string {
+function primaryLabelOf(
+  kind: UpdatePrimaryKind,
+  installKind: InstallKind | null,
+  platform: UpdatePlatform | null = null,
+): string {
   if (kind === 'none') return '';
   if (kind === 'install' && installKind === 'portable') return PORTABLE_INSTALL_LABEL;
+  if (kind === 'install' && platform === 'android') return updateDialogCopy.androidInstall;
   return PRIMARY_LABEL[kind];
 }
 
@@ -126,7 +131,7 @@ function viewFromTask(task: UpdateTask): UpdateDialogView {
   const primaryKind: UpdatePrimaryKind = installedReady ? 'none' : rule.primaryKind;
   return {
     primaryKind,
-    primaryLabel: primaryLabelOf(primaryKind, task.target?.kind ?? null),
+    primaryLabel: primaryLabelOf(primaryKind, task.target?.kind ?? null, task.target?.platform ?? null),
     // 已交给安装器/替换脚本后不再允许重复触发（便携版退出前也不该再点）
     primaryDisabled: installedReady,
     showCancel: rule.showCancel,
@@ -208,11 +213,16 @@ export function describeUpdateDialog({
     // 不可用的原因由正文的「自动更新失败…」提示承担，状态行不再重复
     return { ...IDLE_VIEW, primaryDisabled: true, showBackground: false };
   }
+  const android = plan.target.platform === 'android';
   return {
     ...IDLE_VIEW,
     primaryLabel: primaryLabelOf('update', installKind),
     // 便携版：提前说清楚下载完成后会自动退出替换，不用再点安装
     statusText:
-      installKind === 'portable' ? updateDialogCopy.portableHint : updateDialogCopy.installerHint,
+      installKind === 'portable'
+        ? updateDialogCopy.portableHint
+        : android
+          ? updateDialogCopy.androidHint
+          : updateDialogCopy.installerHint,
   };
 }

@@ -20,6 +20,8 @@ export interface UpdateDownloadState {
   error: string | null;
   /** 落盘路径：桌面是安装包绝对路径，Android 是 `file://` URI */
   path: string | null;
+  /** 已核对过的 SHA-256；写盘前为 null */
+  digest: string | null;
   /** Android 未授权「安装未知应用」时为 true，授权后重试即可 */
   needsPermission: boolean;
 }
@@ -32,6 +34,7 @@ export const INITIAL_UPDATE_STATE: UpdateDownloadState = {
   message: null,
   error: null,
   path: null,
+  digest: null,
   needsPermission: false,
 };
 
@@ -42,7 +45,7 @@ export type UpdateEvent =
   | { type: 'progress'; received: number; total: number | null }
   | { type: 'verify' }
   | { type: 'install' }
-  | { type: 'done'; message: string; path?: string | null }
+  | { type: 'done'; message: string; path?: string | null; digest?: string }
   | { type: 'fail'; error: string; needsPermission?: boolean; path?: string | null }
   | { type: 'cancel' }
   | { type: 'reset' };
@@ -93,6 +96,7 @@ export function reduceUpdateState(state: UpdateDownloadState, event: UpdateEvent
             message: event.message,
             error: null,
             path: event.path ?? state.path,
+            digest: event.digest ?? state.digest,
             needsPermission: false,
           }
         : state;

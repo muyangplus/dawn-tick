@@ -23,6 +23,8 @@ export {
 /** 具体的一次下载（应用更新与预设更新共用）：不含 auto。 */
 export type DownloadSource = 'github' | 'gitee';
 
+export const DOWNLOAD_SOURCES: readonly DownloadSource[] = ['github', 'gitee'];
+
 export const DOWNLOAD_SOURCE_LABEL: Record<DownloadSource, string> = {
   gitee: 'Gitee',
   github: 'GitHub',

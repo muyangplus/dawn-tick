@@ -90,8 +90,10 @@ export interface AppSettings {
   widgetVariant: WidgetVariant;
   /** 是否接收测试版更新；null 表示未设置（beta 渠道默认开，其余默认关） */
   receiveBeta: boolean | null;
-  /** 启动后自动检查一次版本更新 */
+  /** 启动后及运行期间每天自动检查版本更新 */
   autoCheckUpdate: boolean;
+  /** 发现新版本后自动下载安装包：Windows 安装版，以及连着 Wi-Fi 的安卓 */
+  autoDownloadUpdate: boolean;
   /** 更新到新版本后弹出新版本内容 */
   releaseNotesOnUpdate: boolean;
   /** 更新下载源：自动探测 / 国内 Gitee / 国际 GitHub；旧库缺键按 auto */
@@ -162,6 +164,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   widgetVariant: 'bar',
   receiveBeta: null,
   autoCheckUpdate: true,
+  autoDownloadUpdate: true,
   releaseNotesOnUpdate: true,
   downloadSource: 'auto',
   githubMirror: '',
@@ -282,6 +285,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
     encode: (value) => (value === null ? null : value ? '1' : '0'),
   },
   autoCheckUpdate: flag('auto_check_update'),
+  autoDownloadUpdate: flag('auto_download_update'),
   releaseNotesOnUpdate: flag('release_notes_on_update'),
   downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
   githubMirror: {

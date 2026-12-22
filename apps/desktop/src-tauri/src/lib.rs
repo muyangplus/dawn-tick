@@ -50,7 +50,7 @@ use paths::reveal_path;
 use portable_update::{exit_for_update, prepare_portable_update};
 use reminder_actions::{clear_pending_reminder, set_pending_reminders};
 use secret_store::{secret_decrypt, secret_encrypt};
-use updater::run_installer;
+use updater::{check_staged_update, clear_staged_updates, run_installer};
 use widget_window::{ensure_mini, hide_widget, show_main, show_widget, widget_measure, widget_resize};
 
 /// 与 Web 端、移动端共用的建表 SQL。
@@ -248,6 +248,8 @@ pub fn run() {
             open_log_dir,
             fs_commands::save_file,
             fs_commands::stage_update,
+            check_staged_update,
+            clear_staged_updates,
             lan_sync_start,
             lan_sync_stop,
             lan_sync_poll,
