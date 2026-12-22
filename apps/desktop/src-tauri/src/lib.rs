@@ -1,6 +1,7 @@
 
 mod copy;
 mod fs_commands;
+mod global_shortcut;
 mod install_kind;
 mod instance_lock;
 mod lan_discovery;
@@ -40,6 +41,7 @@ pub(crate) use autostart::*;
 pub(crate) use elevation::*;
 pub(crate) use window_geometry::*;
 
+use global_shortcut::set_global_shortcuts;
 use install_kind::windows_install_kind;
 use lan_discovery::lan_discovery_scan;
 use lan_http::lan_http_request;
@@ -264,7 +266,8 @@ pub fn run() {
             secret_decrypt,
             mcp_stdio_start,
             mcp_stdio_send,
-            mcp_stdio_stop
+            mcp_stdio_stop,
+            set_global_shortcuts
         ])
         .plugin(
             tauri_plugin_sql::Builder::default()
@@ -320,6 +323,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init());
+
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
     #[cfg(desktop)]
     let builder = builder

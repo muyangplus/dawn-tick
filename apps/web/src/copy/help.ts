@@ -382,6 +382,18 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
           '下拉通知栏展开快捷设置，点编辑按钮，把晓刻的入口拖进去。',
         ],
       },
+      {
+        id: 'shortcut-global',
+        title: 'Windows 全局快捷键',
+        summary: '在其他程序里唤出晓刻或加待办',
+        keywords: ['全局快捷键', '热键', '组合键', '唤出', '待办', '占用', '冲突', 'Windows'],
+        steps: [
+          '进入「设置 → 外观与动效」，打开「启用全局快捷键」。',
+          '点右侧的按键，再按下新的组合键即可修改。',
+          '提示没有注册成功时，换一个组合键。',
+        ],
+        goTo: { page: 'settings', group: 'appearance', label: '外观与动效' },
+      },
     ],
   },
   {

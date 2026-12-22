@@ -1,8 +1,10 @@
 /**
- * 全局快捷键的唯一定义：按键到动作的映射，以及快捷键弹窗里的清单。
+ * 应用内快捷键的唯一定义：按键到动作的映射，以及快捷键弹窗里的清单。
  * 焦点在输入框、弹窗打开或有操作进行中时不触发，由挂监听的一方判断。
  */
+import { globalShortcutsCopy } from '../copy/settings-global-shortcuts.ts';
 import { shortcutsCopy } from '../copy/shortcuts.ts';
+import type { GlobalShortcutBinding } from './global-shortcuts.ts';
 
 /** Alt + 数字依次对应的页面，与桌面侧栏同序。 */
 export const PAGE_SHORTCUTS = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
@@ -61,7 +63,8 @@ export interface ShortcutGroup {
   rows: readonly ShortcutRow[];
 }
 
-export function shortcutGroups(): ShortcutGroup[] {
+/** 弹窗里的清单；`global` 是已启用的系统级快捷键，没有时不列那一组。 */
+export function shortcutGroups(global: readonly GlobalShortcutBinding[] = []): ShortcutGroup[] {
   return [
     {
       title: shortcutsCopy.pagesTitle,
@@ -83,5 +86,16 @@ export function shortcutGroups(): ShortcutGroup[] {
         { keys: ['Esc'], label: shortcutsCopy.back },
       ],
     },
+    ...(global.length === 0
+      ? []
+      : [
+          {
+            title: shortcutsCopy.globalTitle,
+            rows: global.map((item) => ({
+              keys: item.keys.split('+'),
+              label: globalShortcutsCopy.actions[item.action],
+            })),
+          },
+        ]),
   ];
 }
