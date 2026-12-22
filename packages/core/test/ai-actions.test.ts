@@ -14,7 +14,9 @@ import {
   type AiPlanStep,
 } from '../src/ai/index.ts';
 import { builtinHolidayName, builtinWorkdayName } from '../src/holidays.ts';
-import { addDays } from '../src/time.ts';
+import { expand } from '../src/expand.ts';
+import { loadExpandInput } from '../src/repository.ts';
+import { addDays, formatTime } from '../src/time.ts';
 import { describeWeeks, weeksToMask } from '../src/weeks.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, SemesterRow, TimeSlotRow } from '../src/types.ts';
 import type { Storage } from '../src/storage.ts';
@@ -1252,4 +1254,60 @@ test('别人的课程、排课时段与日程 id 一律按找不到拒绝', asyn
   // 别人的行没被动过
   assert.equal((await row<CourseRow>(context.storage, 'courses', 'c-u2')).deleted_at, null);
   assert.equal((await row<EventRow>(context.storage, 'events', 'e-u2')).done, 0);
+});
+
+/** c-1 的排课改成自定义时间 08:10-09:50。 */
+async function seededWithCustomTime(): Promise<AiCoreContext> {
+  const context = await seeded();
+  const schedules = context.storage.collection<CourseScheduleRow>('course_schedules');
+  await schedules.put({ ...(await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1')), start_time: '08:10', end_time: '09:50' });
+  return context;
+}
+
+test('update_schedule：改了节次就清掉自定义时间并在预览里说明，课按新节次上', async () => {
+  const context = await seededWithCustomTime();
+  const { preview } = await call(context, 'update_schedule', { id: 's-1', periodStart: 5, periodEnd: 6 });
+  assert.match(preview, /08:10-09:50/);
+  const saved = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
+  assert.deepEqual([saved.start_time, saved.end_time, saved.weeks_raw], [null, null, '1-16周']);
+
+  const input = await loadExpandInput(context.storage, SEMESTER_ID, '2026-09-07', '2026-09-07');
+  assert.ok(input !== undefined);
+  assert.deepEqual(
+    expand(input).map((item) => [item.periodStart, formatTime(item.startAt, 'Asia/Shanghai')]),
+    [[5, '14:00']],
+  );
+});
+
+test('update_schedule：只改星期时保留自定义时间，预览不提清除', async () => {
+  const context = await seededWithCustomTime();
+  const { preview } = await call(context, 'update_schedule', { id: 's-1', dayOfWeek: 2 });
+  assert.doesNotMatch(preview, /自定义时间/);
+  const saved = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
+  assert.deepEqual([saved.day_of_week, saved.start_time, saved.end_time], [2, '08:10', '09:50']);
+});
+
+test('add_schedule 写入周次文本', async () => {
+  const context = await seeded();
+  await call(context, 'add_schedule', { courseId: 'c-1', dayOfWeek: 4, periodStart: 3, weeks: [1, 3, 5] });
+  const added = (await alive<CourseScheduleRow>(context.storage, 'course_schedules')).find((item) => item.day_of_week === 4);
+  assert.equal(added?.weeks_raw, '1-5周(单)');
+});
+
+test('set_reminder：最多提前 7 天，超出时在计划阶段就报参数错误', async () => {
+  const context = await seeded();
+  await call(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: 10080 });
+  const [saved] = await alive<ReminderRow>(context.storage, 'reminders');
+  assert.equal(saved?.advance_minutes, 10080);
+  await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: 10081 }, /./);
+});
+
+test('delete_period：被实验占用时拒绝', async () => {
+  const context = await seeded();
+  await call(context, 'add_period', { start: '23:50', end: '23:55' });
+  const slots = await alive<TimeSlotRow>(context.storage, 'time_slots');
+  const last = slots.find((item) => item.period_no === 7);
+  assert.deepEqual([last?.start_time, last?.end_time], ['23:50', '23:55'], '短于 10 分钟也按给定时间写');
+  await context.storage.collection<EventRow>('events').put(eventRow('lab-1', 'lab', { on_date: '2026-09-17', period_start: 7, period_end: 7 }));
+  await rejectsArg(context, 'delete_period', { period: 7 }, /第 7 节/);
 });
