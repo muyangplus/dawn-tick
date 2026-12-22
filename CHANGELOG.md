@@ -5,6 +5,8 @@
 
 ## [未发布]
 
+## [0.11.0] - 2026-12-22
+
 ### 新增
 
 - AI 助手可保留多个对话，可切换、重命名与删除；可修改之前的话后重发，可复制与重新生成回复
@@ -523,7 +525,8 @@
 - 课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗与桌面小组件、按渠道检查更新
 - 用正式密钥签名的 Android 安装包与 Windows 安装包 / 便携包 / Web 静态包
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.10.0...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.11.0...dev
+[0.11.0]: https://github.com/muyangplus/dawn-tick/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/muyangplus/dawn-tick/compare/v0.9.2-beta.1...v0.10.0
 [0.9.2]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2-beta.1
 [0.9.1]: https://github.com/muyangplus/dawn-tick/compare/v0.9.0...v0.9.1
