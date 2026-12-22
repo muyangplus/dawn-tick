@@ -12,9 +12,12 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BUILTIN_HOLIDAYS,
   BUILTIN_PRESET_VERSION,
   BUILTIN_TIMETABLES,
   MemoryStorage,
+  builtinHolidayName,
+  effectiveHolidays,
   effectivePresetVersion,
   effectiveTimetables,
   findTimetable,
@@ -31,11 +34,14 @@ import {
   resolveCachedPresetContent,
   resolvePresetSource,
   sha256HexSync,
+  storeDownloadedSnapshot,
   writeCachedPresetContent,
   writeCachedSnapshot,
   type CachedPresetContent,
   type PresetSnapshot,
 } from '../src/preset-update.ts';
+import { loadHolidays } from '../src/data.ts';
+import { HOLIDAYS_2028, INVALID_HOLIDAYS, presetSnapshot } from './kit/preset.ts';
 
 /** 缓存正文：覆盖掉内置 `default`，并新增一个内置里没有的 `cached-demo`。 */
 const CACHED_CONTENT: CachedPresetContent = {
@@ -161,7 +167,7 @@ test('缓存版本等于或低于内置：不套用，继续用内置', async ()
   assert.equal(findTimetable('cached-demo'), undefined);
 
   // 装回旧包后残留的更新缓存：禁止降级。
-  // 内置现在是 0.2.0，所以「更旧」要取 0.x 里比它小的版本（0.9.0 反而比内置新）。
+  // 内置现在是 0.3.0，所以「更旧」要取 0.x 里比它小的版本（0.9.0 反而比内置新）。
   const older = await applyCachedPreset(await storageWithCache('0.0.9'));
   assert.equal(older.applied, false);
   assert.equal(effectivePresetVersion(), BUILTIN_PRESET_VERSION);
@@ -257,4 +263,80 @@ test('重复调用是幂等的：先套用缓存、再对空库套用会退回�
   assert.equal(again.kind, 'builtin');
   assert.equal(findTimetable('default')?.name, '通用作息');
   assert.deepEqual(effectiveTimetables(), BUILTIN_TIMETABLES);
+});
+
+test('快照带放假安排：下载存储后启动套用，课表读到新一年', async () => {
+  const storage = new MemoryStorage();
+  assert.equal(loadHolidays([]).holidayLabels.get('2027-12-31'), undefined);
+  assert.deepEqual(await storeDownloadedSnapshot(storage, presetSnapshot('1.1.0', [HOLIDAYS_2028])), { ok: true });
+  assert.equal(effectiveHolidays(), BUILTIN_HOLIDAYS, '下载后不热替换');
+
+  assert.equal((await applyCachedPreset(storage)).applied, true);
+  const { holidayLabels, workdays, undecidedWorkdays } = loadHolidays([]);
+  assert.equal(holidayLabels.get('2027-12-31'), '元旦');
+  assert.equal(holidayLabels.get('2027-01-01'), '元旦', '快照没给的年份沿用内置');
+  assert.ok(workdays.includes('2028-01-08'));
+  assert.ok(undecidedWorkdays.includes('2028-01-08'));
+});
+
+test('快照没有放假安排：作息照常套用，放假沿用内置', async () => {
+  const storage = new MemoryStorage();
+  assert.deepEqual(await storeDownloadedSnapshot(storage, presetSnapshot('1.1.0', undefined)), { ok: true });
+  assert.equal((await resolveCachedPresetContent(storage))?.holidays, undefined);
+  assert.equal((await applyCachedPreset(storage)).applied, true);
+  assert.equal(effectivePresetVersion(), '1.1.0');
+  assert.deepEqual(effectiveHolidays(), BUILTIN_HOLIDAYS);
+});
+
+test('放假安排不合法：整份快照不缓存，原缓存照常套用', async () => {
+  const storage = new MemoryStorage();
+  await storeDownloadedSnapshot(storage, presetSnapshot('1.1.0', [HOLIDAYS_2028]));
+  for (const holidays of [INVALID_HOLIDAYS, null, {}]) {
+    const stored = await storeDownloadedSnapshot(storage, presetSnapshot('1.2.0', holidays));
+    assert.equal(stored.ok, false, JSON.stringify(holidays));
+    assert.ok(stored.reason);
+  }
+  assert.equal((await readCachedSnapshot(storage))?.version, '1.1.0');
+  assert.equal((await applyCachedPreset(storage)).version, '1.1.0');
+  assert.equal(builtinHolidayName('2027-12-31'), '元旦');
+});
+
+test('缓存正文里的放假安排损坏：回退内置', async () => {
+  const storage = await storageWithCache('1.1.0');
+  await storage.writeMeta(
+    PRESET_CONTENT_META_KEY,
+    JSON.stringify({ ...CACHED_CONTENT, holidays: INVALID_HOLIDAYS }),
+  );
+  assert.equal(await resolveCachedPresetContent(storage), null);
+  assert.equal((await applyCachedPreset(storage)).applied, false);
+  assert.equal(effectiveHolidays(), BUILTIN_HOLIDAYS);
+});
+
+test('旧版应用存的正文没有放假安排：从同版本快照补取', async () => {
+  const storage = new MemoryStorage();
+  await writeCachedSnapshot(storage, presetSnapshot('1.1.0', [HOLIDAYS_2028]));
+  await writeCachedPresetContent(storage, CACHED_CONTENT);
+  assert.equal((await resolveCachedPresetContent(storage, '1.1.0'))?.holidays, undefined);
+
+  assert.equal((await applyCachedPreset(storage)).applied, true);
+  assert.equal(findTimetable('default')?.name, '缓存通用作息', '作息仍取自正文');
+  const { holidayLabels, workdays } = loadHolidays([]);
+  assert.equal(holidayLabels.get('2027-12-31'), '元旦');
+  assert.equal(holidayLabels.get('2027-01-01'), '元旦', '快照没给的年份沿用内置');
+  assert.ok(workdays.includes('2028-01-08'));
+});
+
+test('更高版本缓存不带放假安排：上一次套用的年份不残留', async () => {
+  const storage = new MemoryStorage();
+  await storeDownloadedSnapshot(storage, presetSnapshot('1.1.0', [HOLIDAYS_2028]));
+  assert.equal((await applyCachedPreset(storage)).applied, true);
+  assert.ok(effectiveHolidays().some((item) => item.year === 2028));
+
+  await storeDownloadedSnapshot(storage, presetSnapshot('1.2.0', undefined));
+  const applied = await applyCachedPreset(storage);
+  assert.equal(applied.applied, true);
+  assert.equal(applied.version, '1.2.0');
+  assert.deepEqual(effectiveHolidays().map((item) => item.year), [2026, 2027]);
+  assert.deepEqual(effectiveHolidays(), BUILTIN_HOLIDAYS);
+  assert.equal(loadHolidays([]).holidayLabels.get('2027-12-31'), undefined);
 });

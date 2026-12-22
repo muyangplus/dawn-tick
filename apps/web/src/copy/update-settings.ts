@@ -14,7 +14,7 @@ export const updateSettingsCopy = {
   receiveBetaDescriptionRelease: '开启后也收测试版',
   devChannelNote: '开发版只接收开发构建',
   autoCheckLabel: '自动检查版本更新',
-  autoCheckDescription: '启动后检查一次，之后每天一次',
+  autoCheckDescription: '启动后检查一次，之后每天一次，预设一并更新',
   autoDownloadLabel: '自动下载更新',
   autoDownloadDescription: '下载并校验后等待安装',
   autoDownloadWifiLabel: 'Wi-Fi 下自动下载更新',

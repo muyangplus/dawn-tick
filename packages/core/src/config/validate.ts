@@ -18,6 +18,17 @@ export interface TimetablePreset {
   periods: TimetablePeriod[];
 }
 
+/** 一年的放假安排，形状与预设仓库 `presets/holidays/<年份>.json` 相同。 */
+export interface HolidayYear {
+  year: number;
+  /** 通知标题与文号 */
+  source: string;
+  /** 放假区间，首尾两天都放假 */
+  holidays: Array<{ name: string; from: string; to: string }>;
+  /** 调休上班的周末 */
+  workdays: Array<{ date: string; name: string }>;
+}
+
 /** 没有指定学校时使用的作息表 id。 */
 export const DEFAULT_TIMETABLE_ID = 'default';
 
@@ -152,6 +163,55 @@ export function validateTimetables(input: unknown): TimetablePreset[] {
   }
 
   return presets;
+}
+
+function requireDate(value: unknown, year: number, where: string): string {
+  const text = requireText(value, where);
+  const at = Date.parse(`${text}T00:00:00Z`);
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== text) {
+    throw new Error(`${where} 不是有效日期：${text}`);
+  }
+  // 元旦假期可能从上一年 12 月开始
+  if (!text.startsWith(`${year}-`) && !text.startsWith(`${year - 1}-12-`)) {
+    throw new Error(`${where} 不属于 ${year} 年：${text}`);
+  }
+  return text;
+}
+
+/** 校验放假安排并按年份升序返回；年份重复、日期无效或区间颠倒时抛错。 */
+export function validateHolidays(input: unknown): HolidayYear[] {
+  if (!Array.isArray(input)) throw new Error('放假安排应为数组');
+  const years = new Map<number, HolidayYear>();
+  for (const [index, raw] of input.entries()) {
+    const record = asRecord(raw, `放假安排 #${index + 1}`);
+    const year = record['year'];
+    if (typeof year !== 'number' || !Number.isInteger(year) || year < 2000 || year > 2999) {
+      throw new Error(`放假安排 #${index + 1} 的 year 不合法：${String(year)}`);
+    }
+    if (years.has(year)) throw new Error(`放假安排年份重复：${year}`);
+    const where = `${year} 年放假安排`;
+    const { holidays, workdays } = record;
+    if (!Array.isArray(holidays) || holidays.length === 0) throw new Error(`${where}的 holidays 应为非空数组`);
+    if (!Array.isArray(workdays)) throw new Error(`${where}的 workdays 应为数组`);
+    years.set(year, {
+      year,
+      source: requireText(record['source'], `${where}的 source`),
+      holidays: holidays.map((item: unknown) => {
+        const entry = asRecord(item, `${where}的放假区间`);
+        const name = requireText(entry['name'], `${where}的 name`);
+        const from = requireDate(entry['from'], year, `${where}「${name}」的 from`);
+        const to = requireDate(entry['to'], year, `${where}「${name}」的 to`);
+        if (to < from) throw new Error(`${where}「${name}」的 to 早于 from：${from}~${to}`);
+        return { name, from, to };
+      }),
+      workdays: workdays.map((item: unknown) => {
+        const entry = asRecord(item, `${where}的调休上班日`);
+        const name = requireText(entry['name'], `${where}的 name`);
+        return { date: requireDate(entry['date'], year, `${where}「${name}」的 date`), name };
+      }),
+    });
+  }
+  return [...years.values()].sort((left, right) => left.year - right.year);
 }
 
 /**

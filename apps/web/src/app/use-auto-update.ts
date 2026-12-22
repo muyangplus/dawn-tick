@@ -4,6 +4,7 @@ import { appVersion } from '../channel.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { logWarn } from '../log.ts';
 import { runAutoUpdate, updateFeedOf } from '../lib/auto-update.ts';
+import { runPresetAutoUpdate } from '../lib/preset-auto-update.ts';
 import { updatePlatform } from '../lib/update-install.ts';
 import { readIgnoredVersion } from '../lib/update-preferences.ts';
 import { saveUpdateResume, takeUpdateResume, type ResumeView } from '../lib/update-resume.ts';
@@ -20,7 +21,7 @@ import type { UpdateStatus } from '../update.ts';
 const TRAY_UPDATE_EVENT = 'tray-update';
 
 /**
- * 自动更新的副作用：恢复上次下载的安装包、按时检查并下载。
+ * 自动更新的副作用：恢复上次下载的安装包、按时检查并下载，预设（含放假安排）单独检查。
  * 安装由用户在弹窗或设备页点击。
  */
 export function useAutoUpdate(input: {
@@ -74,6 +75,11 @@ export function useAutoUpdate(input: {
       stop();
     };
   }, [storage, settings.autoCheckUpdate, checkTick]);
+
+  useEffect(() => {
+    if (storage === null || !writable || !settings.autoCheckUpdate) return;
+    return startUpdateSchedule(() => runPresetAutoUpdate({ storage, settings: latest.current }));
+  }, [storage, writable, settings.autoCheckUpdate]);
 }
 
 /** 托盘菜单的「更新到 x」：跟着待更新版本显示，点击后打开更新弹窗。 */
