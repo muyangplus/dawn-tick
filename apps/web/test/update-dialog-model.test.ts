@@ -40,7 +40,7 @@ test('空闲 + 可下载：主操作固定「立即更新」，下载后会自�
   assert.equal(view.primaryDisabled, false);
   assert.equal(view.showMore, true);
   assert.equal(view.showLater, true);
-  assert.match(view.statusText, /自动开始安装/);
+  assert.match(view.statusText, /自动安装并重新打开/);
 });
 
 test('便携版空闲：仍是一个「立即更新」，但说明会退出替换', () => {
@@ -71,7 +71,7 @@ test('校验中：状态行给出可读说明', () => {
 test('已下载（来自后台任务）：主操作变为安装，失败重试不在主按钮上', () => {
   const view = describeUpdateDialog({ plan: PLAN, task: task({ status: 'ready', message: '安装包已就绪' }) });
   assert.equal(view.primaryKind, 'install');
-  assert.equal(view.primaryLabel, '安装更新');
+  assert.equal(view.primaryLabel, '重启并更新');
   assert.equal(view.showRetry, false);
   assert.equal(view.showProgress, false);
   assert.equal(view.statusText, '安装包已就绪');
@@ -80,9 +80,29 @@ test('已下载（来自后台任务）：主操作变为安装，失败重试�
 test('便携版已下载：主操作说明会退出替换', () => {
   const view = describeUpdateDialog({
     plan: PORTABLE_PLAN,
-    task: task({ status: 'ready', target: { ...IDLE_UPDATE_TASK.target, platform: 'windows', version: '0.8.0', kind: 'portable', fileName: 'DawnTick-update.zip', path: 'C:\\Temp\\DawnTick-update.zip', installerLabel: 'Windows 便携包（退出后替换）' } }),
+    task: task({ status: 'ready', target: { ...IDLE_UPDATE_TASK.target, platform: 'windows', version: '0.8.0', kind: 'portable', fileName: 'DawnTick-update.zip', path: 'C:\\Temp\\DawnTick-update.zip', sha256: null, installerLabel: 'Windows 便携包（退出后替换）' } }),
   });
   assert.equal(view.primaryLabel, PORTABLE_INSTALL_LABEL);
+});
+
+test('Android：空闲说明打开系统安装器，就绪后主按钮为「安装更新」', () => {
+  const plan: UpdatePlan = {
+    kind: 'download',
+    target: { ...PLAN.target, platform: 'android', fileName: 'DawnTick-update.apk' },
+  };
+  assert.match(describeUpdateDialog({ plan, task: null }).statusText, /系统安装器/);
+  const target: UpdateTask['target'] = {
+    platform: 'android',
+    version: '0.8.0',
+    kind: 'installer',
+    fileName: 'DawnTick-update.apk',
+    path: 'file:///cache/DawnTick-update.apk',
+    sha256: null,
+    installerLabel: '系统安装器',
+  };
+  const ready = describeUpdateDialog({ plan, task: task({ status: 'ready', target }) });
+  assert.equal(ready.primaryKind, 'install');
+  assert.equal(ready.primaryLabel, '安装更新');
 });
 
 test('自动安装进行中：只显示「正在安装」，不再给按钮', () => {

@@ -15,17 +15,24 @@ pub(crate) fn external_url_is_allowed(url: &str) -> bool {
 /// 交给 shell 打开一个目标（链接或目录）。
 #[cfg(windows)]
 pub(crate) fn shell_open(target: &str, what: &str) -> Result<(), String> {
+    shell_open_with(target, None, what)
+}
+
+/// 同 `shell_open`，可带命令行参数。
+#[cfg(windows)]
+pub(crate) fn shell_open_with(target: &str, parameters: Option<&str>, what: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
     let verb = wide("open");
     let file = wide(target);
+    let parameters = parameters.map(wide);
     let result = unsafe {
         ShellExecuteW(
             0,
             verb.as_ptr(),
             file.as_ptr(),
-            std::ptr::null(),
+            parameters.as_ref().map_or(std::ptr::null(), |text| text.as_ptr()),
             std::ptr::null(),
             SW_SHOWNORMAL,
         )

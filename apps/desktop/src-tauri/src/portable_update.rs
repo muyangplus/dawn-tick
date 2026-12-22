@@ -239,10 +239,16 @@ fn prepare_portable_update_blocking(name: String, sha256: String) -> Result<Stri
     Ok(script.to_string_lossy().to_string())
 }
 
-/// 退出应用让替换脚本接手：脚本已经在等 exe 释放，这里只负责尽快退出。
+/// 退出应用，让安装程序或便携替换脚本接手；退出前保存窗口位置。
 #[tauri::command]
 pub fn exit_for_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::log_info("update", "退出应用以完成便携版更新");
+    crate::log_info("update", "退出应用以完成更新");
+    {
+        use tauri::Manager;
+        if let Some(main) = app.get_webview_window(crate::MAIN_WINDOW) {
+            crate::save_geometry_now(&main);
+        }
+    }
     app.exit(0);
     Ok(())
 }

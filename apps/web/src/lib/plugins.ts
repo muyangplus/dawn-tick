@@ -57,7 +57,7 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.schoolWindow]: ['open', 'available'],
   [PLUGIN_NAMES.widgetPin]: ['requestPin', 'readStates'],
   [PLUGIN_NAMES.widgetRefresh]: ['refresh'],
-  [PLUGIN_NAMES.apkInstaller]: ['installApk'],
+  [PLUGIN_NAMES.apkInstaller]: ['installApk', 'verifyApk', 'downloadNetwork'],
   [PLUGIN_NAMES.fileShare]: ['shareFile', 'revealFile'],
   [PLUGIN_NAMES.lanSync]: ['start', 'stop', 'networks', 'poll', 'respond', 'scanDiscovery'],
   [PLUGIN_NAMES.reminderActions]: ['schedule', 'cancel', 'pending', 'requestPermissionInfo', 'pollActions'],
@@ -151,6 +151,10 @@ export interface ApkInstallerPlugin {
    * 未授权「安装未知应用」时跳本应用设置页并返回 `opened: false`、`needsPermission: true`。
    */
   installApk(options: { path: string }): Promise<{ opened?: boolean; needsPermission?: boolean }>;
+  /** 核对已下载 APK 的 SHA-256；文件不在或读不出时 `valid: false`。 */
+  verifyApk(options: { path: string; sha256: string }): Promise<{ valid: boolean }>;
+  /** 当前上网走的是不是 Wi-Fi 或有线；读不到时 `wifi: false`。 */
+  downloadNetwork(): Promise<{ wifi: boolean }>;
 }
 
 /** 安卓文件分享：分享导出文件，或打开它所在的系统文件目录。 */

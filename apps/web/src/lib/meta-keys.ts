@@ -41,6 +41,12 @@ export const PRESET_CONTENT_META_KEY = 'presets_content_v1';
 /** 更新运营：用户点了「忽略此版本」后记住的版本号（只忽略这一个版本）。 */
 export const IGNORED_UPDATE_VERSION_META_KEY = 'ignored_update_version';
 
+/** 已下载并通过校验、等待安装的更新；只存本机。 */
+export const STAGED_UPDATE_META_KEY = 'staged_update_v1';
+
+/** 更新重启前所在的页面：重新打开后回到那里。 */
+export const UPDATE_RESUME_META_KEY = 'update_resume_v1';
+
 /** 新版本内容：上次运行时的应用版本，升级后据此弹一次说明。 */
 export const LAST_RUN_VERSION_META_KEY = 'last_run_version';
 
@@ -98,6 +104,8 @@ export const APP_META_KEYS: readonly string[] = [
     PRESET_SNAPSHOT_META_KEY,
     PRESET_CONTENT_META_KEY,
     IGNORED_UPDATE_VERSION_META_KEY,
+    STAGED_UPDATE_META_KEY,
+    UPDATE_RESUME_META_KEY,
     WIDGET_SNAPSHOT_META_KEY,
     WEBDAV_LAST_UPLOAD_META_KEY,
     WEBDAV_LAST_SYNC_META_KEY,

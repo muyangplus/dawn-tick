@@ -2,6 +2,9 @@ import { useSyncExternalStore } from 'react';
 import type { Storage } from '@dawn-tick/core';
 import type { UpdateStatus } from '../update.ts';
 import { clearIgnoredVersion, readIgnoredVersion, writeIgnoredVersion } from '../lib/update-preferences.ts';
+import { createUpdateHost, updatePlatform } from '../lib/update-install.ts';
+import { discardStagedUpdate } from '../lib/update-staged.ts';
+import { cancelUpdateTask, isUpdateTaskBusy, updateTaskSnapshot } from '../lib/update-task.ts';
 
 /**
  * 更新弹窗的唯一数据源：启动自检与设置页「检查更新」都发布同一份 `UpdateStatus`，
@@ -64,6 +67,17 @@ export function currentIgnoredVersion(): string | null {
   return ignoredVersion;
 }
 
+/** 忽略后不再保留这个版本的下载：进行中的取消，已就绪的删除。 */
+async function dropIgnoredDownload(version: string): Promise<void> {
+  const task = updateTaskSnapshot();
+  if (task.version !== version) return;
+  if (isUpdateTaskBusy(task.status)) cancelUpdateTask();
+  const platform = updatePlatform();
+  if (task.status === 'ready' && platform !== 'web' && boundStorage !== null) {
+    await discardStagedUpdate(boundStorage, createUpdateHost(platform));
+  }
+}
+
 /** 忽略弹窗里的这个版本：写 `app_meta`，关闭弹窗；下次检查不再自动提示。 */
 export async function ignorePromptedVersion(): Promise<void> {
   const status = current;
@@ -73,6 +87,7 @@ export async function ignorePromptedVersion(): Promise<void> {
   if (boundStorage !== null) await writeIgnoredVersion(boundStorage, version);
   ignoredVersion = version;
   current = null;
+  await dropIgnoredDownload(version);
   rebuild();
 }
 

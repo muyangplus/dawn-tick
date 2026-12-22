@@ -49,6 +49,8 @@ export const NATIVE_COMMANDS = [
   'reveal_path',
   'run_installer',
   'stage_update',
+  'check_staged_update',
+  'clear_staged_updates',
   'save_file',
   'windows_install_kind',
   'prepare_portable_update',
