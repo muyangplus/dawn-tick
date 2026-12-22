@@ -4,6 +4,7 @@ import { cn } from '../lib/cn.ts';
 import { useBackHandler } from '../lib/use-back.ts';
 import { useMediaQuery } from '../lib/use-media.ts';
 import { searchSettings, type SettingHit, type SettingTarget } from '../screens/settings-search.ts';
+import { BadgeDot } from './ui/badge-dot.tsx';
 import { Input } from './ui/input.tsx';
 import { settingsPageCopy } from '../copy/settings-page.ts';
 
@@ -30,6 +31,8 @@ export interface SettingsGroup {
   /** 清单里的一行摘要，例如「青春活力 · 跟随系统」 */
   summary: string;
   icon?: LucideIcon;
+  /** 有值时显示圆点，内容供读屏朗读 */
+  badge?: string | undefined;
   /** 该分组的配置内容（只在选中时挂载） */
   content: ReactNode;
 }
@@ -182,6 +185,7 @@ export function GroupedSettings({
                 <span className="block truncate text-sm text-ink">{group.title}</span>
                 <span className="block truncate text-[11px] leading-tight text-muted">{group.summary}</span>
               </span>
+              {group.badge !== undefined && <BadgeDot label={group.badge} />}
               <ChevronRight className="size-4 shrink-0 text-muted desktop:hidden" aria-hidden />
             </button>
           );

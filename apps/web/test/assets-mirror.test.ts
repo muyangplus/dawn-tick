@@ -236,3 +236,23 @@ test('便携版选择：installKind 决定下 zip 还是 exe，两者互不串�
   if (android.kind === 'download') assert.match(android.target.url, /-android-arm64\.apk$/);
   assert.deepEqual(planUpdateDownload(manifest, 'web'), { kind: 'refresh' });
 });
+
+test('往期说明：history 原样带进更新清单', () => {
+  const history = [
+    { version: '0.6.5', date: '2026-10-20', notes: '### 修复\n- 一条' },
+    { version: '0.6.4', date: '2026-10-19', notes: '- 另一条' },
+  ];
+  const parsed = parseOk(versionJson({ history }));
+  assert.deepEqual(parsed.history, history);
+  assert.deepEqual(manifestFromAssetsVersion(parsed, 'gitee').history, history);
+});
+
+test('往期说明：缺失或损坏不影响清单，坏条目丢掉', () => {
+  for (const history of [undefined, null, 'x', 1, {}, [], [null, { version: 1 }]]) {
+    const parsed = parseOk(versionJson({ history }));
+    assert.equal('history' in parsed, false, JSON.stringify(history));
+    assert.equal('history' in manifestFromAssetsVersion(parsed, 'github'), false, JSON.stringify(history));
+  }
+  const good = { version: '0.6.5', date: '2026-10-20', notes: '- 一条' };
+  assert.deepEqual(parseOk(versionJson({ history: [{ version: '0.6.4' }, good] })).history, [good]);
+});

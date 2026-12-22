@@ -38,7 +38,7 @@ import { App, LOADING_SLOW_MS, LoadingScreen } from '../src/App.tsx';
 import type { AppData } from '../src/data.ts';
 import { SemesterStatsCard } from '../src/screens/cards/semester-stats-card.tsx';
 import { RELEASES_URL } from '../src/components/app-dialogs.tsx';
-import { closeUpdatePrompt, requestUpdatePrompt } from '../src/components/update-prompt.ts';
+import { announcePendingUpdate, closeUpdatePrompt, requestUpdatePrompt, unignoreUpdateVersion } from '../src/components/update-prompt.ts';
 import { checkForUpdate, type UpdateManifest, type UpdateStatus } from '../src/update.ts';
 import { sha256Hex, type UpdateDownloadHost, planUpdateDownload } from '../src/lib/update-download.ts';
 import { setWindowsInstallKindForTests } from '../src/lib/update-install.ts';
@@ -3423,6 +3423,81 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       view.container.querySelector('[data-role="ignored-version"]') === null,
     view.container.querySelector('[data-role="ignored-version"]')?.textContent?.trim() ?? '(无)',
   );
+  closeUpdatePrompt();
+  await flush(4);
+
+  // —— 待更新入口：圆点、更新分组里的版本、跨版本的更新内容 ——
+  const deviceTabDot = (): Element | null =>
+    [...view.container.querySelectorAll('[data-role="bottom-nav"] button')]
+      .find((item) => (item.textContent ?? '').includes('设备'))
+      ?.querySelector('[data-role="badge-dot"]') ?? null;
+  const updateGroupDot = (): Element | null =>
+    view.container.querySelector('[data-role="settings-nav-item"][data-group="update"] [data-role="badge-dot"]');
+  const pendingLine = (): Element | null => view.container.querySelector('[data-role="update-pending"]');
+  /** 比当前版本高 1–3 个次版本，不随版本号变动 */
+  const [crossedMajor = 0, crossedMinor = 0] = appVersion().split('.').map(Number);
+  const crossed = [3, 2, 1].map((step) => `${crossedMajor}.${crossedMinor + step}.0`);
+  const [crossedLatest = '', ...crossedPast] = crossed;
+  announcePendingUpdate({
+    ...releasePrompt,
+    latest: crossedLatest,
+    manifest: {
+      channel: 'release',
+      version: crossedLatest,
+      notes: '### 新增\n\n- 甲\n- 乙\n\n### 修复\n\n- 丙',
+      history: [...crossedPast, appVersion()].map((version) => ({
+        version,
+        date: '2026-10-01',
+        notes: '### 修复\n\n- 丁',
+      })),
+    },
+  });
+  await flush(4);
+  check(
+    '发现新版本后设备入口与更新分组显示圆点，不弹窗',
+    deviceTabDot() !== null &&
+      updateGroupDot() !== null &&
+      document.querySelector('[data-role="update-dialog"]') === null,
+    `入口=${deviceTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
+  );
+  check(
+    '更新分组显示待更新版本',
+    (pendingLine()?.textContent ?? '').includes(crossedLatest),
+    pendingLine()?.textContent?.trim() ?? '(无)',
+  );
+  view.container.querySelector<HTMLElement>('[data-role="update-pending-open"]')?.click();
+  await flush(12);
+  const crossedSections = [
+    ...document.querySelectorAll<HTMLDetailsElement>('[data-role="update-dialog"] [data-role="update-notes-section"]'),
+  ];
+  const crossedSummaries = crossedSections.map(
+    (item) => item.querySelector('[data-role="update-notes-summary"]')?.textContent ?? '',
+  );
+  check(
+    '更新弹窗按版本列出更新内容，只展开最新版',
+    crossedSections.length === crossed.length &&
+      crossed.every((version, index) => crossedSummaries[index]?.startsWith(version)) &&
+      crossedSections.every((item, index) => item.open === (index === 0)),
+    crossedSections.map((item, index) => `${crossedSummaries[index]}${item.open ? '（展开）' : ''}`).join(' | ') || '(无)',
+  );
+  check(
+    '更新内容的标题行给出各类条目数',
+    (crossedSummaries[0] ?? '').includes('新增 2') &&
+      (crossedSummaries[0] ?? '').includes('修复 1') &&
+      (crossedSummaries[1] ?? '').includes('修复 1'),
+    crossedSummaries[0] ?? '(无)',
+  );
+  const crossedIgnored = await clickUpdateMenuItem('update-ignore');
+  await flush(12);
+  check(
+    '忽略待更新版本后圆点与待更新行消失',
+    crossedIgnored && deviceTabDot() === null && updateGroupDot() === null && pendingLine() === null,
+    `入口=${deviceTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
+  );
+  await unignoreUpdateVersion();
+  await flush(4);
+  check('取消忽略后圆点恢复', deviceTabDot() !== null && pendingLine() !== null, pendingLine()?.textContent?.trim() ?? '(无)');
+
   // —— I-03：桌面端更新弹窗给出「下载并安装」；下载失败给可读原因并可重试（全程用桩，不真实下载） ——
   const updateTauriInternals = {
     invoke: async (command: string, args?: Record<string, unknown>): Promise<unknown> => {

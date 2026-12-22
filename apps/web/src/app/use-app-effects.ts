@@ -3,7 +3,7 @@ import type { AppSettings, Storage } from '@dawn-tick/core';
 import { invokeNative } from '../lib/native.ts';
 import { readMetaJson, writeMetaJson } from '../lib/meta.ts';
 import { LAST_RUN_VERSION_META_KEY, SEEN_NOTICES_META_KEY } from '../lib/meta-keys.ts';
-import { bundledReleaseNotes, releaseNotesAction } from '../lib/release-notes.ts';
+import { baseVersion, bundledReleaseNotes, releaseNotesAction } from '../lib/release-notes.ts';
 import { applyLogSettings, describeError, logTrace, logWarn } from '../log.ts';
 import { applyDevFeatures } from '../dev-features.ts';
 import { ensureStartupPermissions } from '../permissions.ts';
@@ -15,7 +15,9 @@ import type { NoticeDismissOptions } from '../components/app-dialogs.tsx';
 import { NOTICE_BETA, NOTICE_DEV, RELEASES_URL } from '../components/app-dialogs.tsx';
 import { closeUpdatePrompt, useUpdatePrompt, bindUpdatePromptStorage } from '../components/update-prompt.ts';
 import type { UpdatePrompt } from '../components/update-prompt.ts';
-import { useAutoUpdate } from './use-auto-update.ts';
+import { versionsBetween, type VersionNotes } from '../lib/update-notes.ts';
+import type { ReleaseNotesDialogProps } from '../components/update/release-notes-dialog.tsx';
+import { useAutoUpdate, useTrayUpdate } from './use-auto-update.ts';
 import { openExternalUrl } from '../system-actions.ts';
 
 function parseSeenNotices(value: unknown): string[] | null {
@@ -48,9 +50,22 @@ export interface AppEffects {
   /** 再查一次更新（切到测试版后） */
   recheckUpdate: () => void;
   /** 升级后待展示的新版本内容 */
-  releaseNotes: { version: string; source: string } | null;
+  releaseNotes: ReleaseNotesDialogProps['notes'];
   /** 关掉新版本内容：记下当前版本 */
   closeReleaseNotes: () => void;
+}
+
+/** 上次运行以来跨过的各个版本；变更日志按需加载，读不到时只给当前版本。 */
+async function installedVersionNotes(lastVersion: string | null, notes: string): Promise<VersionNotes[]> {
+  const current: VersionNotes = { version: baseVersion(appVersion()) ?? appVersion(), date: null, body: notes };
+  try {
+    const { RECENT_UPDATES } = await import('../lib/recent-updates-data.ts');
+    const crossed = versionsBetween(RECENT_UPDATES, lastVersion ?? '', appVersion());
+    return crossed.length === 0 ? [current] : crossed;
+  } catch (cause: unknown) {
+    logWarn('update', '变更日志加载失败', { message: describeError(cause) });
+    return [current];
+  }
 }
 
 /**
@@ -74,7 +89,7 @@ export function useAppEffects(input: {
   /** 启动权限只申请一次，设置变化不再重复弹系统弹窗 */
   const startupPermissionsDone = useRef(false);
   /** 升级后的新版本内容：每次启动只判定一次 */
-  const [releaseNotes, setReleaseNotes] = useState<{ version: string; source: string } | null>(null);
+  const [releaseNotes, setReleaseNotes] = useState<ReleaseNotesDialogProps['notes']>(null);
   const releaseNotesChecked = useRef(false);
 
   // 日志级别与开关同步到原生：写文件的门槛按设置走（dev 默认 trace）
@@ -145,7 +160,9 @@ export function useAppEffects(input: {
           enabled: settings.releaseNotesOnUpdate,
           notes,
         });
-        if (action === 'show') setReleaseNotes({ version: appVersion(), source: notes });
+        if (action === 'show') {
+          setReleaseNotes({ version: appVersion(), versions: await installedVersionNotes(lastVersion, notes) });
+        }
         else if (action === 'record') await target.writeMeta(LAST_RUN_VERSION_META_KEY, appVersion());
       } catch (cause: unknown) {
         logWarn('update', '上次运行版本读写失败', { message: describeError(cause) });
@@ -156,6 +173,7 @@ export function useAppEffects(input: {
   }, [screenStorage]);
 
   useAutoUpdate({ storage: screenStorage, writable: screenStorage === storage, settings, checkTick });
+  useTrayUpdate();
 
   // 窗口改尺寸后记录一次视口与滚动区高度：滑不动时日志里能看出是哪一层算错
   useEffect(() => {

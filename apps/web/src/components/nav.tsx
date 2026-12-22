@@ -11,6 +11,7 @@ import {
   Sun,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { BadgeDot } from './ui/badge-dot.tsx';
 import { cn } from '../lib/cn.ts';
 import { isCollapsed, rememberCollapsed } from '../lib/collapse-store.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
@@ -35,6 +36,9 @@ export const DESKTOP_NAV: readonly NavItem[] = [
   { id: 'help', label: appShellCopy.nav.help, icon: CircleHelp },
 ];
 
+/** 需要圆点的入口 → 读屏文字 */
+export type NavBadges = Partial<Record<NavId, string>>;
+
 /** 移动端底栏只放四个主页面，帮助从设置/设备列表或顶部「?」进入。 */
 export const MOBILE_NAV: readonly NavItem[] = DESKTOP_NAV.filter((item) => item.id !== 'help');
 
@@ -44,6 +48,7 @@ export function AppSidebar({
   appName,
   subtitle,
   onAssistant,
+  badges = {},
 }: {
   current: NavId;
   onSelect: (id: NavId) => void;
@@ -51,6 +56,7 @@ export function AppSidebar({
   subtitle: string;
   /** 打开 AI 助手；null 表示当前渠道不提供 */
   onAssistant: (() => void) | null;
+  badges?: NavBadges;
 }) {
   // 折叠状态按设备记在本地，不进数据库与同步
   const [collapsed, setCollapsed] = useState(() => isCollapsed('sidebar'));
@@ -93,21 +99,23 @@ export function AppSidebar({
         {DESKTOP_NAV.map((item) => {
           const Icon = item.icon;
           const active = item.id === current;
+          const badge = badges[item.id];
           return (
             <button
               key={item.id}
               type="button"
               aria-current={active}
-              aria-label={collapsed ? item.label : undefined}
+              aria-label={!collapsed ? undefined : badge === undefined ? item.label : appShellCopy.nav.withBadge(item.label, badge)}
               onClick={() => onSelect(item.id)}
               className={cn(
-                'dt-nav-item flex min-h-tap items-center gap-3 rounded-md px-3 text-sm',
+                'dt-nav-item relative flex min-h-tap items-center gap-3 rounded-md px-3 text-sm',
                 collapsed && 'w-11 justify-center px-0',
                 active ? 'bg-surface-muted font-medium text-primary-strong' : 'text-ink hover:bg-surface-muted',
               )}
             >
               <Icon className="size-4" aria-hidden />
               {!collapsed && item.label}
+              {badge !== undefined && <BadgeDot label={badge} className={collapsed ? 'absolute right-2 top-2' : 'ml-auto'} />}
             </button>
           );
         })}
@@ -137,7 +145,15 @@ export function AppSidebar({
   );
 }
 
-export function BottomNav({ current, onSelect }: { current: NavId; onSelect: (id: NavId) => void }) {
+export function BottomNav({
+  current,
+  onSelect,
+  badges = {},
+}: {
+  current: NavId;
+  onSelect: (id: NavId) => void;
+  badges?: NavBadges;
+}) {
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
@@ -147,6 +163,7 @@ export function BottomNav({ current, onSelect }: { current: NavId; onSelect: (id
       {MOBILE_NAV.map((item) => {
         const Icon = item.icon;
         const active = item.id === current;
+        const badge = badges[item.id];
         return (
           <button
             key={item.id}
@@ -158,7 +175,10 @@ export function BottomNav({ current, onSelect }: { current: NavId; onSelect: (id
               active ? 'text-primary-strong' : 'text-muted',
             )}
           >
-            <Icon className="size-5" aria-hidden />
+            <span className="relative">
+              <Icon className="size-5" aria-hidden />
+              {badge !== undefined && <BadgeDot label={badge} className="absolute -right-1.5 -top-0.5" />}
+            </span>
             {item.label}
           </button>
         );

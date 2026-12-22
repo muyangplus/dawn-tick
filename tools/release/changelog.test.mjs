@@ -4,6 +4,7 @@ import {
   checkChangelog,
   extractSection,
   extractUnreleased,
+  releaseHistory,
   releasedVersions,
 } from './changelog.mjs';
 
@@ -61,4 +62,30 @@ test('发版后留空的「未发布」段仍算结构正常', () => {
 test('预发布版本号也能取段', () => {
   const text = '## [0.1.0-beta.1] - 2026-10-14\n\n- 首个测试版\n';
   assert.equal(extractSection(text, '0.1.0-beta.1'), '- 首个测试版');
+});
+
+test('往期说明：新的在前，不含未发布与本次版本', () => {
+  assert.deepEqual(releaseHistory(SAMPLE), [
+    { version: '0.2.0', date: '2026-10-15', notes: '### 修复\n\n- 回到今天不生效' },
+    { version: '0.1.0', date: '2026-10-14', notes: '### 变更\n\n- 首个正式版' },
+  ]);
+  assert.deepEqual(releaseHistory(SAMPLE, { except: '0.2.0' }).map((item) => item.version), ['0.1.0']);
+  assert.deepEqual(releaseHistory('# 变更日志\n\n## [未发布]\n'), []);
+});
+
+test('往期说明：没有日期或正文的版本不列，测试版标注不影响日期', () => {
+  const text = [
+    '## [0.4.0]\n\n- 没有日期',
+    '## [0.3.0] - 2026-10-17',
+    '## [0.2.0] - 2026-10-16（测试版）\n\n- 测试版',
+  ].join('\n\n');
+  assert.deepEqual(releaseHistory(text), [{ version: '0.2.0', date: '2026-10-16', notes: '- 测试版' }]);
+});
+
+test('往期说明：最多八个，排除与丢弃的不占名额', () => {
+  const sections = Array.from({ length: 12 }, (_, index) => `## [0.${12 - index}.0] - 2026-10-01\n\n- 内容`);
+  const versions = releaseHistory(['## [0.13.0]\n\n- 没有日期', ...sections].join('\n\n'), { except: '0.12.0' }).map(
+    (item) => item.version,
+  );
+  assert.deepEqual(versions, ['0.11.0', '0.10.0', '0.9.0', '0.8.0', '0.7.0', '0.6.0', '0.5.0', '0.4.0']);
 });

@@ -5,6 +5,7 @@ import { updateDialogCopy } from '../../copy/update-dialog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { DOWNLOAD_SOURCE_LABEL } from '../../lib/download-source.ts';
 import { isIgnoredVersion } from '../../lib/update-preferences.ts';
+import { crossedVersionNotes } from '../../lib/update-notes.ts';
 import { planUpdateDownload } from '../../lib/update-download.ts';
 import {
   cancelUpdateTask,
@@ -68,7 +69,7 @@ export function UpdateDialog({ info, onClose }: UpdateDialogProps) {
   const [installing, setInstalling] = useState(false);
   const task = useUpdateTask();
   const status = info?.status ?? null;
-  const notes = status?.manifest?.notes?.trim() ?? '';
+  const versions = crossedVersionNotes(status?.manifest ?? null, appVersion());
   /** 渠道取发布本身的渠道：beta 预发布=测试版、正式版=正式版，不看接收开关 */
   const channel = status === null ? CHANNEL : releaseChannelOf(status);
   /** 实际下载源：跨源回退后显示回退源，并说明回退 */
@@ -272,7 +273,7 @@ export function UpdateDialog({ info, onClose }: UpdateDialogProps) {
           </button>
         </div>
         {view.showProgress && <UpdateProgress progress={matchedTask?.progress ?? null} />}
-        <UpdateNotes source={notes} />
+        <UpdateNotes versions={versions} />
         {ignored && (
           <p className="text-xs text-muted" data-role="update-ignored">
             {updateDialogCopy.ignoredNote}

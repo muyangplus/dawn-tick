@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readChangelog, releaseHistory } from './changelog.mjs';
 
 /**
  * 产物里的更新清单：`version.json` 升到 v2，同时承载发布信息与平台文件表。
  *
  * v2 字段：沿用旧字段（channel / version / tag / notes / artifacts），新增
  * schema=2、commit / releasedAt、files（各产物名字 / 体积 / SHA256）与
- * checksums。Android 从 0.6.12 起按 ABI 拆成两个 APK：`android` 是 arm64-v8a
+ * checksums、history（往期版本说明）。Android 从 0.6.12 起按 ABI 拆成两个 APK：`android` 是 arm64-v8a
  * （旧客户端仍读这个键，永远拿到 arm64 包），`android32` 是 armeabi-v7a。
  * GitHub Release 与独立 assets 仓库放同一份，客户端只维护一份清单。
  */
@@ -116,6 +117,7 @@ export function buildVersionManifest({
   version,
   tag,
   notes,
+  history = [],
   artifacts = [],
   files,
   commit = '',
@@ -146,6 +148,7 @@ export function buildVersionManifest({
     ...(shortCommit === '' ? {} : { commit: shortCommit }),
     releasedAt,
     notes: notes.trim(),
+    ...(history.length === 0 ? {} : { history }),
     artifacts: names,
     files: platformFiles,
     checksums: CHECKSUMS_FILE,
@@ -159,12 +162,13 @@ export function writeVersionJson({
   version,
   tag,
   notes,
+  history = [],
   artifacts = listArtifacts(outDir),
   files = readPlatformFiles(outDir),
   commit = '',
   releasedAt = Date.now(),
 }) {
-  const manifest = buildVersionManifest({ channel, version, tag, notes, artifacts, files, commit, releasedAt });
+  const manifest = buildVersionManifest({ channel, version, tag, notes, history, artifacts, files, commit, releasedAt });
   writeFileSync(join(outDir, VERSION_JSON_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
@@ -186,6 +190,8 @@ if (invokedDirectly) {
     version: args.get('version') ?? '',
     tag: args.get('tag') ?? '',
     notes,
+    // 跨多个版本升级时，客户端用它列出中间各版的更新内容；dev 版本号带时间戳，不会与已发布版本相同
+    history: releaseHistory(readChangelog(), { except: (args.get('version') ?? '').replace(/-beta.*$/, '') }),
     commit: args.get('commit') ?? '',
     releasedAt,
   });

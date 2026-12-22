@@ -2,12 +2,33 @@
 
 use super::*;
 
+/// 托盘「更新到 x」的菜单项 id。
+pub(crate) const UPDATE_ITEM: &str = "open_update";
+/// 点「更新到 x」后通知前端打开更新弹窗；与 `use-auto-update.ts` 一致。
+const UPDATE_EVENT: &str = "tray-update";
+
+/// 待更新的版本；None 时菜单里没有这一项。
+static UPDATE_VERSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub(crate) fn update_version() -> Option<String> {
+    UPDATE_VERSION.lock().ok().and_then(|version| version.clone())
+}
+
+/// 前端发现或忽略新版本时更新托盘菜单。
+#[tauri::command]
+pub fn set_tray_update(app: tauri::AppHandle, version: Option<String>) -> Result<(), String> {
+    if let Ok(mut current) = UPDATE_VERSION.lock() {
+        *current = version.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    }
+    reminder_actions::refresh_tray(&app)
+}
+
 /// 常驻托盘（D29）：主窗口关闭时隐藏而不退出，紧凑条由托盘控制。
 #[cfg(desktop)]
 pub(crate) fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::Menu;
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-    use tauri::Manager;
+    use tauri::{Emitter, Manager};
 
     let menu: Menu<_> = reminder_actions::build_menu(app)?;
 
@@ -25,6 +46,16 @@ pub(crate) fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
+                    }
+                }
+                UPDATE_ITEM => {
+                    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                        let _ = window.show();
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                    if let Err(error) = app.emit_to(MAIN_WINDOW, UPDATE_EVENT, ()) {
+                        log_error("update", format!("托盘更新动作发送失败 error={error}"));
                     }
                 }
                 "show_mini" => {
