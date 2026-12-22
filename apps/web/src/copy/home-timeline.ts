@@ -21,6 +21,7 @@ export const timelineCopy = {
   rescheduled: '调课',
   movedTo: (date: string, period: string | null) => (period === null ? `改至 ${date}` : `改至 ${date} ${period}`),
   overdue: '已过期',
+  steps: (done: number, total: number) => `步骤 ${done} / ${total}`,
   emptyTitle: '这一天没有待办',
   addTodoButton: '添加待办',
   completedGroup: (count: number) => `已完成 ${COUNT('plan', count)}`,

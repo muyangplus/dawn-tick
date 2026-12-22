@@ -236,6 +236,8 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     if (anchor !== null && anchor > now) {
       parts.push(formatDayCountdown(anchor, now));
     }
+    const steps = data.steps.get(todo.id) ?? [];
+    if (steps.length > 0) parts.push(timelineCopy.steps(steps.filter((step) => step.done === 1).length, steps.length));
     if (overdue) parts.push(timelineCopy.overdue);
     if (todo.note !== null && todo.note.length > 0) parts.push(todo.note);
     items.push({

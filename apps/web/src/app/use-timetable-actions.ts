@@ -14,8 +14,8 @@ import { lessonCopy } from '../copy/timetable-lesson.ts';
 import type { ImportFileSeed } from '../screens/import/import-flow-model.ts';
 import { adjustmentEditTarget, adjustTargetOf } from '../screens/timetable/lesson-adjustment.ts';
 
-/** 事件表单的种类：待办 / 考试 */
-export type EventFormKind = 'todo' | 'exam';
+/** 事件表单打开时的种类：待办 / 作业 / 考试 */
+export type EventFormKind = 'todo' | 'homework' | 'exam';
 
 /**
  * 课表与日程的交互动作：课程详情、调课弹窗、搜索命中跳转、四个新增动作与各类表单开关。
@@ -42,6 +42,8 @@ export interface TimetableActions {
   setTodoFormOpen: (open: boolean) => void;
   editingEvent: EventRow | null;
   eventFormKind: EventFormKind;
+  /** 从课程详情新建条目时预选的课程 */
+  eventFormCourseId: string | null;
   /** 从其他应用分享来的文字：新建日程时填进表单；普通打开为 null */
   todoFormText: string | null;
   openTodoWithText: (text: string) => void;
@@ -73,6 +75,8 @@ export interface TimetableActions {
   openEvent: (event: EventRow) => void;
   /** 详情里的「编辑课程」：按课程 id 打开课程表单 */
   openCourseById: (id: string) => void;
+  /** 课程详情里的「加作业」「加考试」：带着这门课打开表单 */
+  addCourseEvent: (courseId: string, kind: 'homework' | 'exam') => void;
   /** 搜索命中：日程翻到命中日期并高亮那一行；排课按命中周翻窗后打开课程详情 */
   pickSearchHit: (hit: SearchHit) => Promise<void>;
 }
@@ -100,6 +104,7 @@ export function useTimetableActions(input: {
   /** 非空表示正在编辑这一条日程：单击时间线里的日程即可进入 */
   const [editingEvent, setEditingEvent] = useState<EventRow | null>(null);
   const [eventFormKind, setEventFormKind] = useState<EventFormKind>('todo');
+  const [eventFormCourseId, setEventFormCourseId] = useState<string | null>(null);
   const [settingsImportSignal, setSettingsImportSignal] = useState(0);
 
   const closeDetail = useCallback(() => setDetail(null), []);
@@ -121,6 +126,7 @@ export function useTimetableActions(input: {
     setTodoFormOpenState(open);
     if (!open) {
       setEditingEvent(null);
+      setEventFormCourseId(null);
       setTodoFormText(null);
     }
   }, []);
@@ -277,6 +283,17 @@ export function useTimetableActions(input: {
     [guardWrite],
   );
 
+  const addCourseEvent = useCallback(
+    (courseId: string, kind: 'homework' | 'exam'): void => {
+      if (!guardWrite(kind === 'exam' ? '添加考试' : '添加作业')) return;
+      setEditingEvent(null);
+      setEventFormKind(kind);
+      setEventFormCourseId(courseId);
+      setTodoFormOpenState(true);
+    },
+    [guardWrite],
+  );
+
   const openCourseById = useCallback(
     (id: string): void => {
       if (!guardWrite('编辑课程')) return;
@@ -400,6 +417,7 @@ export function useTimetableActions(input: {
     setTodoFormOpen,
     editingEvent,
     eventFormKind,
+    eventFormCourseId,
     todoFormText,
     openTodoWithText,
     settingsImportSignal,
@@ -425,6 +443,7 @@ export function useTimetableActions(input: {
     openAdjustForDrop,
     openEvent,
     openCourseById,
+    addCourseEvent,
     pickSearchHit,
   };
 }

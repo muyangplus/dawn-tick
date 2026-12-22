@@ -148,6 +148,7 @@ export function shareSnapshot(share: SharePayload): SemesterSnapshot {
       )
       .map((row) => ({ ...row, ...sync })),
     events: [],
+    steps: new Map(),
   };
 }
 

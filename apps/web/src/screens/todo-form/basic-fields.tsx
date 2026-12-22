@@ -13,7 +13,6 @@ interface BasicFieldsProps extends TodoSectionProps {
 /** 类型、标题与关联课程。 */
 export function TodoBasicFields({ form, update, courses, onChangeKind }: BasicFieldsProps) {
   const { kind: current, title, courseId } = form;
-  const isExam = current === 'exam';
   const isLab = current === 'lab';
   return (
     <>
@@ -40,23 +39,21 @@ export function TodoBasicFields({ form, update, courses, onChangeKind }: BasicFi
           onChange={(event) => update({ title: event.target.value })}
         />
       </Field>
-      {!isExam && (
-        <Field label={todoFormCopy.courseLabel} {...(isLab ? { hint: todoFormCopy.courseHintLab } : {})}>
-          <Select value={courseId} onValueChange={(value) => update({ courseId: value })}>
-            <SelectTrigger aria-label={todoFormCopy.courseAria}>
-              {courses.find((item) => item.id === courseId)?.name ?? todoFormCopy.noCourse}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{todoFormCopy.noCourse}</SelectItem>
-              {courses.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {item.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
+      <Field label={todoFormCopy.courseLabel} {...(isLab ? { hint: todoFormCopy.courseHintLab } : {})}>
+        <Select value={courseId} onValueChange={(value) => update({ courseId: value })}>
+          <SelectTrigger aria-label={todoFormCopy.courseAria}>
+            {courses.find((item) => item.id === courseId)?.name ?? todoFormCopy.noCourse}
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">{todoFormCopy.noCourse}</SelectItem>
+            {courses.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
     </>
   );
 }
