@@ -1,8 +1,9 @@
 // 用户、学期与节次表。
+import { isStepRow } from '../event-steps.ts';
 import { DEFAULT_TIME_ZONE } from '../time.ts';
 import { MAX_PERIODS, parseClock, periodClock, periodEndMinutes, sectionOf } from '../timetable.ts';
 import type { Storage } from '../storage.ts';
-import type { PeriodSection } from '../types.ts';
+import type { EventRow, PeriodSection } from '../types.ts';
 import {
   context,
   insert,
@@ -402,7 +403,7 @@ export async function deleteSemesterDeep(
     courses: courses.length,
     schedules: schedules.length,
     slots: slots.length,
-    events: events.length,
+    events: events.filter((row) => !isStepRow(row as unknown as EventRow)).length,
     reminders: reminders.length,
   };
 }

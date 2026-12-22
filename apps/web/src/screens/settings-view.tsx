@@ -201,7 +201,7 @@ export function SettingsView({
       icon: Clock,
       content: (
         <SettingsPane>
-          <TimeCard settings={settings} onPatch={onPatch} />
+          <TimeCard settings={settings} onPatch={onPatch} storage={storage} semesterId={activeSemesterId} />
         </SettingsPane>
       ),
     },

@@ -3,6 +3,7 @@ import {
   dateWallClockToEpoch,
   expandEventDates,
   formatTime,
+  isStepRow,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
@@ -16,7 +17,7 @@ import { exportIcsCopy } from '../copy/export-ics.ts';
  * 排课与日程 → ICS 单次事件（R-01 的纯映射，不读 storage）。
  *
  * 周次位图表达不了逐次覆盖：调课落点、自定义时间课次走这里；
- * 实验等带周次位图的日程按各周同一天展开；只有日期的条目不丢弃，按全天写入；
+ * 带周次位图的实验与作业按各周同一天展开；只有日期的条目不丢弃，按全天写入；
  * 节假日/调休只是课表口径的日期标记，不写成日历事件。
  */
 
@@ -96,7 +97,7 @@ export function collectEventExtras(
 ): CollectedEvents {
   const result: CollectedEvents = { events: [], rows: 0, skipped: 0, signMarkers: 0 };
   for (const row of rows) {
-    if (row.type === 'reschedule') continue;
+    if (row.type === 'reschedule' || isStepRow(row)) continue;
     if (row.type === 'holiday' || row.type === 'workday' || row.type === 'makeup') {
       result.signMarkers += 1;
       continue;

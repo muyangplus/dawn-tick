@@ -1,4 +1,13 @@
-import { expandEventDates, formatDate, formatTime, LAB_COLOR, WEEKDAY_LABELS, type EventRow } from '@dawn-tick/core';
+import {
+  expandEventDates,
+  formatDate,
+  formatTime,
+  isRepeating,
+  LAB_COLOR,
+  repeatOn,
+  WEEKDAY_LABELS,
+  type EventRow,
+} from '@dawn-tick/core';
 import type { AppData } from '../../data.ts';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { formatDayCountdown, formatPeriodRange } from '../../lib/format.ts';
@@ -236,6 +245,8 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     if (anchor !== null && anchor > now) {
       parts.push(formatDayCountdown(anchor, now));
     }
+    const steps = data.steps.get(todo.id) ?? [];
+    if (steps.length > 0) parts.push(timelineCopy.steps(steps.filter((step) => step.done === 1).length, steps.length));
     if (overdue) parts.push(timelineCopy.overdue);
     if (todo.note !== null && todo.note.length > 0) parts.push(todo.note);
     items.push({
@@ -266,12 +277,13 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
   }
 
   // 实验条目：重复的实验在每个上课日各列一条；自定义时间优先，否则按节次换算起止时间
-  for (const lab of data.labs) {
-    if (lab.period_start === null || !expandEventDates(lab, data.semester).includes(date)) continue;
+  for (const row of data.labs) {
+    if (row.period_start === null || !expandEventDates(row, data.semester).includes(date)) continue;
+    const lab = isRepeating(row) && data.semester !== null ? repeatOn(row, date, data.semester, data.timeZone) : row;
     const startTime =
       lab.start_time ?? data.slots.find((slot) => slot.period_no === lab.period_start)?.start_time ?? null;
-    const head: number = lab.period_start;
-    const tail: number = lab.period_end ?? lab.period_start;
+    const head: number = row.period_start;
+    const tail: number = row.period_end ?? row.period_start;
     const endTime = lab.end_time ?? data.slots.find((slot) => slot.period_no === tail)?.end_time ?? null;
     items.push({
       key: `lab-${lab.id}`,

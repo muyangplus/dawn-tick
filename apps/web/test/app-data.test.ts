@@ -15,9 +15,12 @@ import {
   dayOfWeek,
   formatDate,
   readSettings,
+  saveEventSteps,
+  setEventDone,
   validatedStorage,
   weekOfDate,
   weekStart,
+  weeksToMask,
   writeSettings,
   type CourseRow,
   type CourseScheduleRow,
@@ -39,6 +42,7 @@ import {
   weekDateOf,
   windowDatesFrom,
 } from '../src/data.ts';
+import { countForSemester } from '../src/delete-counts.ts';
 import { writeDayKind } from '../src/screens/cards/day-kind.ts';
 import { eventRowOf } from './kit/app-data.ts';
 import { beforeEach } from 'node:test';
@@ -695,4 +699,42 @@ test('翻页复用学期快照：库没写过不再整表读，写过之后重�
   const fresh = await loadAppData(storage, settings, { windowStart: today, reuseSnapshot: true });
   assert.ok(bodyReads().length > 0, '写过之后重新读');
   assert.ok(fresh.courses.some((item) => item.name === '大学物理'));
+});
+
+test('作业的步骤不进待办列表与删除学期的计数，按作业归到 steps', async () => {
+  const storage = await open('flow-steps');
+  const semester = await createSemester(storage, { userId: USER_ID, name: '学期', startDate: '2026-09-07', timeZone: TIME_ZONE });
+  const semesterId = String(semester['id']);
+  const homework = await createEvent(storage, { userId: USER_ID, semesterId, type: 'homework', title: '课程论文', onDate: '2026-10-13' });
+  const id = String(homework['id']);
+  await saveEventSteps(storage, { id, userId: USER_ID, semesterId }, [
+    { id: 's-2', title: '查资料', done: true },
+    { id: 's-1', title: '写初稿', done: false },
+  ]);
+  const data = await loadAppData(storage, DEFAULT_SETTINGS);
+  assert.deepEqual(data.todos.map((row) => row.id), [id]);
+  assert.deepEqual(data.steps.get(id)?.map((row) => [row.title, row.done]), [['查资料', 1], ['写初稿', 0]]);
+  assert.equal((await countForSemester(storage, semesterId)).events, 1);
+});
+
+test('重复作业：待办与倒计时逐周一行，repeats 是库里的整条，勾一周不影响其他周', async () => {
+  const storage = await open('flow-repeats');
+  const semester = await createSemester(storage, { userId: USER_ID, name: '重复学期', startDate: '2026-09-07', totalWeeks: 20, timeZone: TIME_ZONE });
+  const semesterId = String(semester['id']);
+  const due = Date.UTC(2026, 9, 8, 12, 0);
+  const weekly = await createEvent(storage, {
+    userId: USER_ID, semesterId, type: 'homework', title: '周报', onDate: '2026-10-08', startAt: due, dueAt: due,
+    weeksMask: weeksToMask([5, 6, 7]), asDayOfWeek: 4, countdown: true,
+  });
+  await createEvent(storage, { userId: USER_ID, semesterId, type: 'homework', title: '单次', onDate: '2026-10-14', startAt: due + 1, dueAt: due + 1 });
+  const id = String(weekly['id']);
+  await setEventDone(storage, id, true, '2026-10-15');
+  const data = await loadAppData(storage, DEFAULT_SETTINGS);
+  const expected = [['2026-10-08', 0, due], ['2026-10-15', 1, due + 7 * 86_400_000], ['2026-10-22', 0, due + 14 * 86_400_000]];
+  const pick = (rows: EventRow[]) => rows.filter((row) => row.id === id).map((row) => [row.on_date, row.done, row.due_at]);
+  assert.deepEqual(pick(data.todos), expected);
+  assert.deepEqual(pick(data.countdowns), expected);
+  assert.deepEqual(data.todos.map((row) => row.title), ['周报', '单次', '周报', '周报'], '按时间排序');
+  assert.deepEqual([...data.repeats.keys()], [id]);
+  assert.deepEqual(data.repeats.get(id), await storage.collection<EventRow>('events').get(id));
 });

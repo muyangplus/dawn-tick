@@ -281,3 +281,32 @@ test('导出再导入：课程 / 排课 / 周次与导出前一致', () => {
   assert.equal(first?.room, '教三-201');
   assert.equal(first?.teacher, '张老师 高数');
 });
+
+test('作业的步骤不写进 ICS，也不计条数', () => {
+  const due = dateWallClockToEpoch('2026-09-16', '20:00', TIME_ZONE);
+  const homework = event({ id: 'hw', type: 'homework', title: '课程论文', on_date: '2026-09-16', start_at: due, due_at: due });
+  const step = event({ id: 'st', type: 'todo', title: '查资料', parent_id: 'hw', on_date: '2026-09-16', start_at: due });
+  const result = buildIcsExport(input({ events: [homework, step] }), { includeEvents: true, now: NOW });
+  assert.equal(result.counts.events, 1);
+  assert.ok(result.text.includes('SUMMARY:课程论文'));
+  assert.ok(!result.text.includes('查资料'));
+});
+
+test('重复的作业与实验按各周的日期与钟点写入', () => {
+  const at = (time: string): number => dateWallClockToEpoch('2026-09-10', time, TIME_ZONE);
+  const repeat = { on_date: '2026-09-10', weeks_mask: weeksToMask([1, 2, 4]), as_day_of_week: 4 };
+  const rows = [
+    event({ id: 'hw', type: 'homework', title: '周报', start_at: at('20:00'), due_at: at('20:00'), ...repeat }),
+    event({ id: 'lab', type: 'lab', title: '物理实验', start_at: at('10:00'), end_at: at('11:40'), period_start: 3, period_end: 4, ...repeat }),
+  ];
+  const result = buildIcsExport(input({ events: rows }), { includeEvents: true, now: NOW });
+  const times = (title: string): string[] =>
+    eventsOf(result.text)
+      .filter((item) => item.summary === title)
+      .map((item) => `${formatDate(item.start, TIME_ZONE)} ${formatTime(item.start, TIME_ZONE)}`)
+      .sort();
+  assert.deepEqual(times('周报'), ['2026-09-10 20:00', '2026-09-17 20:00', '2026-10-01 20:00']);
+  assert.deepEqual(times('物理实验'), ['2026-09-10 10:00', '2026-09-17 10:00', '2026-10-01 10:00']);
+  const uids = [...result.text.matchAll(/^UID:(.+)$/gm)].map((match) => match[1]);
+  assert.equal(new Set(uids).size, uids.length, '每次的 UID 各不相同');
+});

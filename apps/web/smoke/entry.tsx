@@ -182,8 +182,11 @@ import {
 import { runRegressions } from './regressions.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
+import { runCourseEventCases } from './course-events.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runShareTargetCases } from './share-target.tsx';
+import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
+import { runSystemCalendarCases } from './system-calendar.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -257,10 +260,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const doneUntil = donePlan?.action === 'done' ? donePlan.suppressUntil : 0;
   const doneState = { mutes: [], done: [{ targetId: 'event-10', until: doneUntil }] };
   check(
-    'R-07 完成写回 events.done 且当天不再提醒',
+    'R-07 完成标记该条目且当天不再提醒',
     donePlan?.action === 'done' &&
       donePlan.write.eventId === 'event-10' &&
-      donePlan.write.fields.done === 1 &&
+      donePlan.write.startsAt === null &&
       doneUntil > actionNow &&
       isReminderSuppressed({ targetId: 'event-10', triggerAt: doneUntil - 1 }, doneState) &&
       !isReminderSuppressed({ targetId: 'event-10', triggerAt: doneUntil }, doneState),
@@ -8920,10 +8923,13 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   }
 
   await runRegressions(check);
+  await runCourseEventCases(check);
+  await runWeeklyHomeworkCases(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);
   await runShareTargetCases(check);
+  await runSystemCalendarCases(check);
 
   return results;
 }

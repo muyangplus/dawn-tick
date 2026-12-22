@@ -1,6 +1,6 @@
 use dawn_tick_desktop::{
     SCHEMA_CUSTOM_TIME_SQL, SCHEMA_DUE_AT_ANY_SQL, SCHEMA_EVENT_KINDS_SQL, SCHEMA_REMINDER_ADVANCE_SQL, SCHEMA_SQL,
-    SCHEMA_TIMETABLE_ENTRIES_SQL, SCHEMA_VERSION_SQL,
+    SCHEMA_TIMETABLE_ENTRIES_SQL, SCHEMA_VERSION_SQL, SCHEMA_WEEKLY_DONE_SQL,
 };
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Row, SqlitePool};
@@ -284,4 +284,89 @@ async fn reminder_advance_migration_keeps_rows_and_allows_seven_days() {
         .unwrap()
         .get(0);
     assert_eq!(version, "007_reminder_advance");
+}
+
+#[tokio::test]
+async fn weekly_done_migration_keeps_rows_and_allows_weekly_homework() {
+    let pool = open().await;
+    seed(&pool).await;
+    for sql in [
+        SCHEMA_EVENT_KINDS_SQL,
+        SCHEMA_CUSTOM_TIME_SQL,
+        SCHEMA_TIMETABLE_ENTRIES_SQL,
+        SCHEMA_DUE_AT_ANY_SQL,
+        SCHEMA_VERSION_SQL,
+        SCHEMA_REMINDER_ADVANCE_SQL,
+    ] {
+        insert(&pool, sql).await;
+    }
+    let weekly = |id: &str, kind: &str| {
+        format!(
+            "INSERT INTO events (id,user_id,semester_id,type,title,on_date,weeks_mask,as_day_of_week,created_at,updated_at)
+             VALUES ('{id}','{USER}','{SEMESTER}','{kind}','周报','2026-09-10',7,4,{NOW},{NOW})"
+        )
+    };
+    for sql in [
+        format!(
+            "INSERT INTO events (id,user_id,semester_id,type,title,on_date,due_at,created_at,updated_at)
+             VALUES ('hw','{USER}','{SEMESTER}','homework','论文','2026-09-10',123,{NOW},{NOW})"
+        ),
+        format!(
+            "INSERT INTO events (id,user_id,semester_id,parent_id,type,title,done,created_at,updated_at)
+             VALUES ('step','{USER}','{SEMESTER}','hw','todo','查资料',1,{NOW},{NOW})"
+        ),
+        format!(
+            "INSERT INTO events (id,user_id,semester_id,type,title,on_date,period_start,period_end,weeks_mask,done,created_at,updated_at)
+             VALUES ('lab','{USER}','{SEMESTER}','lab','实验','2026-09-11',3,4,7,1,{NOW},{NOW})"
+        ),
+    ] {
+        insert(&pool, &sql).await;
+    }
+    insert_reminder(&pool, "r-old", 30).await.expect("写入提醒");
+    assert!(
+        sqlx::raw_sql(&weekly("early", "homework")).execute(&pool).await.is_err(),
+        "迁移前作业不能带周次"
+    );
+
+    insert(&pool, SCHEMA_WEEKLY_DONE_SQL).await;
+
+    let rows = sqlx::query("SELECT id, parent_id, due_at, weeks_mask, done, done_mask FROM events ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .expect("读取条目");
+    let kept: Vec<(String, Option<String>, Option<i64>, Option<i64>, i64, i64)> = rows
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4), row.get(5)))
+        .collect();
+    assert_eq!(
+        kept,
+        vec![
+            ("hw".to_string(), None, Some(123), None, 0, 0),
+            ("lab".to_string(), None, None, Some(7), 1, 0),
+            ("step".to_string(), Some("hw".to_string()), None, None, 1, 0),
+        ]
+    );
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move { sqlx::query(sql).fetch_one(&pool).await.expect("计数").get::<i64, _>(0) }
+    };
+    assert_eq!(count("SELECT COUNT(*) FROM reminders WHERE id = 'r-old'").await, 1);
+    assert_eq!(
+        count("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='events' AND sql IS NOT NULL").await,
+        5
+    );
+    assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check").await, 0);
+
+    insert(&pool, &weekly("weekly", "homework")).await;
+    assert!(sqlx::raw_sql(&weekly("exam", "exam")).execute(&pool).await.is_err());
+    assert!(sqlx::raw_sql("UPDATE events SET done_mask = -1 WHERE id = 'weekly'").execute(&pool).await.is_err());
+    insert(&pool, "DELETE FROM events WHERE id = 'hw'").await;
+    assert_eq!(count("SELECT COUNT(*) FROM events WHERE id = 'step'").await, 0, "删作业带走步骤");
+
+    let version: String = sqlx::query("SELECT value FROM app_meta WHERE key='schema_version'")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(version, "008_weekly_done");
 }

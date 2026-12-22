@@ -9,6 +9,7 @@ import {
   createSemester,
   findAction,
   listManagedCourses,
+  setEventDone,
   validatedStorage,
   weeksToMask,
   type AiArgs,
@@ -216,10 +217,10 @@ test('eventColumnsOf：作业没有自定义时间时截止取开始，地点不
   assert.equal(columns['seat_no'], null);
 });
 
-test('eventColumnsOf：考试不关联课程，保留地点与座位号，不设截止', () => {
+test('eventColumnsOf：考试可关联课程，保留地点与座位号，不设截止', () => {
   const columns = eventColumnsOf(fieldsOf({ kind: 'exam', courseId: 'c-1', countdown: true }), 'sem-1', TIME_ZONE);
   assert.equal(columns['type'], 'exam');
-  assert.equal(columns['subject'], null);
+  assert.equal(columns['subject'], 'c-1');
   assert.equal(columns['due_at'], null);
   assert.equal(columns['location'], '图书馆');
   assert.equal(columns['seat_no'], '12');
@@ -324,7 +325,7 @@ test('create_event：作业默认倒计时与手动完成，自定义时间截�
   assert.equal(row.due_at, shanghai('2026-03-12', '23:59'));
 });
 
-test('create_event：考试不关联课程，保留地点与座位号，倒计时开', async () => {
+test('create_event：考试可关联课程，保留地点与座位号，倒计时开', async () => {
   const seeded = await seed();
   const { preview } = await call(seeded.context, 'create_event', {
     kind: 'exam',
@@ -336,11 +337,11 @@ test('create_event：考试不关联课程，保留地点与座位号，倒计�
     location: 'A101',
     seatNo: '23',
   });
-  assert.doesNotMatch(preview, /关联/);
+  assert.match(preview, /关联「高等数学」/);
   assert.match(preview, /，A101/);
   const row = await onlyEvent(seeded.storage);
   assert.equal(row.type, 'exam');
-  assert.equal(row.subject, null);
+  assert.equal(row.subject, seeded.mathId);
   assert.equal(row.due_at, null);
   assert.equal(row.location, 'A101');
   assert.equal(row.seat_no, '23');
@@ -418,6 +419,28 @@ test('create_event：实验按周重复，星期默认取日期的 ISO 星期', 
     { kind: 'lab', title: 'x', date: '2026-03-11', periodStart: 1, weeks: [TOTAL_WEEKS + 1] },
     /weeks/,
   );
+});
+
+test('create_event：作业按周重复，日期取第一个所选周次，预览写明重复', async () => {
+  const seeded = await seed();
+  // 2026-03-11 是第 2 周周三
+  const args = { kind: 'homework', title: '周报', date: '2026-03-11', time: '20:00', weeks: [5, 3] };
+  const row = await createOne(seeded, args);
+  assert.deepEqual([row.weeks_mask, row.as_day_of_week, row.on_date], [weeksToMask([3, 5]), 3, '2026-03-18']);
+  assert.deepEqual([row.start_at, row.due_at], [shanghai('2026-03-18', '20:00'), shanghai('2026-03-18', '20:00')]);
+  assert.deepEqual([row.period_start, row.done, row.done_mask], [null, 0, 0]);
+  const { preview } = await call(seeded.context, 'create_event', { ...args, dayOfWeek: 5 });
+  assert.match(preview, /2026-03-20/);
+  assert.match(preview, /周五重复/);
+  await rejectsArg(seeded.context, 'create_event', { ...args, weeks: [TOTAL_WEEKS + 1] }, /weeks/);
+});
+
+test('create_event：待办与考试给了周次也只有一次', async () => {
+  const seeded = await seed();
+  for (const kind of ['todo', 'exam']) {
+    const row = await createOne(seeded, { kind, title: kind, date: '2026-03-11', weeks: [3, 5] });
+    assert.deepEqual([row.weeks_mask, row.as_day_of_week, row.on_date], [null, null, '2026-03-11']);
+  }
 });
 
 test('create_event：advanceMinutes 为 -1 不提醒，0 为准时提醒', async () => {
@@ -595,7 +618,7 @@ test('update_event：改类型时倒计时与手动完成回到新类型的默�
   assert.equal(exam.type, 'exam');
   assert.equal(exam.countdown, 1);
   assert.equal(exam.manual_done, 0);
-  assert.equal(exam.subject, null, '考试不关联课程');
+  assert.equal(exam.subject, seeded.mathId, '改成考试后仍关联原来的课程');
   assert.equal(exam.due_at, null);
   assert.equal(exam.location, 'B201');
 
@@ -642,6 +665,26 @@ test('update_event：改成实验要给起始节；实验周次传空数组取�
   const once = await reload(seeded.storage, lab.id);
   assert.equal(once.weeks_mask, null);
   assert.equal(once.as_day_of_week, null);
+});
+
+test('update_event：作业改为重复、增减周次与取消重复时保留各周的完成状态', async () => {
+  const seeded = await seed();
+  const { id } = await createOne(seeded, { kind: 'homework', title: '周报', date: '2026-03-11', time: '20:00' });
+  const state = async () => {
+    const row = await reload(seeded.storage, id);
+    return [row.on_date, row.weeks_mask, row.done, row.done_mask];
+  };
+  await setEventDone(seeded.storage, id, true);
+  const { preview } = await call(seeded.context, 'update_event', { id, weeks: [2, 3, 4] });
+  assert.match(preview, /重复 不重复 → /);
+  assert.deepEqual(await state(), ['2026-03-11', weeksToMask([2, 3, 4]), 0, weeksToMask([2])]);
+  await call(seeded.context, 'update_event', { id, title: '周报二' });
+  assert.deepEqual(await state(), ['2026-03-11', weeksToMask([2, 3, 4]), 0, weeksToMask([2])]);
+  await call(seeded.context, 'update_event', { id, weeks: [3, 4, 5] });
+  assert.deepEqual(await state(), ['2026-03-18', weeksToMask([3, 4, 5]), 0, 0]);
+  await setEventDone(seeded.storage, id, true, '2026-03-18');
+  await call(seeded.context, 'update_event', { id, weeks: [] });
+  assert.deepEqual(await state(), ['2026-03-18', null, 1, 0]);
 });
 
 test('update_event：实验改回待办时去掉节次，保留原性质标签', async () => {

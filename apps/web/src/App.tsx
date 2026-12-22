@@ -28,6 +28,7 @@ import { DatabaseCorruptDialog } from './components/database-corrupt-dialog.tsx'
 import { DiagnosticsLogDialog } from './components/diagnostics-log-dialog.tsx';
 import { Sheet, type FormContainer } from './components/ui/sheet.tsx';
 import { toast, Toaster } from './components/ui/toaster.tsx';
+import { courseEventsOf } from './lib/course-events.ts';
 import { clampDayDate, dayRangeOf, defaultDayDate, stepDay, stepWindow } from './lib/day-nav.ts';
 import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
 import { connectShareTarget, routeShare, type IncomingShare } from './lib/share-target.ts';
@@ -493,6 +494,9 @@ export function App() {
             : (data.reschedules.find((row) => row.id === detail.cell.adjustId) ?? null)
         }
         onEditAdjust={actions.openAdjustEdit}
+        events={courseEventsOf(data, detail.cell.courseId, Date.now())}
+        onOpenEvent={actions.openEvent}
+        onAddEvent={(kind) => actions.addCourseEvent(detail.cell.courseId, kind)}
       />
     );
 
@@ -687,9 +691,12 @@ export function App() {
         semester={data.semester}
         timeZone={data.timeZone}
         kind={actions.eventFormKind}
+        courseId={actions.eventFormCourseId}
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}
         slots={data.slots}
         editing={actions.editingEvent}
+        planData={data}
+        editingSteps={data.steps.get(actions.editingEvent?.id ?? '') ?? []}
         sharedText={actions.todoFormText}
         onCreated={session.refresh}
         container={formContainer}

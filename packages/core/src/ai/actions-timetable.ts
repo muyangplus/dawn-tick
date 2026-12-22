@@ -4,7 +4,9 @@
  */
 import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
-import { createEvent, deleteEvent, deleteReminder, setReminder, updateEvent } from '../mutations/events.ts';
+import { expandEventDates } from '../event-dates.ts';
+import { isRepeating } from '../event-repeats.ts';
+import { createEvent, deleteEvent, deleteReminder, setEventDone, setReminder, updateEvent } from '../mutations/events.ts';
 import { listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
 import { MAX_PERIODS, parseClock } from '../timetable.ts';
@@ -698,17 +700,31 @@ export const deleteEventAction = defineAction<AiCoreContext, EventRow>({
   },
 });
 
-export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; done: boolean }>({
+export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; done: boolean; date: string | null }>({
   name: 'set_event_done',
   description: '把日程标为已完成或未完成',
-  parameters: objectSchema({ id: schema.string('日程 id'), done: schema.boolean('true 已完成，false 未完成，默认 true') }, ['id']),
+  parameters: objectSchema(
+    {
+      id: schema.string('日程 id'),
+      done: schema.boolean('true 已完成，false 未完成，默认 true'),
+      date: schema.date('每周重复的条目必填：要标记哪一天的那一次'),
+    },
+    ['id'],
+  ),
   risk: 'write',
   async parse(args, context) {
-    return { row: await entryOf(context, reqString(args, 'id')), done: optBool(args, 'done') ?? true };
+    const row = await entryOf(context, reqString(args, 'id'));
+    const done = optBool(args, 'done') ?? true;
+    if (!isRepeating(row)) return { row, done, date: null };
+    const date = optDate(args, 'date');
+    if (date === undefined) throw new AiArgError(`「${row.title}」每周重复，要给出 date`);
+    const semester = row.semester_id === null ? undefined : await loadSemester(context.storage, row.semester_id);
+    if (!expandEventDates(row, semester).includes(date)) throw new AiArgError(`「${row.title}」在 ${date} 没有安排`);
+    return { row, done, date };
   },
-  preview: ({ row, done }) => `「${row.title}」标为${done ? '已完成' : '未完成'}`,
-  async run({ row, done }, context) {
-    await updateEvent(context.storage, row.id, { done: done ? 1 : 0 });
+  preview: ({ row, done, date }) => `「${row.title}」${date === null ? '' : `${date} 这一次`}标为${done ? '已完成' : '未完成'}`,
+  async run({ row, done, date }, context) {
+    await setEventDone(context.storage, row.id, done, date);
     return `「${row.title}」已标为${done ? '已完成' : '未完成'}`;
   },
 });

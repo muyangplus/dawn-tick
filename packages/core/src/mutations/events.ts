@@ -1,6 +1,10 @@
 // 事件（日程、待办、调课、假期）与提醒。
 import type { Storage } from '../storage.ts';
-import type { EventNature, EventType, HolidaySource, ReminderTargetType } from '../types.ts';
+import { doneAfterRepeatChange, doneColumns, doneMaskOf, isRepeating } from '../event-repeats.ts';
+import { isStepRow } from '../event-steps.ts';
+import { weekOfDate } from '../time.ts';
+import { clearWeek, hasWeek, setWeek } from '../weeks.ts';
+import type { EventNature, EventRow, EventType, HolidaySource, ReminderTargetType, SemesterRow } from '../types.ts';
 import {
   context,
   insert,
@@ -29,6 +33,7 @@ export interface CreateEventInput {
   parentId?: string | null;
   source?: HolidaySource | null;
   asDayOfWeek?: number | null;
+  done?: boolean;
   /** 开启倒计时：在倒计时卡片里显示剩余天数 */
   countdown?: boolean;
   /** 需要手动确认完成：不自动完成，过期也留在待办列表 */
@@ -38,7 +43,7 @@ export interface CreateEventInput {
   /** 实验节次（type = 'lab' 时必填） */
   periodStart?: number | null;
   periodEnd?: number | null;
-  /** 实验重复周次位图；为空表示只这一次 */
+  /** 实验与作业的重复周次位图；为空表示只这一次 */
   weeksMask?: number | null;
   /** 自定义时间（HH:MM）：非空时该条按真实时间展示，不按节次 */
   startTime?: string | null;
@@ -66,7 +71,7 @@ export async function createEvent(
     all_day: 0,
     location: input.location ?? null,
     note: input.note ?? null,
-    done: 0,
+    done: input.done === true ? 1 : 0,
     countdown: input.countdown === true ? 1 : 0,
     manual_done: input.manualDone === true ? 1 : 0,
     nature: input.nature ?? null,
@@ -80,6 +85,7 @@ export async function createEvent(
     start_time: input.startTime ?? null,
     end_time: input.endTime ?? null,
     show_in_timetable: input.showInTimetable === true ? 1 : 0,
+    done_mask: 0,
     ref_schedule_id: null,
     action: null,
     new_date: null,
@@ -102,7 +108,86 @@ export async function updateEvent(
   changes: Row,
   options: WriteOptions = {},
 ): Promise<Row> {
-  return patch(context(storage, options), 'events', id, changes);
+  const ctx = context(storage, options);
+  if (!('weeks_mask' in changes)) return patch(ctx, 'events', id, changes);
+  // 改重复周次时一并换算完成状态，避免新加的周被当成已完成
+  const before = await storage.collection<EventRow>('events').get(id);
+  const weeksMask = changes['weeks_mask'] as number | null;
+  if (before === undefined || (before.weeks_mask ?? null) === (weeksMask ?? null) || 'done' in changes) {
+    return patch(ctx, 'events', id, changes);
+  }
+  const semester = await semesterOfEvent(storage, before);
+  const onDate = (changes['on_date'] as string | null | undefined) ?? before.on_date;
+  return patch(ctx, 'events', id, { ...changes, ...doneAfterRepeatChange(before, { weeksMask, onDate }, semester) });
+}
+
+async function semesterOfEvent(storage: Storage, row: EventRow): Promise<SemesterRow | undefined> {
+  return row.semester_id === null ? undefined : storage.collection<SemesterRow>('semesters').get(row.semester_id);
+}
+
+/**
+ * 勾选或取消完成。重复条目只改 `date` 所在那一周，必须给日期。
+ */
+export async function setEventDone(
+  storage: Storage,
+  id: string,
+  done: boolean,
+  date: string | null = null,
+  options: WriteOptions = {},
+): Promise<Row> {
+  const ctx = context(storage, options);
+  const row = await storage.collection<EventRow>('events').get(id);
+  if (row === undefined) throw new Error(`events 不存在: ${id}`);
+  const weeksMask = row.weeks_mask;
+  if (weeksMask === null || !isRepeating(row)) return patch(ctx, 'events', id, { done: done ? 1 : 0 });
+  if (date === null) throw new Error('每周重复的条目要指明是哪一天');
+  const semester = await semesterOfEvent(storage, row);
+  if (semester === undefined) return patch(ctx, 'events', id, doneColumns(weeksMask, done ? weeksMask : 0));
+  const week = weekOfDate(date, semester.start_date);
+  if (!hasWeek(weeksMask, week)) throw new Error(`${date} 不在重复周次内`);
+  const mask = doneMaskOf(row);
+  return patch(ctx, 'events', id, doneColumns(weeksMask, done ? setWeek(mask, week) : clearWeek(mask, week)));
+}
+
+/** 表单里的一个步骤；id 由表单生成，重复保存不会多出一条。 */
+export interface StepInput {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** 把条目的步骤改成给定的列表：缺的补上，多的删掉，空标题忽略。 */
+export async function saveEventSteps(
+  storage: Storage,
+  parent: { id: string; userId: string; semesterId: string | null },
+  steps: readonly StepInput[],
+  options: WriteOptions = {},
+): Promise<void> {
+  const ctx = context(storage, options);
+  const wanted = steps.map((step) => ({ ...step, title: step.title.trim() })).filter((step) => step.title.length > 0);
+  const rows = (await storage.collection<EventRow>('events').getAll()).filter(
+    (row) => row.deleted_at === null && isStepRow(row) && row.parent_id === parent.id,
+  );
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const keep = new Set(wanted.map((step) => step.id));
+  await removeEventsDeep(ctx, rows.filter((row) => !keep.has(row.id)) as unknown as Row[]);
+  // 同一次添加的步骤依次错开 1 毫秒，读出时才能保持先后
+  let stamp = Math.max(ctx.now(), ...rows.map((row) => row.created_at + 1));
+  for (const step of wanted) {
+    const done = step.done ? 1 : 0;
+    const row = current.get(step.id);
+    if (row === undefined) {
+      const createdAt = stamp;
+      stamp += 1;
+      await createEvent(
+        storage,
+        { userId: parent.userId, semesterId: parent.semesterId, parentId: parent.id, type: 'todo', title: step.title, done: step.done },
+        { id: () => step.id, now: () => createdAt },
+      );
+    } else if (row.title !== step.title || row.done !== done) {
+      await patch(ctx, 'events', step.id, { title: step.title, done });
+    }
+  }
 }
 
 export interface CreateRescheduleInput {

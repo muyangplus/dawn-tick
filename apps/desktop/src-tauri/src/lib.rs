@@ -75,6 +75,9 @@ pub const SCHEMA_VERSION_SQL: &str =
 /// 007：提醒最多提前 7 天（提醒表重建）。
 pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
     include_str!("../../../../packages/core/src/schema/007_reminder_advance.sql");
+/// 008：作业每周重复与按周完成（事件表重建）。
+pub const SCHEMA_WEEKLY_DONE_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/008_weekly_done.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -314,6 +317,12 @@ pub fn run() {
                             version: 7,
                             description: "reminder_advance",
                             sql: SCHEMA_REMINDER_ADVANCE_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                        tauri_plugin_sql::Migration {
+                            version: 8,
+                            description: "weekly_done",
+                            sql: SCHEMA_WEEKLY_DONE_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
                     ],

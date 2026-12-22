@@ -3,10 +3,13 @@ import {
   createEvent,
   dateWallClockToEpoch,
   deleteEvent,
+  firstRepeatDate,
   formatDate,
+  isRepeating,
   MAX_PERIODS,
   MAX_WEEKS,
   periodsForClockRange,
+  saveEventSteps,
   updateEvent,
   weeksToMask,
   type EventRow,
@@ -19,10 +22,12 @@ import { useBusyAction } from '../lib/busy.ts';
 import { periodClockOf } from '../lib/period-clock.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { confirmAction } from '../components/ui/confirm-dialog.tsx';
+import { reviewPlanCopy } from '../copy/review-plan.ts';
 import { todoFormCopy } from '../copy/todo-form.ts';
 import { FormSurface, type FormContainer } from '../components/ui/sheet.tsx';
 import { toast } from '../components/ui/toaster.tsx';
 import {
+  addStepsOrUndo,
   advanceIdFor,
   advanceMinutesOf,
   blankTodoForm,
@@ -31,6 +36,9 @@ import {
   eventTypeFor,
   kindDefaults,
   loadEventAdvance,
+  newStep,
+  repeatsWeekly,
+  showsSteps,
   syncEventReminder,
   sharedTextFields,
   todoFormOnCreate,
@@ -42,9 +50,13 @@ import { KIND_LABEL } from './todo-form/section-props.ts';
 import { TodoBasicFields } from './todo-form/basic-fields.tsx';
 import { TodoTimeFields } from './todo-form/time-fields.tsx';
 import { TodoLabFields } from './todo-form/lab-fields.tsx';
+import { TodoRepeatFields } from './todo-form/repeat-fields.tsx';
+import { TodoStepsFields } from './todo-form/steps-fields.tsx';
 import { TodoDetailFields } from './todo-form/detail-fields.tsx';
 import { TodoFooter } from './todo-form/footer.tsx';
 import { AiEventDialog } from './todo-form/ai-event-dialog.tsx';
+import { ReviewPlanDialog } from './todo-form/review-plan-dialog.tsx';
+import type { AppData } from '../data.ts';
 import { featureVisible } from '../channel.ts';
 import { aiCopy } from '../copy/settings-ai.ts';
 import { Button } from '../components/ui/button.tsx';
@@ -62,12 +74,18 @@ export interface TodoFormProps {
   /** 预设类型；打开时可在表单里改 */
   kind?: EventFormKind;
   semester?: SemesterRow | null;
-  /** 供日程与实验关联课程 */
+  /** 新建时预选的关联课程；为空时沿用草稿 */
+  courseId?: string | null;
+  /** 供关联课程选择 */
   courses?: ReadonlyArray<{ id: string; name: string }>;
   /** 节次表：自定义时间时按重叠关系回填节次 */
   slots?: readonly TimeSlotRow[];
   /** 传入即进入详情编辑：字段按该条回填，保存写回同一条 */
   editing?: EventRow | null;
+  /** 正在编辑的条目已有的步骤 */
+  editingSteps?: readonly EventRow[];
+  /** 课表与已有安排：给出后考试可以安排复习 */
+  planData?: AppData | null;
   /** 从其他应用分享来的文字：新建时填进标题与备注，开放 AI 时一并打开「用 AI 生成」 */
   sharedText?: string | null;
   onCreated: () => void;
@@ -90,10 +108,13 @@ export function TodoForm({
   semesterId,
   timeZone,
   kind = 'todo',
+  courseId: presetCourseId = null,
   semester = null,
   courses = [],
   slots = [],
   editing = null,
+  editingSteps = [],
+  planData = null,
   sharedText = null,
   onCreated,
   container = 'dialog',
@@ -104,8 +125,11 @@ export function TodoForm({
   const afterEdit = useRef(false);
   /** 新建草稿的默认日期；跨天后据此认出没改过的日期 */
   const defaultDate = useRef(form.dueDate);
+  /** 上次从课程详情带入的课程：下一次普通新建不再沿用 */
+  const lastPreset = useRef<string | null>(null);
   const update = (patch: Partial<TodoFormState>): void => setForm((previous) => ({ ...previous, ...patch }));
   const [aiOpen, setAiOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   const {
     kind: current,
     title,
@@ -116,7 +140,6 @@ export function TodoForm({
     location,
     seatNo,
     note,
-    labRepeat,
     labWeekday,
     labPeriodStart,
     labPeriodEnd,
@@ -139,9 +162,21 @@ export function TodoForm({
     if (!open) return;
     if (editing === null) {
       const today = formatDate(Date.now(), timeZone);
-      const context = { kind, today, defaultDate: defaultDate.current, afterEdit: afterEdit.current || sharedText !== null, totalWeeks };
+      const context = {
+        kind,
+        today,
+        defaultDate: defaultDate.current,
+        afterEdit: afterEdit.current || sharedText !== null,
+        totalWeeks,
+        courseId: presetCourseId,
+      };
+      const carried = lastPreset.current;
+      lastPreset.current = presetCourseId;
       setForm((previous) => ({
-        ...todoFormOnCreate(previous, context),
+        ...todoFormOnCreate(
+          carried !== null && previous.courseId === carried ? { ...previous, courseId: '' } : previous,
+          context,
+        ),
         ...(sharedText === null ? {} : sharedTextFields(sharedText)),
       }));
       setAiOpen(sharedText !== null && featureVisible('ai'));
@@ -151,7 +186,7 @@ export function TodoForm({
       return;
     }
     afterEdit.current = true;
-    setForm(todoFormFromEvent(editing, { timeZone, totalWeeks, now: Date.now() }));
+    setForm(todoFormFromEvent(editing, { timeZone, totalWeeks, now: Date.now(), steps: editingSteps }));
     let cancelled = false;
     void loadEventAdvance(storage, editing.id).then((minutes) => {
       if (cancelled) return;
@@ -161,7 +196,7 @@ export function TodoForm({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, kind, editing]);
+  }, [open, kind, editing, presetCourseId]);
 
   /** 切换类型时把开关恢复成该类型的默认值。 */
   function changeKind(next: EventFormKind): void {
@@ -176,7 +211,7 @@ export function TodoForm({
 
   async function saveTodo(): Promise<void> {
     try {
-      const linked = !isExam && courseId.length > 0;
+      const linked = courseId.length > 0;
       const derived = customTime && isLab ? periodsForClockRange(slots, startTime, endTime) : null;
       // 节次只写数字：自定义时间算不出重叠节次、或输入不是数字时，退回该条原有节次
       const fallbackPeriod = editing?.period_start ?? 1;
@@ -193,14 +228,18 @@ export function TodoForm({
         : periodStart === null
           ? null
           : periodClockOf(slots, periodStart, periodEnd ?? periodStart);
-      const at = dateWallClockToEpoch(dueDate, clock?.startTime ?? dueTime, timeZone);
-      const endAt = clock === null ? null : dateWallClockToEpoch(dueDate, clock.endTime, timeZone);
-      const weeks = isLab && labRepeat ? clampWeeks(labWeeks, totalWeeks) : [];
+      const weeks = repeatsWeekly(form) ? clampWeeks(labWeeks, totalWeeks) : [];
       const weeksMask = weeks.length > 0 ? weeksToMask(weeks) : null;
+      // 重复的作业没有「首次日期」输入，取第一个所选周次的那一天
+      const firstDate =
+        isHomework && weeksMask !== null && semester !== null ? firstRepeatDate(weeksMask, labWeekday, semester) : null;
+      const onDate = firstDate ?? dueDate;
+      const at = dateWallClockToEpoch(onDate, clock?.startTime ?? dueTime, timeZone);
+      const endAt = clock === null ? null : dateWallClockToEpoch(onDate, clock.endTime, timeZone);
       logDebug('todo', '开始保存待办', {
         editing: editing?.id ?? null,
         type: current,
-        date: dueDate,
+        date: onDate,
         time: customTime ? `${startTime}-${endTime}` : dueTime,
         customTime,
         linked,
@@ -216,10 +255,10 @@ export function TodoForm({
           type: eventTypeFor(current, linked),
           title: title.trim(),
           semester_id: semesterId,
-          on_date: dueDate,
+          on_date: onDate,
           start_at: at,
           end_at: endAt,
-          due_at: isHomework || linked ? (customTime ? endAt ?? at : at) : null,
+          due_at: isHomework || (linked && !isExam) ? (customTime ? endAt ?? at : at) : null,
           subject: linked ? courseId : null,
           location: isExam || isLab ? (location.trim().length > 0 ? location.trim() : null) : null,
           seat_no: isExam ? (seatNo.trim().length > 0 ? seatNo.trim() : null) : null,
@@ -235,6 +274,7 @@ export function TodoForm({
           nature: isLab ? 'lab' : editing.nature,
           show_in_timetable: timetable ? 1 : 0,
         });
+        await saveEventSteps(storage, { id: editing.id, userId, semesterId }, form.steps);
         if (form.advanceTouched) await syncEventReminder(storage, userId, editing.id, advanceMinutesOf(advance));
         logInfo('todo', '已保存待办', { id: editing.id, kind: current });
         toast.success(todoFormCopy.saved(KIND_LABEL[current], title.trim()));
@@ -250,7 +290,7 @@ export function TodoForm({
           type: 'lab',
           title: title.trim(),
           semesterId,
-          onDate: dueDate,
+          onDate,
           startAt: at,
           endAt,
           nature: 'lab',
@@ -273,10 +313,10 @@ export function TodoForm({
           type: eventTypeFor(current, linked),
           title: title.trim(),
           semesterId,
-          onDate: dueDate,
+          onDate,
           startAt: at,
           endAt,
-          dueAt: isHomework || linked ? (customTime ? endAt ?? at : at) : null,
+          dueAt: isHomework || (linked && !isExam) ? (customTime ? endAt ?? at : at) : null,
           subject: linked ? courseId : null,
           location: isExam ? (location.trim().length > 0 ? location.trim() : null) : null,
           seatNo: isExam ? (seatNo.trim().length > 0 ? seatNo.trim() : null) : null,
@@ -285,12 +325,15 @@ export function TodoForm({
           manualDone: switches.manualDone,
           startTime: customTime ? startTime : null,
           endTime: customTime ? endTime : null,
+          weeksMask,
+          asDayOfWeek: weeksMask === null ? null : labWeekday,
           showInTimetable: timetable,
         }, minutes);
       }
+      await addStepsOrUndo(storage, { id: createdId, userId, semesterId }, form.steps);
       logInfo('todo', '已添加待办', { id: createdId, kind: current });
       toast.success(todoFormCopy.added(KIND_LABEL[current], title.trim()));
-      update({ title: '', note: '', location: '', seatNo: '' });
+      update({ title: '', note: '', location: '', seatNo: '', steps: [] });
       onCreated();
       onOpenChange(false);
     } catch (cause: unknown) {
@@ -308,7 +351,7 @@ export function TodoForm({
     const name = target.title;
     const ok = await confirmAction({
       title: todoFormCopy.deleteTitle,
-      description: todoFormCopy.deleteDescription(name),
+      description: todoFormCopy.deleteDescription(name, isRepeating(target)),
       confirmLabel: todoFormCopy.deleteConfirmButton,
     });
     if (!ok) return;
@@ -334,7 +377,7 @@ export function TodoForm({
     const copyTitle = todoFormCopy.copyTitle(target.title);
     await run(todoFormCopy.copying, async () => {
       try {
-        await createEvent(storage, {
+        const copied = await createEvent(storage, {
           userId,
           type: target.type,
           title: copyTitle,
@@ -358,6 +401,11 @@ export function TodoForm({
           endTime: target.end_time,
           showInTimetable: target.show_in_timetable === 1,
         });
+        await addStepsOrUndo(
+          storage,
+          { id: String(copied['id']), userId, semesterId: target.semester_id },
+          editingSteps.map((step) => newStep(step.title)),
+        );
         toast.success(todoFormCopy.copied(copyTitle));
         onCreated();
         onOpenChange(false);
@@ -369,6 +417,7 @@ export function TodoForm({
     });
   }
 
+  const linkedCourseId = courseId.length > 0 ? courseId : null;
   const clockPeriods = customTime ? periodsForClockRange(slots, startTime, endTime) : null;
 
   return (
@@ -408,15 +457,49 @@ export function TodoForm({
       )}
       <TodoBasicFields form={form} update={update} courses={courses} onChangeKind={changeKind} />
       <TodoTimeFields form={form} update={update} />
+      {isHomework && (
+        <TodoRepeatFields
+          kind="homework"
+          form={form}
+          update={update}
+          totalWeeks={totalWeeks ?? MAX_WEEKS}
+          semester={semester}
+        />
+      )}
       {isLab && (
         <TodoLabFields
           form={form}
           update={update}
           totalWeeks={totalWeeks ?? MAX_WEEKS}
+          semester={semester}
           clockPeriods={clockPeriods}
         />
       )}
+      {showsSteps(form) && <TodoStepsFields form={form} update={update} />}
       <TodoDetailFields form={form} update={update} />
+      {isExam && editing !== null && planData !== null && dueDate > formatDate(Date.now(), timeZone) && (
+        <>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            data-role="todo-review-plan"
+            onClick={() => setPlanOpen(true)}
+          >
+            {reviewPlanCopy.openButton}
+          </Button>
+          <ReviewPlanDialog
+            open={planOpen}
+            onOpenChange={setPlanOpen}
+            storage={storage}
+            userId={userId}
+            semesterId={semesterId}
+            data={planData}
+            exam={{ title: title.trim(), date: dueDate, courseId: linkedCourseId }}
+            onCreated={onCreated}
+          />
+        </>
+      )}
       <TodoFooter
         editingTitle={editing === null ? null : editing.title}
         busy={busy}

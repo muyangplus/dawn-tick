@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, CircleCheck, ListChecks, MapPin } from 'lucide-react';
-import { addDays, type EventRow } from '@dawn-tick/core';
+import { addDays, isRepeating, type EventRow } from '@dawn-tick/core';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { ScheduleFocusContext } from '../../components/schedule-focus.ts';
 import { Button } from '../../components/ui/button.tsx';
@@ -81,7 +81,7 @@ function ScheduleTimeline({
   async function deleteTimelineEvent(event: EventRow): Promise<void> {
     const ok = await confirmAction({
       title: timelineCopy.deleteEventTitle,
-      description: timelineCopy.deleteEventDescription(event.title),
+      description: timelineCopy.deleteEventDescription(event.title, isRepeating(event)),
       confirmLabel: timelineCopy.deleteConfirmButton,
     });
     if (!ok) return;

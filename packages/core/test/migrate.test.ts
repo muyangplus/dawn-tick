@@ -11,7 +11,8 @@ import {
   writeLegacySqlxBaseline,
   writeMeta,
 } from '../src/migrate.ts';
-import { createSqlite, eventKindsSql, initSql, migrations, tableNames } from './kit/index.ts';
+import { createSqlite, eventKindsSql, eventRow, initSql, insertSql, migrations, scheduleRow, semesterRow, tableNames, userRow, courseRow } from './kit/index.ts';
+import type { SqlDriver, SqlValue } from '../src/db.ts';
 
 /** 最新迁移 id：由 src/schema 目录推出，新增迁移时用例不必改。 */
 const LATEST = migrations().at(-1)!.id;
@@ -176,10 +177,12 @@ test('A9 schema_version 被改小（旧备份导回）时按表结构修正，�
 
 test('A9 表结构探测与各迁移对应', async () => {
   const list = migrations();
-  for (let count = 1; count <= 5; count += 1) {
+  for (let count = 1; count <= list.length; count += 1) {
     const db = openNodeSqlite(':memory:');
     await migrate(db, list.slice(0, count));
-    assert.equal(await probeSchemaVersion(db), list[count - 1]?.id);
+    // 006 只写版本键，表结构与 005 相同
+    const id = list[count - 1]!.id;
+    assert.equal(await probeSchemaVersion(db), id === '006_schema_version' ? '005_due_at_any' : id);
   }
 });
 
@@ -211,9 +214,87 @@ test('007 迁移保留提醒并放宽到 7 天，索引仍在', async () => {
   assert.equal((await db.all('SELECT id FROM reminders')).length, 0, '删除用户仍级联删除提醒');
 });
 
-test('007 之后版本号被改小也不重放', async () => {
-  const db = await createSqlite();
-  assert.equal(await probeSchemaVersion(db), '007_reminder_advance');
-  await writeMeta(db, 'schema_version', '005_due_at_any');
+test('版本号被改小也不重放：007 与 008 的库都直接补到最新', async () => {
+  const list = migrations();
+  for (const id of ['007_reminder_advance', '008_weekly_done']) {
+    const db = openNodeSqlite(':memory:');
+    await migrate(db, list.filter((item) => item.id <= id));
+    assert.equal(await probeSchemaVersion(db), id);
+    await writeMeta(db, 'schema_version', '005_due_at_any');
+    assert.equal(await migrate(db, list), LATEST);
+  }
+});
+
+/** 停在 007 的库：一个学期，带步骤的作业、勾完的重复实验、调课、假日，以及指向作业的提醒。 */
+async function before008(): Promise<SqlDriver> {
+  const list = migrations();
+  const db = openNodeSqlite(':memory:');
+  await migrate(db, list.slice(0, list.findIndex((item) => item.id === '008_weekly_done')));
+  const put = (table: string, row: object): Promise<void> => insertSql(db, table, row as Record<string, SqlValue>);
+  await put('users', userRow());
+  await put('semesters', semesterRow());
+  await put('courses', courseRow('c-1', '高等数学'));
+  await put('course_schedules', scheduleRow('s-1', 'c-1', [1, 2]));
+  await put('events', eventRow('hw', 'homework', { title: '论文', on_date: '2026-09-10', due_at: 123, subject: 'c-1', note: '备注', rev: 4, dirty: 1 }));
+  await put('events', eventRow('step', 'todo', { title: '查资料', parent_id: 'hw', done: 1 }));
+  await put('events', eventRow('lab', 'lab', { on_date: '2026-09-11', period_start: 3, period_end: 4, weeks_mask: 7, as_day_of_week: 5, done: 1, show_in_timetable: 1, countdown: 1, nature: 'lab' }));
+  await put('events', eventRow('move', 'reschedule', { on_date: '2026-09-14', ref_schedule_id: 's-1', action: 'move', new_date: '2026-09-15', new_period_start: 3, new_period_end: 4, new_room: '教三' }));
+  await put('events', eventRow('holiday', 'holiday', { on_date: '2026-10-01', source: 'manual' }));
+  await db.run(
+    `INSERT INTO reminders (id, user_id, target_type, target_id, advance_minutes, created_at, updated_at) VALUES ('r-1', 'u1', 'event', 'hw', 30, 1, 1)`,
+  );
+  return db;
+}
+
+test('008 迁移：旧条目逐列保留，done_mask 补 0，提醒不动', async () => {
+  const db = await before008();
+  const events = await db.all<Record<string, unknown>>('SELECT * FROM events ORDER BY id');
+  const reminders = await db.all('SELECT * FROM reminders');
   assert.equal(await migrate(db, migrations()), LATEST);
+  assert.deepEqual(
+    (await db.all<Record<string, unknown>>('SELECT * FROM events ORDER BY id')).map((row) => ({ ...row })),
+    events.map((row) => ({ ...row, done_mask: 0 })),
+  );
+  assert.deepEqual(await db.all('SELECT * FROM reminders'), reminders);
+  assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
+  assert.ok(!(await tableNames(db)).some((name) => name.includes('legacy')));
+});
+
+test('008 迁移：索引与唯一约束仍在', async () => {
+  const indexes = async (db: SqlDriver): Promise<unknown[]> =>
+    (await db.all<{ name: string; sql: string }>(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND sql IS NOT NULL ORDER BY name",
+    )).map((row) => [row.name, row.sql.replace(/\s+/g, ' ')]);
+  const db = await before008();
+  const before = await indexes(db);
+  assert.equal(before.length, 5);
+  await migrate(db, migrations());
+  assert.deepEqual(await indexes(db), before);
+  await assert.rejects(insertSql(db, 'events', { ...eventRow('again', 'makeup', { on_date: '2026-10-01', as_day_of_week: 1 }) } as Record<string, SqlValue>));
+});
+
+test('008 迁移：外键仍级联，删作业带走步骤，删排课带走调课，删学期只清空归属', async () => {
+  const db = await before008();
+  await migrate(db, migrations());
+  const ids = async (): Promise<string[]> => (await db.all<{ id: string }>('SELECT id FROM events ORDER BY id')).map((row) => row.id);
+  await db.run("DELETE FROM events WHERE id = 'hw'");
+  assert.deepEqual(await ids(), ['holiday', 'lab', 'move']);
+  await db.run("DELETE FROM course_schedules WHERE id = 's-1'");
+  assert.deepEqual(await ids(), ['holiday', 'lab']);
+  await db.run("DELETE FROM semesters WHERE id = 'sem-1'");
+  assert.equal((await db.get<{ semester_id: string | null }>("SELECT semester_id FROM events WHERE id = 'lab'"))?.semester_id, null);
+  await db.run("DELETE FROM users WHERE id = 'u1'");
+  assert.deepEqual(await ids(), []);
+});
+
+test('008 迁移：作业可带周次，待办与考试仍不行，done_mask 不能为负', async () => {
+  const db = await before008();
+  const weekly = (id: string, type: 'homework' | 'todo' | 'exam', extra: object = {}): Promise<void> =>
+    insertSql(db, 'events', { ...eventRow(id, type, { on_date: '2026-09-10', weeks_mask: 3 }), ...extra } as Record<string, SqlValue>);
+  await assert.rejects(weekly('early', 'homework'), '迁移前作业不能带周次');
+  await migrate(db, migrations());
+  await weekly('ok', 'homework', { done_mask: 1 });
+  await assert.rejects(weekly('todo', 'todo'));
+  await assert.rejects(weekly('exam', 'exam'));
+  await assert.rejects(weekly('negative', 'homework', { done_mask: -1 }));
 });

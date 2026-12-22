@@ -32,7 +32,7 @@ function snapshot(
   schedules: CourseScheduleRow[],
   extra: Partial<SemesterSnapshot> = {},
 ): SemesterSnapshot {
-  return { semester: semesterRow(), slots: SLOTS, courses, schedules, events: [], ...extra };
+  return { semester: semesterRow(), slots: SLOTS, courses, schedules, events: [], steps: new Map(), ...extra };
 }
 
 const build = (...args: Parameters<typeof snapshot>): SemesterImageModel => buildSemesterImageModel(snapshot(...args), PRESET);

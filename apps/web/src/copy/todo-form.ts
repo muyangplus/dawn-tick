@@ -36,7 +36,8 @@ export const todoFormCopy = {
   added: (kind: string, title: string) => `已添加${kind}「${title}」`,
   saveFailed: (reason: string) => fail('保存', reason, '请重试'),
   deleteTitle: '删除待办',
-  deleteDescription: (title: string) => DELETE(title, ['关联提醒']),
+  deleteDescription: (title: string, repeating: boolean) =>
+    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
   deleting: '正在删除…',
   deleted: (title: string) => `已删除「${title}」`,
@@ -77,9 +78,9 @@ export const todoFormCopy = {
 
   repeatLabel: '每周重复',
   repeatDescription: '关闭时只在这一天',
-  repeatAria: '实验每周重复',
+  repeatAria: { lab: '实验每周重复', homework: '作业每周重复' },
   weekdayLabel: '星期',
-  weekdayAria: '实验星期',
+  weekdayAria: { lab: '实验星期', homework: '作业星期' },
   repeatNote: '按「星期」与所选周次重复',
   repeatHelp: '「首次日期」只决定第一次上课的日期',
   periodStartLabel: '起始节',
@@ -100,6 +101,14 @@ export const todoFormCopy = {
   manualDoneLabel: '需要手动确认完成',
   manualDoneDescription: '过期后仍留在待办列表',
   noteLabel: '备注',
+
+  stepsLabel: '步骤',
+  stepsProgress: (done: number, total: number) => `已完成 ${done} / ${total}`,
+  stepTitleAria: (index: number) => `第 ${index} 步`,
+  stepDoneAria: (index: number) => `完成第 ${index} 步`,
+  stepRemoveAria: (index: number) => `删除第 ${index} 步`,
+  stepPlaceholder: '例如：查资料',
+  stepAddButton: '加一步',
 
   deleteItemAria: (title: string) => `删除条目 ${title}`,
   deleteButton: '删除这条',

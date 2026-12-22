@@ -24,9 +24,11 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
     （动作取值在 `.../quick/QuickActions.kt`，图标快捷方式的中转页在 `.../quick/ShortcutActivity.kt`，快捷设置磁贴在 `.../quick/QuickTiles.kt`）
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/share/ShareTargetPlugin.kt`
     （Intent 解析在 `.../share/ShareIntent.kt`，接受的类型在 `AndroidManifest.xml` 的 intent-filter）
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/calendar/SystemCalendarPlugin.kt`
+    （日历读写在 `.../calendar/LocalCalendar.kt`）
   - 原生诊断日志：`apps/mobile/android/app/src/main/java/com/dawntick/app/diag/NativeLog.kt`
     （教务窗口、外部链接、小组件读取的失败原因都写 `filesDir/diag/native.log`；由 `SystemActions.readNativeLog` 读出）
-- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–12 节，`plugins.test.ts` 与其余插件一并对齐。
+- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–13 节，`plugins.test.ts` 与其余插件一并对齐。
 - 静态核对：`apps/web/test/plugins.test.ts` 逐项比对 `PLUGIN_METHODS`、Java/Kotlin 的 `@PluginMethod` 与本文件；本仓库用 `gradlew.bat :app:compileDebugKotlin --no-daemon` 做 Android 编译检查，真机验证在打包机上执行 `pnpm android:dev`。
 
 ## 维护规则
@@ -331,7 +333,29 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 
 只读其他应用授权的 `content://` 地址；`file://` 与本应用自己的提供方一律忽略，防止借分享读走私有文件。一次只收一个文件，内容不落盘。
 
-## 13. 变更检查清单
+## 13. SystemCalendar
+
+把当前学期的课程、实验与考试写进系统日历里单独的「晓刻」日历。写哪些内容由 `apps/web/src/lib/system-calendar.ts` 决定。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `SystemCalendar` |
+| TS 接口 | `SystemCalendarPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `calendar/SystemCalendarPlugin.kt` |
+| 权限 | `READ_CALENDAR`、`WRITE_CALENDAR`，开启时才申请 |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `access` | 无 | `state: string` | 权限状态：`granted` / `denied` / `prompt` / `prompt-with-rationale`，不弹窗 |
+| `requestAccess` | 无 | `state: string` | 没有权限时弹系统授权框，返回授权后的状态 |
+| `replaceAll` | `events: SystemCalendarEvent[]` | `added: number`、`removed: number` | 让日历与 `events` 一致；按 `key` 比对，没变的不动。没有权限或写入失败时 reject |
+| `clear` | 无 | `removed: boolean` | 删除「晓刻」日历及其中的日程 |
+
+`SystemCalendarEvent`：`key`、`title`、`start`、`end`（UTC 毫秒）、`allDay`、`timeZone`、`location`、`description`。全天日程的起止是 UTC 零点，`timeZone` 为 `UTC`。
+
+日历挂在本机账户（`ACCOUNT_TYPE_LOCAL`，账户名为包名）下，对用户只读，不随任何账号同步。以同步适配器身份写入，`key` 存在 `SYNC_DATA1`。
+
+## 14. 变更检查清单
 
 改插件契约时按顺序过一遍：
 
