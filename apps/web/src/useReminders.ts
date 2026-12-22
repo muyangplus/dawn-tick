@@ -15,6 +15,8 @@ import { reminderCopy } from './copy/reminder.ts';
 
 export type { ClassReminderDefaults } from './reminder-collect.ts';
 
+const UPCOMING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export interface ReminderView {
   upcoming: ReminderOccurrence[];
   permission: NotifyPermission;
@@ -48,7 +50,11 @@ export function useReminders(
       semesterId,
       timeZone,
       defaults,
-      onUpcoming: setUpcoming,
+      // 排定窗口比设置页文案的「7 天」长，展示时截回 7 天
+      onUpcoming: (items) => {
+        const until = Date.now() + UPCOMING_WINDOW_MS;
+        setUpcoming(items.filter((item) => item.triggerAt <= until));
+      },
       onPermission: setPermission,
     });
     schedulerRef.current = scheduler;

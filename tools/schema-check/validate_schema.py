@@ -11,6 +11,7 @@ MIGRATION_003_PATH = SCHEMA_DIR / "003_custom_time.sql"
 MIGRATION_004_PATH = SCHEMA_DIR / "004_timetable_entries.sql"
 MIGRATION_005_PATH = SCHEMA_DIR / "005_due_at_any.sql"
 MIGRATION_006_PATH = SCHEMA_DIR / "006_schema_version.sql"
+MIGRATION_007_PATH = SCHEMA_DIR / "007_reminder_advance.sql"
 
 
 def apply_migrations(con, include_event_kinds=True):
@@ -22,6 +23,9 @@ def apply_migrations(con, include_event_kinds=True):
     con.executescript(MIGRATION_004_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_005_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_006_PATH.read_text(encoding="utf-8"))
+    con.executescript(MIGRATION_007_PATH.read_text(encoding="utf-8"))
+
+
 NOW = 1759900000000
 U = "u1"
 S1 = "sem-1"
@@ -254,7 +258,7 @@ expect_reject(
     lambda: con.execute(
         "INSERT INTO reminders (id,user_id,target_type,target_id,advance_minutes,created_at,updated_at)"
         " VALUES (?,?,?,?,?,?,?)",
-        ("r-x", U, "course", "c-1", 1441, NOW, NOW),
+        ("r-x", U, "course", "c-1", 10081, NOW, NOW),
     ),
 )
 
@@ -297,12 +301,12 @@ if due_rows == 4:
 else:
     fail("截止时刻未放开", f"带 due_at 的条目 {due_rows} 条")
 
-# 006：迁移版本写进 app_meta（Windows 侧由原生插件执行迁移，版本靠这一步补齐）
+# 迁移版本写进 app_meta（Windows 侧由原生插件执行迁移，版本靠迁移自己写）
 version_row = con.execute("SELECT value FROM app_meta WHERE key = 'schema_version'").fetchone()
-if version_row is not None and version_row[0] == "006_schema_version":
-    ok("006 迁移记录 schema_version", f"app_meta.schema_version={version_row[0]}")
+if version_row is not None and version_row[0] == "007_reminder_advance":
+    ok("迁移记录 schema_version", f"app_meta.schema_version={version_row[0]}")
 else:
-    fail("006 未记录 schema_version", str(version_row))
+    fail("未记录最新 schema_version", str(version_row))
 con.execute("UPDATE app_meta SET value = '005_due_at_any' WHERE key = 'schema_version'")
 con.executescript(MIGRATION_006_PATH.read_text(encoding="utf-8"))
 migrated = con.execute("SELECT value FROM app_meta WHERE key = 'schema_version'").fetchone()
@@ -310,6 +314,30 @@ if migrated is not None and migrated[0] == "006_schema_version":
     ok("006 迁移可重复应用", "已有旧版本号时覆盖为新版本")
 else:
     fail("006 迁移不可重复应用", str(migrated))
+
+# 007：提醒提前量放宽到 7 天；重建提醒表时旧行、索引保留
+con7 = sqlite3.connect(":memory:")
+con7.execute("PRAGMA foreign_keys=ON")
+for path in (DDL_PATH, MIGRATION_002_PATH, MIGRATION_003_PATH, MIGRATION_004_PATH, MIGRATION_005_PATH, MIGRATION_006_PATH):
+    con7.executescript(path.read_text(encoding="utf-8"))
+con7.execute("INSERT INTO users (id,nickname,created_at,updated_at) VALUES (?,?,?,?)", (U, "我", NOW, NOW))
+INSERT_REMINDER = (
+    "INSERT INTO reminders (id,user_id,target_type,target_id,advance_minutes,created_at,updated_at)"
+    " VALUES (?,?,'event','e-1',?,?,?)"
+)
+con7.execute(INSERT_REMINDER, ("r-old", U, 1440, NOW, NOW))
+con7.commit()
+con7.executescript(MIGRATION_007_PATH.read_text(encoding="utf-8"))
+kept = con7.execute("SELECT id, advance_minutes FROM reminders").fetchall()
+index = con7.execute("SELECT tbl_name FROM sqlite_master WHERE type='index' AND name='ix_reminders_target'").fetchone()
+if kept == [("r-old", 1440)] and index == ("reminders",):
+    ok("007 迁移保留旧提醒与索引", str(kept))
+else:
+    fail("007 迁移丢失旧提醒或索引", f"{kept} {index}")
+con7.execute(INSERT_REMINDER, ("r-week", U, 10080, NOW, NOW))
+ok("007 迁移后可提前 7 天", "advance_minutes=10080")
+expect_reject("提前量超过 7 天", lambda: con7.execute(INSERT_REMINDER, ("r-over", U, 10081, NOW, NOW)))
+con7.close()
 
 # —— 002 迁移：旧结构的库（001 之后、002 之前）重建事件表后数据保留、新类型与开关可用 ——
 con2 = sqlite3.connect(":memory:")
