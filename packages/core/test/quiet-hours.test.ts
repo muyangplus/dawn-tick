@@ -114,3 +114,23 @@ test('computeReminders 套用勿扰：顺延改 triggerAt，跳过则不出现',
   const late = computeReminders({ ...base, now: at('2026-11-17T06:55:00+08:00'), quietHours: quiet() });
   assert.equal(late[0]?.triggerAt, at('2026-11-17T07:00:00+08:00'));
 });
+
+test('computeReminders：几次提醒顺延到同一时刻只留提前量最小的一条', () => {
+  const rules = [60, 30, 45].map((minutes) => ({ ...RULE, id: `r-${minutes}`, advance_minutes: minutes }));
+  const base = { events: [], now: at('2026-11-16T20:00:00+08:00'), timeZone: SH, quietHours: quiet() };
+  const early = [lessonAt('2026-11-17T07:20:00+08:00')];
+  for (const reminders of [rules, [...rules].reverse()]) {
+    const items = computeReminders({ ...base, occurrences: early, reminders });
+    assert.deepEqual(items.map((item) => [item.reminderId, item.triggerAt]), [['r-30', at('2026-11-17T07:00:00+08:00')]]);
+  }
+  // 07:50 的课：提前 60 分钟的顺延到 07:00，其余不在勿扰里，照常各响一次
+  const later = computeReminders({ ...base, occurrences: [lessonAt('2026-11-17T07:50:00+08:00')], reminders: rules });
+  assert.deepEqual(
+    later.map((item) => [item.reminderId, item.triggerAt]),
+    [
+      ['r-60', at('2026-11-17T07:00:00+08:00')],
+      ['r-45', at('2026-11-17T07:05:00+08:00')],
+      ['r-30', at('2026-11-17T07:20:00+08:00')],
+    ],
+  );
+});

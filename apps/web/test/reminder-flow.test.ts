@@ -13,6 +13,7 @@ import {
   formatDate,
   loadReminderData,
   setReminder,
+  setReminders,
   updateEvent,
   validatedStorage,
   weekOfDate,
@@ -187,4 +188,25 @@ test('连续扫描不重复读库，写库后立即反映新数据', async () =>
   const changed = await scan();
   assert.ok(changed.length > 0);
   assert.ok(changed.every((item) => item.startsAt - item.triggerAt === 25 * 60_000), '提醒规则的改动立即生效');
+});
+
+test('同一条目的多次提醒各自投递，通知 id 不相同', async () => {
+  const storage = await open('reminder-several');
+  await seedTodayLesson(storage);
+  const semesters = await storage.collection<Record<string, unknown>>('semesters').getAll();
+  const semesterId = String(semesters[0]?.['id']);
+  const startAt = Date.now() + 3 * 24 * 60 * 60_000;
+  const exam = await createEvent(storage, {
+    userId: USER_ID,
+    semesterId,
+    type: 'exam',
+    title: '期末',
+    onDate: formatDate(startAt, TIME_ZONE),
+    startAt,
+  });
+  await setReminders(storage, { userId: USER_ID, targetType: 'event', targetId: String(exam['id']), advances: [30, 1440, 2880] });
+  const items = await collect(storage, semesterId, TIME_ZONE, { enabled: false, minutes: 10 });
+  assert.deepEqual(items.map((item) => (item.startsAt - item.triggerAt) / 60_000), [2880, 1440, 30]);
+  assert.equal(new Set(items.map((item) => item.key)).size, 3);
+  assert.equal(new Set(items.map((item) => item.notificationId)).size, 3);
 });

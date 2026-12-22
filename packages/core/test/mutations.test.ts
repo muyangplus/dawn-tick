@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_PERIODS,
+  REMINDER_LIMIT,
   appendTimeSlot,
   clearReschedules,
   createCourse,
@@ -18,6 +19,7 @@ import {
   listReschedules,
   replaceTimeSlots,
   setReminder,
+  setReminders,
   setSchedules,
   updateCourse,
   updateTimeSlot,
@@ -259,6 +261,109 @@ test('同一目标的提醒只保留一条', async () => {
   assert.equal(rows.length, 1);
   assert.equal(second['advance_minutes'], 30);
   assert.equal(second['dnd'], 2);
+});
+
+/** 目标 c-1 现存的提醒，按提前量排。 */
+async function courseReminders(storage: Storage): Promise<Row[]> {
+  return (await storage.collection<Row>('reminders').getAll())
+    .filter((row) => row['deleted_at'] === null && row['target_id'] === 'c-1')
+    .sort((left, right) => Number(left['advance_minutes']) - Number(right['advance_minutes']));
+}
+
+const advancesOf = (rows: readonly Row[]): unknown[] => rows.map((row) => row['advance_minutes']);
+
+async function reminderFixture(advances: readonly number[]) {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const target = { userId: USER_ID, targetType: 'course' as const, targetId: 'c-1' };
+  await ensureUser(storage, USER_ID, '我', options);
+  await setReminders(storage, { ...target, advances }, options);
+  return { storage, options, target, before: await courseReminders(storage) };
+}
+
+test('多次提醒：重复的提前量只算一次，按由近到远返回', async () => {
+  const { storage, options, target } = await reminderFixture([]);
+  const saved = await setReminders(storage, { ...target, advances: [1440, 10, 1440, 30, 10], dnd: 2 }, options);
+  assert.deepEqual(advancesOf(saved), [10, 30, 1440]);
+  const rows = await courseReminders(storage);
+  assert.deepEqual(advancesOf(rows), [10, 30, 1440]);
+  assert.ok(rows.every((row) => row['dnd'] === 2), '其他设置写到每一次');
+});
+
+test('多次提醒：提前量没变的行不写库', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [30, 10] }, options);
+  assert.deepEqual(await courseReminders(storage), before);
+
+  await setReminders(storage, { ...target, advances: [10, 30, 60] }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(after.slice(0, 2), before, '新增一次不动已有的行');
+  assert.deepEqual(advancesOf(after), [10, 30, 60]);
+});
+
+test('多次提醒：改动的提前量改写多出来的行，不够再新增', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [5, 30, 60] }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(advancesOf(after), [5, 30, 60]);
+  assert.equal(after[0]?.['id'], before[0]?.['id'], '10 分钟那行改成 5 分钟');
+  assert.equal(after[0]?.['rev'], 1);
+  assert.deepEqual(after[1], before[1]);
+  assert.equal((await storage.collection<Row>('reminders').getAll()).length, 3);
+});
+
+test('多次提醒：提前量不变但其他设置变了，沿用原行改写', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [10, 30], skipHolidays: false }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(after.map((row) => row['id']), before.map((row) => row['id']));
+  assert.deepEqual(after.map((row) => [row['skip_holidays'], row['rev']]), [[0, 1], [0, 1]]);
+});
+
+test('多次提醒：空数组删除该目标全部提醒，不影响其他目标', async () => {
+  const { storage, options, target } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, targetId: 'c-2', advances: [15] }, options);
+  await setReminders(storage, { ...target, targetType: 'event', advances: [20] }, options);
+  assert.deepEqual(await setReminders(storage, { ...target, advances: [] }, options), []);
+  const live = (await storage.collection<Row>('reminders').getAll()).filter((row) => row['deleted_at'] === null);
+  assert.deepEqual(
+    live.map((row) => [row['target_type'], row['target_id'], row['advance_minutes']]).sort(),
+    [['course', 'c-2', 15], ['event', 'c-1', 20]],
+  );
+});
+
+test('多次提醒：去重后超过上限抛 RangeError，原提醒不动', async () => {
+  const { storage, options, target, before } = await reminderFixture([10]);
+  assert.equal(REMINDER_LIMIT, 5);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options), RangeError);
+  assert.deepEqual(await courseReminders(storage), before);
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 5] }, options);
+  assert.deepEqual(advancesOf(await courseReminders(storage)), [1, 2, 3, 4, 5]);
+});
+
+test('多次提醒：先写后删，写入失败时原提醒都还在', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  const broken = Object.create(storage) as Storage;
+  broken.collection = ((name: Parameters<Storage['collection']>[0]) => {
+    const inner = storage.collection<Row>(name);
+    const copy = Object.create(inner) as typeof inner;
+    copy.get = (id) => inner.get(id);
+    copy.getAll = () => inner.getAll();
+    copy.put = async (row) => {
+      if (row['deleted_at'] === null) throw new Error('写入失败');
+      await inner.put(row);
+    };
+    return copy;
+  }) as Storage['collection'];
+  await assert.rejects(setReminders(broken, { ...target, advances: [60] }, options), { message: '写入失败' });
+  assert.deepEqual(await courseReminders(storage), before);
+});
+
+test('setReminder 把已有的多次提醒收成一次', async () => {
+  const { storage, options, target, before } = await reminderFixture([5, 30, 1440]);
+  const saved = await setReminder(storage, { ...target, advanceMinutes: 30 }, options);
+  assert.equal(saved['id'], before[1]?.['id']);
+  assert.deepEqual(await courseReminders(storage), [before[1]]);
 });
 
 test('写入前校验会拦截非法值', async () => {

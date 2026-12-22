@@ -1257,6 +1257,30 @@ test('set_reminder：参数校验', async () => {
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', enabled: 1 }, '参数 enabled 应为 true 或 false');
 });
 
+test('set_reminder：advances 设多次，优先于 advanceMinutes，再设整体覆盖', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  const advances = async () =>
+    (await alive<ReminderRow>(context.storage, 'reminders')).map((item) => item.advance_minutes).sort((a, b) => a - b);
+  const { preview } = await call(context, 'set_reminder', { ...target, advances: [1440, 30, 30], advanceMinutes: 5 });
+  assert.equal(preview, '给「高等数学」设提醒，提前 30、1440 分钟');
+  assert.deepEqual(await advances(), [30, 1440]);
+  await call(context, 'set_reminder', { ...target, advances: [0, 60, 1440] });
+  assert.deepEqual(await advances(), [0, 60, 1440]);
+  await call(context, 'set_reminder', { ...target, advanceMinutes: 15 });
+  assert.deepEqual(await advances(), [15]);
+});
+
+test('set_reminder：advances 的个数与范围校验', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [10081] }, '参数 advances 里的值应为 0-10080 的整数');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [-1] }, '参数 advances 里的值应为 0-10080 的整数');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: 30 }, '参数 advances 应为整数数组');
+  assert.equal((await alive<ReminderRow>(context.storage, 'reminders')).length, 0);
+});
+
 test('delete_reminder：只删本人的提醒', async () => {
   const context = await seeded();
   await addOtherUser(context.storage);
