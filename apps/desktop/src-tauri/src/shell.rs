@@ -97,3 +97,33 @@ pub fn open_log_dir() -> Result<String, String> {
     }
     Ok(dir.to_string_lossy().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_link_scheme_is_restricted() {
+        assert!(external_url_is_allowed("https://github.com/muyangplus/dawn-tick-presets"));
+        assert!(external_url_is_allowed("HTTP://example.com/issue/new?template=request-school.yml"));
+        assert!(!external_url_is_allowed("file:///C:/Windows/System32"));
+        assert!(!external_url_is_allowed("javascript:alert(1)"));
+        assert!(!external_url_is_allowed("C:\\Windows\\System32\\calc.exe"));
+        assert!(!external_url_is_allowed("https://example.com/\r\ncalc"));
+        assert!(!external_url_is_allowed("https://example.com/\"quoted\""));
+    }
+
+    /// 标准 Base64 解码：导出整包时按二进制写盘用。
+    #[test]
+    fn base64_decode_roundtrip() {
+        assert_eq!(decode_base64("aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(
+            decode_base64("5Lit5paH"),
+            Some("中文".as_bytes().to_vec())
+        );
+        assert_eq!(decode_base64(""), Some(Vec::new()));
+        assert_eq!(decode_base64("aGVs bG8=\n"), Some(b"hello".to_vec()));
+        assert_eq!(decode_base64("不是base64"), None);
+        assert_eq!(decode_base64("aGVsbG8"), Some(b"hello".to_vec()), "缺 padding 也能解");
+    }
+}

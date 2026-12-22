@@ -111,3 +111,23 @@ pub async fn close_import_window(app: tauri::AppHandle) {
         let _ = window.close();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_nonce_is_injected_and_checked() {
+        let first = fresh_import_nonce();
+        let second = fresh_import_nonce();
+        assert_eq!(first.len(), 32);
+        assert_ne!(first, second);
+        let script = import_injection_with(&first);
+        assert!(script.contains(&first));
+        assert!(!script.contains("__DT_IMPORT_NONCE__"));
+        assert!(import_nonce_matches(Some(&first), &first));
+        assert!(!import_nonce_matches(Some(&first), &second));
+        assert!(!import_nonce_matches(Some(&first), ""));
+        assert!(!import_nonce_matches(None, ""));
+    }
+}

@@ -189,3 +189,52 @@ pub fn set_autostart(enabled: bool) -> Result<AutostartStatus, String> {
         Err(copy::autostart::UNSUPPORTED.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[cfg(windows)]
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn registry_write_read_delete_roundtrip() {
+        use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+        // 用临时子键，避免触碰真实启动项
+        let key_path = "Software\\DawnTickTest";
+        let value_name = "Probe";
+        let sample = "\"C:\\tmp\\DawnTick.exe\" --hidden";
+
+        match autostart_reg::write_to(HKEY_CURRENT_USER, key_path, value_name, sample) {
+            Ok(()) => {}
+            Err(error) if error.contains("代码 5") => {
+                // 受限令牌下无法写 HKCU，跳过而不是误报
+                eprintln!("跳过：当前进程无权写注册表（{error}）");
+                return;
+            }
+            Err(error) => panic!("写入失败: {error}"),
+        }
+        assert_eq!(
+            autostart_reg::read_from(HKEY_CURRENT_USER, key_path, value_name).as_deref(),
+            Some(sample),
+            "读回内容应与写入一致"
+        );
+        assert!(
+            autostart_reg::remove_from(HKEY_CURRENT_USER, key_path, value_name),
+            "删除应成功"
+        );
+        assert!(
+            autostart_reg::read_from(HKEY_CURRENT_USER, key_path, value_name).is_none(),
+            "删除后应读不到"
+        );
+    }
+
+    #[test]
+    fn autostart_command_contains_hidden_flag() {
+        #[cfg(windows)]
+        {
+            let command = autostart_reg::command_line().expect("应能取到程序路径");
+            assert!(command.contains(HIDDEN_ARG), "启动项需带 --hidden: {command}");
+            assert!(command.starts_with('"'), "程序路径需加引号: {command}");
+        }
+    }
+}

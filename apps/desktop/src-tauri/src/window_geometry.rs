@@ -553,3 +553,302 @@ pub(crate) fn remap_skip_reason(geometry: &WindowGeometry, monitors: &[MonitorSn
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{scratch_dir, EnvGuard};
+
+    fn geometry(width: u32, height: u32, x: i32, y: i32, maximized: bool) -> WindowGeometry {
+        WindowGeometry { width, height, x, y, maximized, monitor: None }
+    }
+
+    /// 带显示器指纹的几何：物理尺寸 + 保存时的显示器（名称/scale/逻辑偏移）。
+    fn geometry_on_monitor(
+        width: u32,
+        height: u32,
+        x: i32,
+        y: i32,
+        name: Option<&str>,
+        scale: f64,
+        offset: (f64, f64),
+    ) -> WindowGeometry {
+        WindowGeometry {
+            width,
+            height,
+            x,
+            y,
+            maximized: false,
+            monitor: Some(MonitorRef {
+                name: name.map(|name| name.to_string()),
+                scale_factor: scale,
+                offset_x: offset.0,
+                offset_y: offset.1,
+            }),
+        }
+    }
+
+    /// 当前显示器快照：物理原点 (origin_x, origin_y) 按当前 scale 换算成逻辑原点。
+    fn snapshot(name: Option<&str>, origin_x: i32, origin_y: i32, scale: f64) -> MonitorSnapshot {
+        MonitorSnapshot {
+            name: name.map(|name| name.to_string()),
+            logical_x: origin_x as f64 / scale,
+            logical_y: origin_y as f64 / scale,
+            scale_factor: scale,
+        }
+    }
+
+    #[test]
+    fn geometry_accepts_normal_values() {
+        assert!(geometry_is_sane(&geometry(1200, 800, 100, 80, false)));
+        assert!(geometry_is_sane(&geometry(1000, 720, 0, 0, true)));
+        // 边界值本身合法
+        assert!(geometry_is_sane(&geometry(MIN_WINDOW_SIZE, MIN_WINDOW_SIZE, 0, 0, false)));
+        assert!(geometry_is_sane(&geometry(MAX_WINDOW_SIZE, MAX_WINDOW_SIZE, 0, 0, false)));
+        // 副屏在主屏左侧/上方时为负坐标，仍然合法
+        assert!(geometry_is_sane(&geometry(1200, 800, -1920, -200, false)));
+    }
+
+    #[test]
+    fn geometry_rejects_bad_sizes_and_coords() {
+        assert!(!geometry_is_sane(&geometry(MIN_WINDOW_SIZE - 1, 800, 0, 0, false)));
+        assert!(!geometry_is_sane(&geometry(1200, MIN_WINDOW_SIZE - 1, 0, 0, false)));
+        assert!(!geometry_is_sane(&geometry(MAX_WINDOW_SIZE + 1, 800, 0, 0, false)));
+        assert!(!geometry_is_sane(&geometry(1200, MAX_WINDOW_SIZE + 1, 0, 0, false)));
+        // 最小化过程中可能出现的 0 尺寸
+        assert!(!geometry_is_sane(&geometry(0, 0, 0, 0, false)));
+        assert!(!geometry_is_sane(&geometry(1200, 800, 20001, 0, false)));
+        assert!(!geometry_is_sane(&geometry(1200, 800, 0, -20001, false)));
+        // i32::MIN 不能让校验 panic
+        assert!(!geometry_is_sane(&geometry(1200, 800, i32::MIN, 0, false)));
+        assert!(!geometry_is_sane(&geometry(1200, 800, 0, i32::MIN, false)));
+    }
+
+    #[test]
+    fn geometry_json_roundtrip_matches_spec() {
+        let text = r#"{"width":1200,"height":800,"x":100,"y":80,"maximized":false}"#;
+        let parsed: WindowGeometry = serde_json::from_str(text).expect("应能解析");
+        assert_eq!(parsed, geometry(1200, 800, 100, 80, false));
+        assert_eq!(serde_json::to_string(&parsed).expect("应能序列化"), text);
+        // 字段缺失 / 损坏一律按默认值处理
+        assert!(serde_json::from_str::<WindowGeometry>(r#"{"width":1200}"#).is_err());
+        assert!(serde_json::from_str::<WindowGeometry>("not json").is_err());
+    }
+
+    /// 旧文件没有 monitor 字段：照旧解析、照旧写回，一个字节都不变。
+    #[test]
+    fn geometry_old_file_without_monitor_still_parses() {
+        let text = r#"{"width":1532,"height":978,"x":175,"y":138,"maximized":false}"#;
+        let parsed: WindowGeometry = serde_json::from_str(text).expect("旧文件应能解析");
+        assert_eq!(parsed, geometry(1532, 978, 175, 138, false));
+        assert!(parsed.monitor.is_none(), "旧文件不应凭空得到显示器指纹");
+        assert_eq!(serde_json::to_string(&parsed).expect("应能序列化"), text);
+    }
+
+    /// monitor 子字段缺失（手改过的文件）不能解析失败：scale 兜底为 0.0，重映射因此退回物理逻辑。
+    #[test]
+    fn monitor_field_with_missing_scale_falls_back() {
+        let parsed: WindowGeometry = serde_json::from_str(
+            r#"{"width":1200,"height":800,"x":0,"y":0,"maximized":false,"monitor":{"name":"屏A","offset_x":10.0,"offset_y":20.0}}"#,
+        )
+        .expect("monitor 子字段缺失也应能解析");
+        let saved = parsed.monitor.clone().expect("应带显示器指纹");
+        assert_eq!(saved.scale_factor, 0.0, "缺失的 scale 兜底为 0.0");
+        assert!(remap_to_monitor(&parsed, &[snapshot(Some("屏A"), 0, 0, 1.0)]).is_none());
+        assert_eq!(remap_skip_reason(&parsed, &[snapshot(Some("屏A"), 0, 0, 1.0)]), "显示器指纹数值非法");
+    }
+
+    /// 带显示器指纹的 JSON 往返：字段名与形态固定。
+    #[test]
+    fn geometry_json_roundtrip_with_monitor() {
+        let saved = geometry_on_monitor(1600, 1000, 1920, 0, Some("DELL U2720Q"), 1.5, (100.0, 50.0));
+        let text = serde_json::to_string(&saved).expect("应能序列化");
+        assert_eq!(
+            text,
+            r#"{"width":1600,"height":1000,"x":1920,"y":0,"maximized":false,"monitor":{"name":"DELL U2720Q","scale_factor":1.5,"offset_x":100.0,"offset_y":50.0}}"#
+        );
+        assert_eq!(serde_json::from_str::<WindowGeometry>(&text).expect("应能解析"), saved);
+        // 拿不到显示器名称时省略 name 字段，仍然可解析
+        let nameless = geometry_on_monitor(1200, 800, 0, 0, None, 1.0, (0.0, 0.0));
+        let text = serde_json::to_string(&nameless).expect("应能序列化");
+        assert!(!text.contains("name"), "名称为 None 时不写 name: {text}");
+        assert_eq!(serde_json::from_str::<WindowGeometry>(&text).expect("应能解析"), nameless);
+    }
+
+    /// 同名显示器 + scale 变化：位置按逻辑偏移重算，尺寸按保存时的逻辑尺寸。
+    #[test]
+    fn remap_uses_same_monitor_and_new_scale() {
+        // 保存时：scale 1.0，窗口物理 1600x1000，逻辑偏移 (300,200)
+        let saved = geometry_on_monitor(1600, 1000, 1920 + 300, 200, Some("DELL U2720Q"), 1.0, (300.0, 200.0));
+        // 现在的布局：外接屏物理原点 x=1600，当前缩放 1.25 → 逻辑原点 (1280,0)
+        let monitors = [
+            snapshot(Some("内置屏"), 0, 0, 1.25),
+            snapshot(Some("DELL U2720Q"), 1600, 0, 1.25),
+        ];
+        let target = remap_to_monitor(&saved, &monitors).expect("同名显示器应能重映射");
+        assert_eq!((target.width, target.height), (1600.0, 1000.0), "逻辑尺寸 = 物理尺寸 / 保存时 scale");
+        assert_eq!((target.x, target.y), (1580.0, 200.0), "逻辑位置 = 显示器当前逻辑原点 + 保存的逻辑偏移");
+        assert_eq!(target.scale_factor, 1.25);
+
+        // 反向：高 DPI 下保存（scale 2.0），在 100% 显示器上恢复 → 逻辑尺寸只有一半的物理值
+        let saved_hi = geometry_on_monitor(2400, 1600, 100, 50, Some("高 DPI 屏"), 2.0, (50.0, 25.0));
+        let target = remap_to_monitor(&saved_hi, &[snapshot(Some("高 DPI 屏"), 0, 0, 1.0)])
+            .expect("应能重映射");
+        assert_eq!(
+            (target.x, target.y, target.width, target.height),
+            (50.0, 25.0, 1200.0, 800.0)
+        );
+
+        // 同一块屏但周围布局变了（左侧多了副屏）：逻辑原点变负，仍按偏移落位
+        let moved = remap_to_monitor(&saved, &[snapshot(Some("DELL U2720Q"), -2560, 0, 1.25)])
+            .expect("应能重映射");
+        assert_eq!((moved.x, moved.y), (-1748.0, 200.0));
+    }
+
+    /// 找不到同名显示器（换屏/单屏切换/枚举失败）：一律退回物理像素逻辑。
+    #[test]
+    fn remap_falls_back_when_monitor_not_found() {
+        let monitors = [snapshot(Some("内置屏"), 0, 0, 1.5)];
+        let unplugged = geometry_on_monitor(1200, 800, 100, 80, Some("已拔掉的外接屏"), 1.0, (100.0, 80.0));
+        assert!(remap_to_monitor(&unplugged, &monitors).is_none());
+        assert!(remap_skip_reason(&unplugged, &monitors).contains("已拔掉的外接屏"));
+
+        // 旧文件没有指纹
+        let legacy = geometry(1200, 800, 100, 80, false);
+        assert!(remap_to_monitor(&legacy, &monitors).is_none());
+        assert_eq!(remap_skip_reason(&legacy, &monitors), "旧文件无显示器信息");
+
+        // 保存与当前都没有名称 / 名称为空串：都不算同名
+        let nameless = geometry_on_monitor(1200, 800, 100, 80, None, 1.0, (100.0, 80.0));
+        assert!(remap_to_monitor(&nameless, &[snapshot(None, 0, 0, 1.0)]).is_none());
+        let empty = geometry_on_monitor(1200, 800, 100, 80, Some(""), 1.0, (100.0, 80.0));
+        assert!(remap_to_monitor(&empty, &[snapshot(Some(""), 0, 0, 1.0)]).is_none());
+        assert_eq!(remap_skip_reason(&nameless, &monitors), "文件未记录显示器名称");
+
+        // 枚举显示器失败（空列表）
+        assert!(remap_to_monitor(&unplugged, &[]).is_none());
+    }
+
+    /// 极端 / 非法输入：不 panic，一律退回 None。
+    #[test]
+    fn remap_rejects_invalid_input_without_panic() {
+        let good = [snapshot(Some("屏A"), 0, 0, 2.0)];
+        let ok = geometry_on_monitor(1200, 800, 0, 0, Some("屏A"), 1.0, (0.0, 0.0));
+        assert!(remap_to_monitor(&ok, &good).is_some(), "正常输入应能重映射");
+
+        // scale 非法：0（字段缺失的兜底值）/ 负数 / 无穷 / NaN / 超界
+        for scale in [0.0, -1.5, f64::INFINITY, f64::NAN, MAX_SCALE_FACTOR * 2.0] {
+            let saved = geometry_on_monitor(1200, 800, 0, 0, Some("屏A"), scale, (10.0, 10.0));
+            assert!(remap_to_monitor(&saved, &good).is_none(), "scale={scale} 应被拒绝");
+        }
+        // 偏移非法：NaN / 无穷 / 超界
+        for offset in [f64::NAN, f64::INFINITY, -f64::INFINITY, MAX_LOGICAL_COORD * 2.0] {
+            let saved = geometry_on_monitor(1200, 800, 0, 0, Some("屏A"), 1.0, (offset, offset));
+            assert!(remap_to_monitor(&saved, &good).is_none(), "offset={offset} 应被拒绝");
+        }
+        // 显示器逻辑原点为 NaN → 拒绝
+        let nan_monitor = MonitorSnapshot {
+            name: Some("屏A".to_string()),
+            logical_x: f64::NAN,
+            logical_y: 0.0,
+            scale_factor: 1.0,
+        };
+        let saved = geometry_on_monitor(1200, 800, 0, 0, Some("屏A"), 1.0, (0.0, 0.0));
+        assert!(remap_to_monitor(&saved, &[nan_monitor]).is_none());
+        // 当前显示器 scale 非法 → 拒绝
+        let bad_scale_monitor = MonitorSnapshot {
+            name: Some("屏A".to_string()),
+            logical_x: 0.0,
+            logical_y: 0.0,
+            scale_factor: 0.0,
+        };
+        assert!(remap_to_monitor(&saved, &[bad_scale_monitor]).is_none());
+
+        // 换算出的逻辑尺寸超出 [MIN_LOGICAL_SIZE, MAX_LOGICAL_SIZE] → 拒绝
+        let tiny = geometry_on_monitor(MIN_WINDOW_SIZE, MIN_WINDOW_SIZE, 0, 0, Some("屏A"), 9.0, (0.0, 0.0));
+        assert!(remap_to_monitor(&tiny, &good).is_none(), "逻辑尺寸过小应被拒绝");
+        let huge = geometry_on_monitor(u32::MAX, u32::MAX, 0, 0, Some("屏A"), 1.0, (0.0, 0.0));
+        assert!(remap_to_monitor(&huge, &good).is_none(), "逻辑尺寸过大应被拒绝");
+        // 极端物理坐标 + 极端偏移不能让自己溢出成 NaN/无穷
+        let extreme = geometry_on_monitor(1200, 800, i32::MIN, i32::MAX, Some("屏A"), 1.0, (MAX_LOGICAL_COORD, -MAX_LOGICAL_COORD));
+        let _ = remap_to_monitor(&extreme, &good);
+    }
+
+    /// 几何存数据库 app_meta：写入后能读回，损坏与不合理值都按默认值处理。
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn geometry_roundtrip_in_database() {
+        let temp = scratch_dir(&format!("dawntick-geometry-db-test-{}", std::process::id()));
+        let env = EnvGuard::set(&[("APPDATA", &temp), ("LOCALAPPDATA", &temp)]);
+
+        // 数据库还没有 / 键还没有：按默认值处理
+        assert!(read_meta_value(WINDOW_GEOMETRY_KEY).await.is_none());
+        // 库还没建（前端尚未迁移）：不写，避免抢先建出 app_meta 让 001 迁移失败
+        assert!(!write_meta_value(WINDOW_GEOMETRY_KEY, "{}").await);
+        assert!(!database_file(&data_dir()).exists(), "不应凭空建库");
+
+        // 模拟前端已跑过迁移的库
+        {
+            use sqlx::{ConnectOptions, Connection};
+            let file = database_file(&data_dir());
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&file)
+                .create_if_missing(true)
+                .connect()
+                .await
+                .expect("建测试库");
+            for sql in [
+                "CREATE TABLE users (id TEXT PRIMARY KEY)",
+                "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            ] {
+                sqlx::query(sql).execute(&mut connection).await.expect("建表");
+            }
+            let _ = connection.close().await;
+        }
+
+        let sample = geometry(1200, 800, 100, 80, false);
+        let text = serde_json::to_string(&sample).expect("序列化几何");
+        assert!(write_meta_value(WINDOW_GEOMETRY_KEY, &text).await, "写入应成功");
+        let stored = read_meta_value(WINDOW_GEOMETRY_KEY).await.expect("读回几何");
+        assert_eq!(parse_window_geometry(&stored), Some(sample));
+
+        // 覆盖写：同一个键只保留最新值
+        let moved = geometry(1024, 768, 40, 30, true);
+        assert!(write_meta_value(WINDOW_GEOMETRY_KEY, &serde_json::to_string(&moved).unwrap()).await);
+        assert_eq!(read_meta_value(WINDOW_GEOMETRY_KEY).await, Some(serde_json::to_string(&moved).unwrap()));
+
+        // 损坏内容与不合理数值都按默认值处理
+        assert!(parse_window_geometry("{不是 JSON").is_none());
+        assert!(parse_window_geometry(r#"{"width":10,"height":10,"x":0,"y":0,"maximized":false}"#).is_none());
+        assert!(!geometry_is_sane(&geometry(10, 10, 0, 0, false)), "不合理数值不落盘");
+
+        // 还原环境变量并清理
+        drop(env);
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn position_visible_requires_overlap_margin() {
+        let screens = [
+            ScreenRect { x: 0, y: 0, width: 1920, height: 1080 },
+            ScreenRect { x: -1920, y: 0, width: 1920, height: 1080 },
+        ];
+
+        // 完全在主屏内
+        assert!(position_visible(100, 80, 1200, 800, &screens, VISIBLE_MARGIN));
+        // 在左侧副屏内（负坐标）
+        assert!(position_visible(-1900, 0, 1200, 800, &screens, VISIBLE_MARGIN));
+        // 贴着主屏右/下边缘，可见部分 70x80 像素，超过 40px 容错边距
+        assert!(position_visible(1850, 1000, 1200, 800, &screens, VISIBLE_MARGIN));
+        // 只露出 20px：不足容错边距，视为不可见
+        assert!(!position_visible(1900, 1000, 1200, 800, &screens, VISIBLE_MARGIN));
+        assert!(!position_visible(100, 1060, 1200, 800, &screens, VISIBLE_MARGIN));
+        // 显示器已被拔掉：位置停在旧坐标上
+        assert!(!position_visible(5000, 5000, 1200, 800, &screens, VISIBLE_MARGIN));
+        // 极端坐标不能 panic
+        assert!(!position_visible(i32::MIN, i32::MIN, u32::MAX, u32::MAX, &screens, VISIBLE_MARGIN));
+        // 拿不到显示器列表时不设位置
+        assert!(!position_visible(100, 80, 1200, 800, &[], VISIBLE_MARGIN));
+    }
+}

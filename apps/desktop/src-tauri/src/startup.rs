@@ -332,3 +332,50 @@ pub(crate) fn is_writable(dir: &std::path::Path) -> bool {
         Err(_) => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_compare_detects_newer() {
+        assert!(version_is_newer("0.2.0", "0.1.9"));
+        assert!(version_is_newer("0.1.1", "0.1.0"));
+        assert!(version_is_newer("1.0.0-beta.2", "0.9.9"));
+        assert!(version_is_newer("0.1.10", "0.1.9"));
+        assert!(!version_is_newer("0.1.0", "0.1.0"));
+        assert!(!version_is_newer("0.0.9", "0.1.0"));
+        assert!(!version_is_newer("0.1.0-beta.1", "0.1.0"));
+    }
+
+    #[test]
+    fn hidden_only_for_autostart_launch() {
+        let hide = StartupPrefs { hidden: true };
+        let show = StartupPrefs { hidden: false };
+        let autostart = vec!["DawnTick.exe".to_string(), HIDDEN_ARG.to_string()];
+        let manual = vec!["DawnTick.exe".to_string()];
+
+        assert!(hidden_for_launch(&autostart, &hide));
+        assert!(!hidden_for_launch(&autostart, &show));
+        assert!(!hidden_for_launch(&manual, &hide));
+        assert!(!hidden_for_launch(&manual, &show));
+    }
+
+    #[test]
+    fn version_parse_handles_suffixes() {
+        assert_eq!(parse_version("1.2.3"), (1, 2, 3));
+        assert_eq!(parse_version("1.2.3-beta.4"), (1, 2, 3));
+        assert_eq!(parse_version("1.2"), (1, 2, 0));
+        assert_eq!(parse_version("oops"), (0, 0, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn our_app_name_matching() {
+        assert!(is_our_app("DawnTick.exe"));
+        assert!(is_our_app("dawn-tick-desktop.exe"));
+        assert!(is_our_app("DAWNTICK.EXE"));
+        assert!(!is_our_app("msedgewebview2.exe"));
+        assert!(!is_our_app("explorer.exe"));
+    }
+}
