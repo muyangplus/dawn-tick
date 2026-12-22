@@ -1,17 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStorage, createEvent, createSemester, ensureUser } from '@dawn-tick/core';
+import { MemoryStorage, createEvent, createSemester, ensureUser, setReminder, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
 import {
+  advanceChoices,
   advanceIdFor,
   advanceMinutesOf,
   blankTodoForm,
+  clampWeeks,
+  createEventWithReminder,
   eventTypeFor,
   kindDefaults,
   todoFormForCreate,
   todoFormFromEvent,
+  todoFormOnCreate,
   loadEventAdvance,
   syncEventReminder,
 } from '../src/screens/todo-form-model.ts';
+import { eventRowOf } from './kit/app-data.ts';
 
 test('A12 表单类型与关联课程决定条目类型，新建与编辑同一口径', () => {
   assert.equal(eventTypeFor('exam', true), 'exam');
@@ -91,4 +96,102 @@ test('编辑回填：时刻按学期时区取原值，周次按掩码展开，�
   assert.equal(form.showInTimetable, true);
   assert.equal(form.countdown, true);
   assert.equal(form.customTime, false);
+});
+
+test('C10 选项之外的提前量单独成项，读回写出都是原值', () => {
+  const id = advanceIdFor(45);
+  assert.equal(advanceMinutesOf(id), 45);
+  const choices = advanceChoices(id);
+  assert.equal(choices.at(-1)?.id, id);
+  assert.match(choices.at(-1)?.label ?? '', /45/);
+  assert.equal(advanceChoices('half').length, choices.length - 1);
+});
+
+test('C10 提前 1 天、3 天、1 周都能保存', async () => {
+  const storage = new MemoryStorage();
+  await ensureUser(storage, 'u1');
+  for (const minutes of [1440, 4320, 10080]) {
+    await syncEventReminder(storage, 'u1', `e-${minutes}`, minutes);
+    assert.equal(await loadEventAdvance(storage, `e-${minutes}`), minutes);
+  }
+});
+
+test('C10 只改提前量：跳过假日、响铃、振动、免打扰与贪睡都沿用', async () => {
+  const storage = new MemoryStorage();
+  await ensureUser(storage, 'u1');
+  await setReminder(storage, {
+    userId: 'u1',
+    targetType: 'event',
+    targetId: 'e-1',
+    advanceMinutes: 30,
+    skipHolidays: false,
+    sound: false,
+    vibrate: false,
+    dnd: 2,
+    snoozeMinutes: 7,
+  });
+  await syncEventReminder(storage, 'u1', 'e-1', 1440);
+  const live = (await storage.collection<ReminderRow>('reminders').getAll()).filter((row) => row.deleted_at === null);
+  assert.equal(live.length, 1);
+  const row = live[0]!;
+  assert.deepEqual(
+    [row.advance_minutes, row.skip_holidays, row.sound, row.vibrate, row.dnd, row.snooze_minutes],
+    [1440, 0, 0, 0, 2, 7],
+  );
+});
+
+test('C4 新建条目时提醒写失败，重试后只有一条', async () => {
+  const storage = new MemoryStorage();
+  await ensureUser(storage, 'u1');
+  const collection = storage.collection.bind(storage);
+  let broken = true;
+  storage.collection = ((name: Parameters<typeof collection>[0]) => {
+    const inner = collection(name);
+    if (name !== 'reminders' || !broken) return inner;
+    const copy = Object.create(inner) as typeof inner;
+    copy.put = async () => {
+      broken = false;
+      throw new Error('写入失败');
+    };
+    return copy;
+  }) as typeof storage.collection;
+  const input = { userId: 'u1', type: 'temp' as const, title: '交材料', onDate: '2026-03-10' };
+  await assert.rejects(createEventWithReminder(storage, input, 30), { message: '写入失败' });
+  const id = await createEventWithReminder(storage, input, 30);
+  const live = (await collection('events').getAll() as EventRow[]).filter((row) => row.deleted_at === null);
+  assert.deepEqual(live.map((row) => row.id), [id]);
+  assert.equal(await loadEventAdvance(storage, id), 30);
+});
+
+test('C11 编辑过别的条目再新建：从空白开始，日期是今天', () => {
+  const edited = { ...blankTodoForm('exam', '2026-03-01'), title: '期末考', location: '教三-201', dueDate: '2026-06-20' };
+  const form = todoFormOnCreate(edited, {
+    kind: 'todo',
+    today: '2026-03-10',
+    defaultDate: '2026-03-10',
+    afterEdit: true,
+    totalWeeks: 16,
+  });
+  assert.deepEqual(form, blankTodoForm('todo', '2026-03-10', 16));
+  assert.deepEqual([form.title, form.location, form.dueDate], ['', '', '2026-03-10']);
+});
+
+test('C11 取消的新建草稿保留标题；没改过的日期跟到今天，改过的不动', () => {
+  const draft = { ...blankTodoForm('todo', '2026-03-09', 16), title: '买书' };
+  const context = { kind: 'todo' as const, today: '2026-03-10', defaultDate: '2026-03-09', afterEdit: false, totalWeeks: 10 };
+  const next = todoFormOnCreate(draft, context);
+  assert.deepEqual([next.title, next.dueDate], ['买书', '2026-03-10']);
+  assert.equal(Math.max(...next.labWeeks), 10, '换到更短的学期后周次跟着裁');
+  assert.equal(todoFormOnCreate({ ...draft, dueDate: '2026-03-20' }, context).dueDate, '2026-03-20');
+});
+
+test('C11 学期只有 10 周时，周次不超过第 10 周', () => {
+  assert.deepEqual(clampWeeks([0, 1, 10, 11, 16], 10), [1, 10]);
+  assert.deepEqual(clampWeeks([11, 16], null), [11, 16]);
+  assert.equal(Math.max(...blankTodoForm('lab', '2026-03-10', 10).labWeeks), 10);
+  const context = { timeZone: 'Asia/Shanghai', totalWeeks: 10, now: 0 };
+  const once = eventRowOf({ type: 'lab', on_date: '2026-03-10', period_start: 3 });
+  assert.equal(Math.max(...todoFormFromEvent(once, context).labWeeks), 10);
+  const weekly = { ...once, weeks_mask: weeksToMask([9, 10, 11, 12]), as_day_of_week: 2 };
+  assert.deepEqual(todoFormFromEvent(weekly, context).labWeeks, [9, 10]);
 });
