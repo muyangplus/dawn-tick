@@ -12,11 +12,13 @@ import {
   dayOfWeek,
   formatDate,
   loadReminderData,
+  setEventDone,
   setReminder,
   updateEvent,
   validatedStorage,
   weekOfDate,
   weekStart,
+  weeksToMask,
   type Storage,
 } from '@dawn-tick/core';
 import { countReads } from '@dawn-tick/core/testing';
@@ -165,6 +167,30 @@ test('已完成的日程不再进入投递队列', async () => {
     false,
     '已完成条目不应再次提醒',
   );
+});
+
+test('重复作业只有完成的那一周不进投递队列', async () => {
+  const storage = await open('reminder-weekly-done');
+  await seedTodayLesson(storage);
+  const semesters = await storage.collection<Record<string, unknown>>('semesters').getAll();
+  const semesterId = String(semesters[0]?.['id']);
+  // 学期从 2026-10-12 起，现在是周二 10:30
+  const due = Date.UTC(2026, 9, 14, 12, 0);
+  const homework = await createEvent(storage, {
+    userId: USER_ID, semesterId, type: 'homework', title: '周报', onDate: '2026-10-14', startAt: due, dueAt: due,
+    weeksMask: weeksToMask([1, 2]), asDayOfWeek: 3,
+  });
+  const id = String(homework['id']);
+  await setReminder(storage, { userId: USER_ID, targetType: 'event', targetId: id, advanceMinutes: 30 });
+  const dates = async (): Promise<string[]> =>
+    (await collect(storage, semesterId, TIME_ZONE, { enabled: false, minutes: 10 }))
+      .filter((item) => item.targetId === id)
+      .map((item) => formatDate(item.startsAt, TIME_ZONE));
+  assert.deepEqual(await dates(), ['2026-10-14', '2026-10-21']);
+  await setEventDone(storage, id, true, '2026-10-14');
+  assert.deepEqual(await dates(), ['2026-10-21']);
+  await setEventDone(storage, id, true, '2026-10-21');
+  assert.deepEqual(await dates(), []);
 });
 
 test('连续扫描不重复读库，写库后立即反映新数据', async () => {

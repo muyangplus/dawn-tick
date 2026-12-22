@@ -3,7 +3,8 @@ import { UniqueIndex, validateRow } from './validation.ts';
 import { EXPORT_EXCLUDED_KEYS, SETTING_META_KEYS } from './settings.ts';
 
 export const BACKUP_FORMAT = 'dawn-tick-backup';
-export const BACKUP_VERSION = 1;
+/** 2：作业可带重复周次，重复条目带按周完成（done_mask）；旧版应用读不了，直接拒绝而不是漏掉条目。 */
+export const BACKUP_VERSION = 2;
 
 /**
  * 参与备份的设置项：由 settings.ts 的键清单派生。
@@ -364,6 +365,8 @@ export async function importBackup(
       if (store === 'semesters' && (row['is_active'] === 0 || row['is_active'] === 1)) {
         row = { ...row, is_active: localActive.has(id) ? 1 : 0 };
       }
+      // 旧版备份没有这一列；补成未完成，免得 SQLite 留着本机的旧值
+      if (store === 'events' && row['done_mask'] === undefined) row = { ...row, done_mask: 0 };
       const existing = existingById.get(id);
       if (existing !== undefined) {
         if (mode === 'skip') {

@@ -211,7 +211,7 @@ export function LessonDetail({
           {events.length === 0 && <span className="text-xs text-muted">{lessonCopy.eventsEmpty}</span>}
           {events.map((item) => (
             <button
-              key={item.event.id}
+              key={`${item.event.id}-${item.event.on_date ?? ''}`}
               type="button"
               className="flex min-h-tap items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
               data-role="lesson-event"

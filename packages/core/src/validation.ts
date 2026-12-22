@@ -223,10 +223,13 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
         push(out, store, key, 'period_end', '必须大于等于 period_start');
       }
       if (row['weeks_mask'] !== null && row['weeks_mask'] !== undefined) {
-        if (type !== 'lab') push(out, store, key, 'weeks_mask', '仅实验可设置');
+        if (type !== 'lab' && type !== 'homework') push(out, store, key, 'weeks_mask', '仅实验与作业可设置');
         else if (!isInt(row['weeks_mask']) || row['weeks_mask'] <= 0) {
           push(out, store, key, 'weeks_mask', '必须是正整数');
         }
+      }
+      if (row['done_mask'] !== undefined && (!isInt(row['done_mask']) || row['done_mask'] < 0)) {
+        push(out, store, key, 'done_mask', '必须是非负整数');
       }
       if (type === 'lab' && (!isText(row['on_date']) || !DATE_RE.test(row['on_date']))) {
         push(out, store, key, 'on_date', '实验必须给出日期');

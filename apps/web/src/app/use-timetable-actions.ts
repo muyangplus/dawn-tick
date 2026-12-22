@@ -277,10 +277,11 @@ export function useTimetableActions(input: {
   const openEvent = useCallback(
     (event: EventRow): void => {
       if (!guardWrite('编辑日程')) return;
-      setEditingEvent(event);
+      // 逐周展开的行只是其中一次，编辑的是整条
+      setEditingEvent(data?.repeats.get(event.id) ?? event);
       setTodoFormOpenState(true);
     },
-    [guardWrite],
+    [guardWrite, data],
   );
 
   const addCourseEvent = useCallback(

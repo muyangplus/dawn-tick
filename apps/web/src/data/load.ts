@@ -3,6 +3,8 @@ import {
   addDays,
   dayOfWeek,
   expand,
+  expandRepeats,
+  isRepeating,
   formatDate,
   expandInputOf,
   listSemesters,
@@ -65,6 +67,7 @@ function emptyAppData(input: { timeZone: string; today: string }): AppData {
     labs: [],
     countdowns: [],
     steps: new Map(),
+    repeats: new Map(),
     reschedules: [],
   };
 }
@@ -78,8 +81,12 @@ function occurrenceRange(semester: SemesterRow, today: string): { from: string; 
   };
 }
 
-/** 课程页与倒计时用的条目分组：考试、待办、倒计时、调课记录。 */
-function pickEvents(events: readonly EventRow[]): {
+/** 课程页与倒计时用的条目分组：考试、待办、倒计时、调课记录；重复条目在待办与倒计时里逐周一行。 */
+function pickEvents(
+  events: readonly EventRow[],
+  semester: SemesterRow,
+  timeZone: string,
+): {
   exams: EventRow[];
   todos: EventRow[];
   countdowns: EventRow[];
@@ -88,17 +95,20 @@ function pickEvents(events: readonly EventRow[]): {
   const exams = events
     .filter((row) => row.type === 'exam' && row.start_at !== null)
     .sort((left, right) => (left.start_at ?? 0) - (right.start_at ?? 0));
-  const todos = events
-    .filter(
-      (row) =>
-        row.type === 'temp' ||
-        row.type === 'todo' ||
-        row.type === 'homework' ||
-        (row.type === 'exam' && row.start_at === null),
-    )
+  const todoRows = events.filter(
+    (row) =>
+      row.type === 'temp' ||
+      row.type === 'todo' ||
+      row.type === 'homework' ||
+      (row.type === 'exam' && row.start_at === null),
+  );
+  const todos = expandRepeats(todoRows, semester, timeZone)
     .sort((left, right) => scheduleKey(left) - scheduleKey(right));
   /** 倒计时卡片：逐条开关为 1 的条目，按时间排序 */
-  const countdowns = events.filter((row) => row.countdown === 1).sort((left, right) => countdownKey(left) - countdownKey(right));
+  const countdownRows = events.filter((row) => row.countdown === 1);
+  const countdowns = expandRepeats(countdownRows, semester, timeZone).sort(
+    (left, right) => countdownKey(left) - countdownKey(right),
+  );
   const reschedules = events.filter(
     (row) => row.type === 'reschedule' || row.type === 'makeup' || row.type === 'holiday',
   );
@@ -145,7 +155,7 @@ export async function loadAppData(
   const range = occurrenceRange(semester, today);
   const occurrences = expand(expandInputOf(snapshot, range.from, range.to));
   const timeline = buildTimelineData({ occurrences, today, now });
-  const picked = pickEvents(semesterEvents);
+  const picked = pickEvents(semesterEvents, semester, timeZone);
 
   return {
     timeZone,
@@ -179,6 +189,7 @@ export async function loadAppData(
     labs,
     countdowns: picked.countdowns,
     steps: snapshot.steps,
+    repeats: new Map(semesterEvents.filter(isRepeating).map((row) => [row.id, row])),
     reschedules: picked.reschedules,
   };
 }

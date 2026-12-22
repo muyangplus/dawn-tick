@@ -9,6 +9,7 @@ import { ActionMenu } from './card-actions.tsx';
 import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { dateLabel } from './timeline.ts';
 import { MAX_HOLIDAY_RANGE_DAYS } from './use-schedule-actions.ts';
+import { countTodos } from '../../lib/repeats.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
 
 /** 顶部一行：日期选择器 + 加号菜单 + 溢出菜单 */
@@ -72,7 +73,7 @@ function ScheduleActions(ctx: ScheduleCardContext) {
 
         {/* 统计并入顶部日期行：不再放页脚，也不提供手动刷新（数据变化本来就会自动刷新） */}
         <span className="min-w-0 flex-1 text-right text-xs text-muted" data-role="schedule-stats">
-          {scheduleCopy.stats(data.week, data.todayLessons.length, data.todos.length)}
+          {scheduleCopy.stats(data.week, data.todayLessons.length, countTodos(data))}
         </span>
 
         <ActionMenu label={scheduleCopy.addMenu} icon={Plus} items={addItems} />
