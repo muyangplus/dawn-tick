@@ -88,6 +88,7 @@ function ShortcutField({ label, value, taken, takenBy, failed, onChange }: Short
     event.stopPropagation();
     if (event.code === 'Escape') {
       setRecording(false);
+      setError(null);
       return;
     }
     if (event.repeat || MODIFIER_CODES.test(event.code)) return;

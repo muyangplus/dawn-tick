@@ -252,7 +252,14 @@ test('备份键清单由设置键清单派生', () => {
   assert.ok(BACKUP_META_KEYS.includes('week_starts_today'), '缺 week_starts_today');
   assert.ok(BACKUP_META_KEYS.includes('hide_weekends'), '缺 hide_weekends');
   assert.equal(BACKUP_META_KEYS.includes('webdav_password'), false, '密码不应进备份');
-  for (const key of ['wal_mode', 'auto_start', 'start_hidden']) {
+  for (const key of [
+    'wal_mode',
+    'auto_start',
+    'start_hidden',
+    'global_shortcuts',
+    'global_shortcut_show',
+    'global_shortcut_todo',
+  ]) {
     assert.equal(BACKUP_META_KEYS.includes(key), false, `${key} 是本机设置，不进备份`);
   }
   for (const key of SETTING_META_KEYS) {
