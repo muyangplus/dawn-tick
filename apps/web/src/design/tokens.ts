@@ -1,4 +1,4 @@
-import { DEFAULT_COURSE_COLOR, DEFAULT_COURSE_COLORS, type ThemeMode, type ThemePreset } from '@dawn-tick/core';
+import { DEFAULT_COURSE_COLOR, DEFAULT_COURSE_COLORS, type FontSizeMode, type ThemeMode, type ThemePreset } from '@dawn-tick/core';
 import { AA_LARGE, AA_TEXT, ensureContrast, mix, pickTextOn, rgba } from './contrast.ts';
 import { appThemeCopy } from '../copy/app-theme.ts';
 
@@ -216,6 +216,9 @@ export const PRESETS: Record<ThemePreset, PresetTokens> = {
 export const SPACING = { 1: '4px', 2: '8px', 3: '12px', 4: '16px', 6: '24px', 8: '32px' } as const;
 export const RADIUS = { sm: '8px', md: '12px', lg: '16px', full: '9999px' } as const;
 export const FONT_SIZE = {
+  '4xs': '9px',
+  '3xs': '10px',
+  '2xs': '11px',
   xs: '12px',
   sm: '14px',
   base: '16px',
@@ -223,6 +226,8 @@ export const FONT_SIZE = {
   xl: '24px',
   '2xl': '32px',
 } as const;
+/** 字号设置的放大倍数，与 `styles.css` 的 `--dt-font-scale` 一致。 */
+export const FONT_SCALE: Record<FontSizeMode, number> = { standard: 1, large: 1.125, xlarge: 1.25 };
 export const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';
 export const SHADOW = {

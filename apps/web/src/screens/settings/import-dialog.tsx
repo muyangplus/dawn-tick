@@ -256,7 +256,7 @@ export function ImportDialog({ open, onOpenChange, storage, onChanged, incoming 
           data-role="import-text"
           aria-label={copy.importTextLabel}
           placeholder={copy.importTextPlaceholder}
-          className="h-32 w-full rounded-md border border-line bg-surface p-2 text-[11px] text-ink"
+          className="h-32 w-full rounded-md border border-line bg-surface p-2 text-2xs text-ink"
           value={importText}
           onChange={(event) => setImportText(event.target.value)}
         />

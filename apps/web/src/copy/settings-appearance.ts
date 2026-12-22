@@ -9,6 +9,7 @@ export const appearanceCopy = {
   themePresetLabel: '主题风格',
   themeModeLabel: '深浅模式',
   themeMode: { system: '跟随系统', light: '浅色', dark: '深色' },
+  fontSizeLabel: '字号',
   motionLabel: '界面动效',
   motionHelp: '跟随系统时遵守系统的「减少动态效果」',
 } as const;

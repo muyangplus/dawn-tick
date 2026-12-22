@@ -54,6 +54,15 @@ export const MOTION_LABEL: Record<MotionMode, string> = {
   off: '关闭动效',
 };
 
+/** 主窗口字号：只放大文字，不影响悬浮窗与安卓小组件。 */
+export type FontSizeMode = 'standard' | 'large' | 'xlarge';
+export const FONT_SIZE_MODES: readonly FontSizeMode[] = ['standard', 'large', 'xlarge'];
+export const FONT_SIZE_LABEL: Record<FontSizeMode, string> = {
+  standard: '标准',
+  large: '较大',
+  xlarge: '特大',
+};
+
 export interface AppSettings {
   timeZone: string;
   autoTimeZone: boolean;
@@ -66,6 +75,8 @@ export interface AppSettings {
   themePreset: ThemePreset;
   /** 界面动效：跟随系统 / 始终播放 / 关闭 */
   motion: MotionMode;
+  /** 主窗口字号 */
+  fontSize: FontSizeMode;
   widgetBackground: WidgetBackground;
   /** 注册开机自启 */
   autoStart: boolean;
@@ -167,6 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   themePreset: 'vivid',
   motion: 'system',
+  fontSize: 'standard',
   widgetBackground: 'light',
   autoStart: false,
   startHidden: true,
@@ -327,6 +339,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   theme: oneOf<ThemeMode>('theme', ['light', 'dark', 'system'], '主题'),
   themePreset: oneOf('theme_preset', THEME_PRESETS, '配色'),
   motion: oneOf('motion', MOTION_MODES, '动效'),
+  fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),

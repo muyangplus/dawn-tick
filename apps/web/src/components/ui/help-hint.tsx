@@ -15,7 +15,7 @@ export function HelpHint({ label, children }: { label: string; children: ReactNo
       <PopoverPrimitive.Trigger
         aria-label={uiCopy.helpHint.triggerAria(label)}
         data-role="help-hint"
-        className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-line text-[11px] leading-none text-muted hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
+        className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-line text-2xs leading-none text-muted hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
       >
         ?
       </PopoverPrimitive.Trigger>

@@ -303,7 +303,7 @@ export function Onboarding({ storage, userId, timeZone, onDone }: OnboardingProp
               data-role="onboarding-import-text"
               aria-label={onboardingCopy.textLabel}
               placeholder={onboardingCopy.textPlaceholder}
-              className="h-20 w-full rounded-md border border-line bg-surface p-2 text-[11px] text-ink"
+              className="h-20 w-full rounded-md border border-line bg-surface p-2 text-2xs text-ink"
               value={importText}
               onChange={(event) => setImportText(event.target.value)}
             />

@@ -16,6 +16,10 @@
   --radius-md: 12px;
   --radius-lg: 16px;
 
+  /* 课表格子、角标等窄处用的小字，不带行高 */
+  --text-4xs: 9px;
+  --text-3xs: 10px;
+  --text-2xs: 11px;
   --text-xs: 12px;
   --text-xs--line-height: 16px;
   --text-sm: 14px;
@@ -98,6 +102,34 @@
 
   :root[data-theme='dark'] {
     color-scheme: dark;
+  }
+
+  /* 字号设置：只放大文字与行高，间距、断点和触控尺寸不变。基准值与上面 @theme 一致 */
+  :root[data-font-size='large'] {
+    --dt-font-scale: 1.125;
+  }
+
+  :root[data-font-size='xlarge'] {
+    --dt-font-scale: 1.25;
+  }
+
+  :root[data-font-size='large'],
+  :root[data-font-size='xlarge'] {
+    --text-4xs: calc(9px * var(--dt-font-scale));
+    --text-3xs: calc(10px * var(--dt-font-scale));
+    --text-2xs: calc(11px * var(--dt-font-scale));
+    --text-xs: calc(12px * var(--dt-font-scale));
+    --text-xs--line-height: calc(16px * var(--dt-font-scale));
+    --text-sm: calc(14px * var(--dt-font-scale));
+    --text-sm--line-height: calc(20px * var(--dt-font-scale));
+    --text-base: calc(16px * var(--dt-font-scale));
+    --text-base--line-height: calc(24px * var(--dt-font-scale));
+    --text-lg: calc(20px * var(--dt-font-scale));
+    --text-lg--line-height: calc(28px * var(--dt-font-scale));
+    --text-xl: calc(24px * var(--dt-font-scale));
+    --text-xl--line-height: calc(32px * var(--dt-font-scale));
+    --text-2xl: calc(32px * var(--dt-font-scale));
+    --text-2xl--line-height: calc(40px * var(--dt-font-scale));
   }
 
   /* 视口高度交给外壳自己的 fixed inset-0，这里只保证根节点不撑出滚动条 */

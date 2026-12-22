@@ -116,7 +116,7 @@ export function DiagnosticsLogDialog({ open, onClose }: DiagnosticsLogDialogProp
           <pre
             data-role="diagnostics-log-text"
             aria-label={appDiagnosticsCopy.contentAria}
-            className="max-h-[52vh] min-h-[160px] overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-surface-2 p-3 text-[11px] leading-relaxed text-ink"
+            className="max-h-[52vh] min-h-[160px] overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-surface-2 p-3 text-2xs leading-relaxed text-ink"
           >
             {data === null || data.text === '' ? appDiagnosticsCopy.empty : data.text}
           </pre>

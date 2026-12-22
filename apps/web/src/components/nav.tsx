@@ -185,7 +185,7 @@ export function BottomNav({
             aria-current={active}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'dt-nav-bottom flex min-h-tap flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px]',
+              'dt-nav-bottom flex min-h-tap flex-1 flex-col items-center justify-center gap-0.5 py-2 text-2xs',
               active ? 'font-semibold text-primary-strong' : 'text-muted',
             )}
           >

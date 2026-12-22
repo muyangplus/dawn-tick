@@ -391,6 +391,7 @@ export function App() {
             showOtherWeeks={settings.showOtherWeeks}
             showCancelled={settings.showCancelled}
             compact={!isDesktop}
+            fontSize={settings.fontSize}
             onImport={actions.openImport}
             onSelectLesson={(cell) => void actions.openLesson(cell)}
             onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}

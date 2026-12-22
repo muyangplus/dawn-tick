@@ -98,12 +98,12 @@ export function LessonBlock({
         }
         badge={
           lesson.lab ? (
-            <span className="inline-block rounded-sm bg-surface px-1 text-[10px] text-accent-strong" data-role="lab-label">
+            <span className="inline-block rounded-sm bg-surface px-1 text-3xs text-accent-strong" data-role="lab-label">
               {lesson.eventLabel ?? weekCopy.eventBadgeFallback}
             </span>
           ) : lesson.movedIn ? (
             <span
-              className="inline-block rounded-sm bg-surface px-1 text-[10px] text-primary-strong"
+              className="inline-block rounded-sm bg-surface px-1 text-3xs text-primary-strong"
               data-role="moved-in-label"
             >
               {weekCopy.movedInBadge}

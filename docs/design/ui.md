@@ -15,6 +15,7 @@
 `tools/design/check-a11y.test.mjs` 检查 `tokens.ts` 与 `styles.css` 是否一致。
 
 - 主题切换时，`applyTheme` 把颜色写入根节点的 `--dt-*` 变量。Tailwind 类名使用对应的语义名，如 `surface`、`ink`、`primary`。
+- 字号用 `text-4xs` 至 `text-2xl`，不写 `text-[11px]` 这类固定值，否则字号设置对它不起作用。放大倍数在 `styles.css` 的 `--dt-font-scale` 与 `tokens.ts` 的 `FONT_SCALE`。
 - 阴影只用于悬浮卡片与弹窗。
 - 需要对齐的数字加 `.tabular`。
 

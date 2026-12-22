@@ -5,6 +5,7 @@
 import {
   AiArgError,
   DOWNLOAD_SOURCE_CHOICES,
+  FONT_SIZE_MODES,
   LOG_LEVELS,
   MOTION_MODES,
   THEME_PRESETS,
@@ -58,6 +59,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   hideWeekends: bool('课表隐藏周六周日'),
   theme: choice('明暗：light 浅色 / dark 深色 / system 跟随系统', ['light', 'dark', 'system']),
   themePreset: choice('配色方案', THEME_PRESETS),
+  fontSize: choice('字号：standard 标准 / large 较大 / xlarge 特大', FONT_SIZE_MODES),
   motion: choice('界面动效：system 跟随系统 / full 始终播放 / off 关闭', MOTION_MODES),
   widgetBackground: choice('小组件背景', WIDGET_BACKGROUNDS),
   startHidden: bool('开机自启时只驻留托盘'),

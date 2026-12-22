@@ -294,8 +294,18 @@ test('update_settings 拒绝密码、密钥与开机自启', async () => {
   await assert.rejects(parse('update_settings', { theme: 'dark', aiApiKey: 'sk' }, fakeHost()), argError(/不能由助手修改/));
 });
 
+test('update_settings 的 fontSize 只接受三档，预览写出字号', async () => {
+  for (const fontSize of ['large', 'xlarge']) {
+    assert.deepEqual(await parse('update_settings', { fontSize }, fakeHost()), { fontSize });
+  }
+  assert.deepEqual(await parse('update_settings', { fontSize: 'standard' }, fakeHost({ settings: { fontSize: 'large' } })), { fontSize: 'standard' });
+  await assert.rejects(parse('update_settings', { fontSize: 'huge' }, fakeHost()), argError(/fontSize 只能是 standard \/ large \/ xlarge/));
+  await assert.rejects(parse('update_settings', { fontSize: 14 }, fakeHost()), argError(/fontSize 应为文本/));
+  assert.ok((await previewOf('update_settings', { fontSize: 'large' }, fakeHost())).includes('字号：standard → large'));
+});
+
 test('update_settings 拒绝未知设置项', async () => {
-  await assert.rejects(parse('update_settings', { fontSize: 14 }, fakeHost()), argError(/没有设置项 fontSize/));
+  await assert.rejects(parse('update_settings', { fontFamily: 'serif' }, fakeHost()), argError(/没有设置项 fontFamily/));
 });
 
 test('update_settings 拒绝类型不对、枚举外与越界的值', async () => {
