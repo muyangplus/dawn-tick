@@ -12,6 +12,8 @@ import { openGroupOf, type GroupOpenRequest } from './components/grouped-setting
 import { installBackHandlers } from './lib/back-dispatch.ts';
 import { useBackHandler, useRootBackHandler } from './lib/use-back.ts';
 import { busySnapshot } from './lib/busy.ts';
+import { canUseGlobalShortcuts } from './lib/capabilities.ts';
+import { globalShortcutBindings } from './lib/global-shortcuts.ts';
 import { matchShortcut } from './lib/shortcuts.ts';
 import { LessonDetail } from './components/lesson-detail.tsx';
 import { SearchDialog } from './components/search-dialog.tsx';
@@ -585,7 +587,11 @@ export function App() {
         onPick={(hit) => void actions.pickSearchHit(hit)}
       />
 
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        global={canUseGlobalShortcuts() ? globalShortcutBindings(settings) : []}
+      />
 
       {/* 通用扫一扫：配对信息转交设备页，其它文本留在结果面板 */}
       <ScanFlow

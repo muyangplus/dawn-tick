@@ -1,6 +1,7 @@
 import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours, type QuietHours } from './quiet-hours.ts';
 import { DEFAULT_TIME_ZONE } from './time.ts';
 import { readMetaMany, type Storage } from './storage.ts';
+import { checkGlobalShortcut } from './global-shortcut.ts';
 import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -70,6 +71,12 @@ export interface AppSettings {
   autoStart: boolean;
   /** 开机自启时隐藏主窗口，仅驻留托盘 */
   startHidden: boolean;
+  /** Windows 全局快捷键总开关：在其他程序里也生效 */
+  globalShortcuts: boolean;
+  /** 唤出主窗口的快捷键，格式见 `global-shortcut.ts`；空串为不用 */
+  globalShortcutShow: string;
+  /** 快速加待办的快捷键；空串为不用 */
+  globalShortcutTodo: string;
   /** 周视图里用虚线显示非本周课程 */
   showOtherWeeks: boolean;
   /** 周视图与首页时间线显示停课的课次 */
@@ -163,6 +170,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   widgetBackground: 'light',
   autoStart: false,
   startHidden: true,
+  globalShortcuts: false,
+  globalShortcutShow: 'Ctrl+Alt+K',
+  globalShortcutTodo: 'Ctrl+Alt+N',
   showOtherWeeks: true,
   showCancelled: false,
   classReminderEnabled: true,
@@ -288,6 +298,15 @@ function clock(key: string, label: string): SettingField<string> {
   };
 }
 
+function globalShortcut(key: string): SettingField<string> {
+  return {
+    key,
+    parse: (raw, fallback) => (raw !== undefined && checkGlobalShortcut(raw) === null ? raw : fallback),
+    encode: (value) => value,
+    check: checkGlobalShortcut,
+  };
+}
+
 /** 全部设置项，顺序即 `SETTING_META_KEYS` 的顺序。 */
 const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> } = {
   timeZone: {
@@ -311,6 +330,9 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),
+  globalShortcuts: flag('global_shortcuts'),
+  globalShortcutShow: globalShortcut('global_shortcut_show'),
+  globalShortcutTodo: globalShortcut('global_shortcut_todo'),
   showOtherWeeks: flag('show_other_weeks'),
   showCancelled: flag('show_cancelled'),
   classReminderEnabled: flag('class_reminder_enabled'),
@@ -368,9 +390,16 @@ export const SETTING_META_KEYS: readonly string[] = FIELD_ENTRIES.map(([, field]
 
 /**
  * 不进备份导出的设置键：备份文件可能被分享出去（WebDAV 密码、AI 密钥），
- * 以及只对本机有意义的项（数据库日志模式、开机自启、启动时隐藏）——带到另一台设备会改动那台的系统行为。
+ * 以及只对本机有意义的项（数据库日志模式、开机自启、启动时隐藏、全局快捷键）——带到另一台设备会改动那台的系统行为。
  */
-export const DEVICE_LOCAL_KEYS: readonly string[] = [WAL_META_KEY, 'auto_start', 'start_hidden'];
+export const DEVICE_LOCAL_KEYS: readonly string[] = [
+  WAL_META_KEY,
+  'auto_start',
+  'start_hidden',
+  'global_shortcuts',
+  'global_shortcut_show',
+  'global_shortcut_todo',
+];
 export const EXPORT_EXCLUDED_KEYS: readonly string[] = ['webdav_password', 'ai_api_key', ...DEVICE_LOCAL_KEYS];
 /** 局域网同步另外不带 WebDAV 地址与用户名、AI 地址与模型：密钥不随行，带过去只会得到一份配不全的配置。 */
 export const LAN_EXCLUDED_KEYS: readonly string[] = ['webdav_url', 'webdav_user', 'ai_base_url', 'ai_model'];

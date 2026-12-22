@@ -52,6 +52,7 @@ export const RUNTIME_CREDITS: readonly RuntimeCredit[] = [
   { component: 'Windows', name: 'tauri', version: '2.12.2', license: 'Apache-2.0 OR MIT' },
   { component: 'Windows', name: 'tauri-build', version: '2.7.1', license: 'Apache-2.0 OR MIT' },
   { component: 'Windows', name: 'tauri-plugin-dialog', version: '2.8.2', license: 'Apache-2.0 OR MIT' },
+  { component: 'Windows', name: 'tauri-plugin-global-shortcut', version: '2.4.1', license: 'Apache-2.0 OR MIT' },
   { component: 'Windows', name: 'tauri-plugin-http', version: '2.8.2', license: 'Apache-2.0 OR MIT' },
   { component: 'Windows', name: 'tauri-plugin-notification', version: '2.5.1', license: 'Apache-2.0 OR MIT' },
   { component: 'Windows', name: 'tauri-plugin-sql', version: '2.5.0', license: 'Apache-2.0 OR MIT' },

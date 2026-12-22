@@ -53,6 +53,11 @@ export function isAutoStartSupported(): boolean {
   return isDesktopApp();
 }
 
+/** 是否支持系统级全局快捷键（仅 Windows 端）。 */
+export function canUseGlobalShortcuts(): boolean {
+  return isDesktopApp();
+}
+
 /** 快照是否落在原生文件系统（桌面端 VACUUM INTO），否则存 app_meta JSON。 */
 export function usesNativeSnapshots(): boolean {
   return isDesktopApp();

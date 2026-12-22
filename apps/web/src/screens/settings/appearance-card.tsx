@@ -7,7 +7,8 @@ import {
   type ThemePreset,
 } from '@dawn-tick/core';
 import { PRESETS } from '../../design/tokens.ts';
-import { isAutoStartSupported } from '../../lib/capabilities.ts';
+import { canUseGlobalShortcuts, isAutoStartSupported } from '../../lib/capabilities.ts';
+import { GlobalShortcutSettings } from '../../components/global-shortcut-settings.tsx';
 import { StartupSettings } from '../../components/startup-settings.tsx';
 import { Field } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
@@ -21,7 +22,7 @@ export interface AppearanceCardProps {
 }
 
 /**
- * 外观与动效卡：主题风格、深浅模式与界面动效；桌面端继续把「启动」设置放在本卡末尾。
+ * 外观与动效卡：主题风格、深浅模式与界面动效；桌面端把「启动」与「全局快捷键」放在本卡末尾。
  *
  * 设置项一律通过 `onPatch` 落库；启动项仍由 `StartupSettings` 自己读写系统启动项。
  */
@@ -77,6 +78,7 @@ export function AppearanceCard({ settings, onPatch }: AppearanceCardProps) {
         </Select>
       </Field>
       <StartupSettings supported={isAutoStartSupported()} settings={settings} onPatch={onPatch} />
+      <GlobalShortcutSettings supported={canUseGlobalShortcuts()} settings={settings} onPatch={onPatch} />
     </>
   );
 }
