@@ -1,6 +1,7 @@
 import type { ImportChannel, PasteSource } from './import-flow-model.ts';
 import { PasteSourceStep } from './paste-source-step.tsx';
 import { WindowSourceStep } from './window-source-step.tsx';
+import type { ImageSourceApi } from './use-image-source.ts';
 import type { PasteSourceApi } from './use-paste-source.ts';
 import type { WindowSourceApi } from './use-window-source.ts';
 
@@ -8,6 +9,7 @@ export interface SourceStepProps {
   channel: ImportChannel;
   pasteSource: PasteSource;
   paste: PasteSourceApi;
+  image: ImageSourceApi;
   windowSource: WindowSourceApi;
   onPickPasteSource: (source: PasteSource) => void;
   onUsePaste: () => void;
@@ -18,13 +20,14 @@ export function SourceStep({
   channel,
   pasteSource,
   paste,
+  image,
   windowSource,
   onPickPasteSource,
   onUsePaste,
 }: SourceStepProps) {
   switch (channel) {
     case 'paste':
-      return <PasteSourceStep paste={paste} source={pasteSource} onPickSource={onPickPasteSource} />;
+      return <PasteSourceStep paste={paste} image={image} source={pasteSource} onPickSource={onPickPasteSource} />;
     case 'window':
       return <WindowSourceStep source={windowSource} onUsePaste={onUsePaste} />;
     case 'manual':

@@ -8,6 +8,7 @@ import { StepBar } from './step-bar.tsx';
 import { useBackHandler } from '../../lib/use-back.ts';
 import { canGoBack } from './import-flow-model.ts';
 import { useImportFlow, type ImportFlowApi } from './use-import-flow.ts';
+import { useImageSource } from './use-image-source.ts';
 import { usePasteSource } from './use-paste-source.ts';
 import { useWindowSource } from './use-window-source.ts';
 
@@ -32,6 +33,7 @@ export interface ImportFlowProps {
 export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, initialText = null, visible = true }: ImportFlowProps) {
   const flow = useImportFlow({ storage, semesterId, onDone });
   const paste = usePasteSource({ storage, semesterId, onAccepted: flow.accept });
+  const image = useImageSource({ storage, semesterId, onAccepted: flow.accept });
   // 只在打开时预填一次：之后用户改动粘贴框不再被覆盖
   const prefilled = useRef(false);
   useEffect(() => {
@@ -53,7 +55,7 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
   return (
     <div className="flex flex-col gap-3">
       <StepBar step={flow.step} onBack={flow.back} />
-      {renderStep(flow, paste, windowSource, onManual, onClose)}
+      {renderStep(flow, paste, image, windowSource, onManual, onClose)}
     </div>
   );
 }
@@ -61,6 +63,7 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
 function renderStep(
   flow: ImportFlowApi,
   paste: ReturnType<typeof usePasteSource>,
+  image: ReturnType<typeof useImageSource>,
   windowSource: ReturnType<typeof useWindowSource>,
   onManual: (() => void) | undefined,
   onClose: () => void,
@@ -84,6 +87,7 @@ function renderStep(
           channel={flow.channel}
           pasteSource={flow.pasteSource}
           paste={paste}
+          image={image}
           windowSource={windowSource}
           onPickPasteSource={flow.pickPasteSource}
           onUsePaste={() => flow.pickPasteSource('page')}

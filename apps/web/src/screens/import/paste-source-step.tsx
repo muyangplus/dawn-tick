@@ -4,44 +4,48 @@ import { Button } from '../../components/ui/button.tsx';
 import { InlineError } from '../../components/ui/inline-error.tsx';
 import { cn } from '../../lib/cn.ts';
 import { fail } from '../../lib/fail.ts';
+import { ImagePane } from './image-pane.tsx';
 import { ImportSurface } from './import-surface.tsx';
 import { ImportDiagnosticsPanel } from './import-diagnostics-panel.tsx';
 import { ManualMappingSheet } from './manual-mapping-sheet.tsx';
 import { FILE_ACCEPT, type PasteSource } from './import-flow-model.ts';
+import type { ImageSourceApi } from './use-image-source.ts';
 import type { PasteSourceApi } from './use-paste-source.ts';
 import { importPasteCopy } from '../../copy/import-paste.ts';
+import { importImageCopy } from '../../copy/import-image.ts';
 import { aiCopy } from '../../copy/settings-ai.ts';
 import { HelpLink } from '../../components/help-link.tsx';
 
 export interface PasteSourceStepProps {
   paste: PasteSourceApi;
+  image: ImageSourceApi;
   source: PasteSource;
   onPickSource: (source: PasteSource) => void;
 }
 
-/** 渠道 ① 的取材面板：粘贴网页文本 / 选择文件两个页签，共用一个表面。 */
-export function PasteSourceStep({ paste, source, onPickSource }: PasteSourceStepProps) {
+/** 渠道 ① 的取材面板：粘贴网页文本 / 选择文件 / 截图识别，共用一个表面；没有 AI 的渠道不显示截图识别。 */
+export function PasteSourceStep({ paste, image, source, onPickSource }: PasteSourceStepProps) {
+  const tabs: readonly { id: PasteSource; label: string }[] = [
+    { id: 'page', label: importPasteCopy.tabs.page },
+    { id: 'file', label: importPasteCopy.tabs.file },
+    ...(paste.aiVisible ? [{ id: 'image' as const, label: importImageCopy.tab }] : []),
+  ];
   return (
     <ImportSurface data-role="paste-source">
       <div
         role="group"
         aria-label={importPasteCopy.tabsAria}
         data-role="paste-source-tabs"
-        className="grid grid-cols-2 gap-1 rounded-full bg-surface-muted p-1"
+        className={cn('grid gap-1 rounded-full bg-surface-muted p-1', tabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}
       >
-        {(
-          [
-            { id: 'page', label: importPasteCopy.tabs.page },
-            { id: 'file', label: importPasteCopy.tabs.file },
-          ] as const
-        ).map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             aria-pressed={source === tab.id}
             onClick={() => onPickSource(tab.id)}
             className={cn(
-              'min-h-tap rounded-full px-3 text-sm',
+              'min-h-tap rounded-full px-1 text-sm tablet:px-3',
               source === tab.id
                 ? 'bg-surface text-primary-strong shadow-sm'
                 : 'text-muted hover:text-ink',
@@ -52,7 +56,9 @@ export function PasteSourceStep({ paste, source, onPickSource }: PasteSourceStep
         ))}
       </div>
 
-      {source === 'page' ? <PagePane paste={paste} /> : <FilePane paste={paste} />}
+      {source === 'page' && <PagePane paste={paste} />}
+      {source === 'file' && <FilePane paste={paste} />}
+      {source === 'image' && <ImagePane source={image} />}
     </ImportSurface>
   );
 }
