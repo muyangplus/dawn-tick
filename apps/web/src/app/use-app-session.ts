@@ -40,6 +40,12 @@ async function currentWeekData(storage: Storage, settings: AppSettings, loaded: 
   return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday });
 }
 
+/** 下一周的整周数据：几天不打开应用、过了周日，小组件的一周概览仍有课可显示。 */
+async function nextWeekData(storage: Storage, settings: AppSettings, loaded: AppData): Promise<AppData> {
+  const monday = addDays(weekStart(loaded.today), 7);
+  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday, reuseSnapshot: true });
+}
+
 export type TimetableMode = 'week' | 'today';
 
 /**
@@ -181,7 +187,12 @@ export function useAppSession(): AppSession {
       });
       // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；临时回退库只读，不写快照
       if (!explicit && !isFallbackStorage(target)) {
-        await writeWidgetSnapshot(target, await currentWeekData(target, current, next), current);
+        await writeWidgetSnapshot(
+          target,
+          await currentWeekData(target, current, next),
+          current,
+          await nextWeekData(target, current, next),
+        );
         await notifyWidgetWindows();
       }
       return next;

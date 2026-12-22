@@ -256,7 +256,8 @@ object WidgetRenderer {
         )
         applyTheme(views, context, snapshot, primaryIds = rowIds, mutedIds = intArrayOf(R.id.widget_week_header))
         val capacity = rowCapacity(context, appWidgetId, maxRows = rowIds.size, countDp = 0)
-        val grid = snapshot?.grid.orEmpty()
+        val week = snapshot?.let { WidgetClock.week(it, System.currentTimeMillis()) }
+        val grid = week?.lessons.orEmpty()
         // 先按周几、再按节次排，取能放下的前 capacity 行；放不下的整行与空行都不渲染
         // R.array.widget_weekdays 与 packages/core/src/time.ts 的 WEEKDAY_LABELS 同源，改文案时两边一起改
         val weekdays = context.resources.getStringArray(R.array.widget_weekdays)
@@ -273,6 +274,7 @@ object WidgetRenderer {
                 when {
                     read.failed -> emptyList()
                     snapshot == null -> listOf(context.getString(R.string.widget_no_data))
+                    week == null -> emptyList()
                     else -> listOf(context.getString(R.string.widget_week_no_lesson))
                 }
             },
@@ -282,11 +284,12 @@ object WidgetRenderer {
             when {
                 read.failed -> context.getString(R.string.widget_read_error)
                 snapshot == null -> context.getString(R.string.widget_no_data)
+                week == null -> context.getString(R.string.widget_stale)
                 // 放不下的课整行不渲染，用标题补一句「还有 N 节」，避免看起来只有这些课
                 texts.size > capacity ->
-                    context.getString(R.string.widget_week_header, snapshot.week) +
+                    context.getString(R.string.widget_week_header, week.week) +
                         " · " + context.getString(R.string.widget_week_more, texts.size - capacity)
-                else -> context.getString(R.string.widget_week_header, snapshot.week)
+                else -> context.getString(R.string.widget_week_header, week.week)
             },
         )
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context))

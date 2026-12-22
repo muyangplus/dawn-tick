@@ -9,8 +9,11 @@ import java.util.TimeZone
 /** 今日课表要显示的内容；[week] 为当天所属周次。 */
 data class WidgetToday(val week: Int, val lessons: List<WidgetLesson>)
 
+/** 一周概览要显示的内容。 */
+data class WidgetWeek(val week: Int, val lessons: List<WidgetGridLesson>)
+
 /**
- * 按显示时刻从快照里选课：今天、正在上、下一节，以及下一次该重绘的时刻。
+ * 按显示时刻从快照里选课：今天、本周、正在上、下一节，以及下一次该重绘的时刻。
  *
  * 快照只在打开应用时写入，写入时算好的「今天 / 下一节」隔几小时就过期，所以这里重新判断。
  * 只依赖 JDK，不碰 Android 类。
@@ -34,6 +37,19 @@ object WidgetClock {
         }
         // 旧快照只有写入当天的课
         return if (dateOf(snapshot.updatedAt, zone) == date) WidgetToday(snapshot.week, snapshot.today) else null
+    }
+
+    /** 显示时刻所在周的课；快照只带写入当周与下一周，再往后为 null。 */
+    fun week(snapshot: WidgetSnapshot, now: Long): WidgetWeek? {
+        val zone = zoneOf(snapshot)
+        // 旧快照没有 weekStart，它的 grid 就是写入那周的课
+        val written = snapshot.weekStart.ifEmpty { mondayOf(snapshot.updatedAt, zone) }
+        return when (written) {
+            mondayOf(now, zone) -> WidgetWeek(snapshot.week, snapshot.grid)
+            mondayOf(now, zone, weeksAgo = 1) ->
+                if (snapshot.nextWeek > 0) WidgetWeek(snapshot.nextWeek, snapshot.nextGrid) else null
+            else -> null
+        }
     }
 
     fun current(snapshot: WidgetSnapshot, now: Long): WidgetLesson? =
@@ -67,6 +83,15 @@ object WidgetClock {
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+
+    /** [instant] 所在周（往前数 [weeksAgo] 周）的周一，`YYYY-MM-DD`。 */
+    private fun mondayOf(instant: Long, zone: TimeZone, weeksAgo: Int = 0): String =
+        Calendar.getInstance(zone).run {
+            timeInMillis = instant
+            // DAY_OF_WEEK 以周日为 1，换成距周一的天数
+            add(Calendar.DAY_OF_MONTH, -(get(Calendar.DAY_OF_WEEK) + 5) % 7 - weeksAgo * 7)
+            dateOf(timeInMillis, zone)
+        }
 
     private fun nextMidnight(now: Long, zone: TimeZone): Long = Calendar.getInstance(zone).apply {
         timeInMillis = startOfDay(now, zone)

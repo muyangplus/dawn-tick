@@ -1,18 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS, type SemesterRow } from '@dawn-tick/core';
+import {
+  DEFAULT_SETTINGS,
+  MemoryStorage,
+  createCourse,
+  createSchedule,
+  createSemester,
+  validatedStorage,
+  type SemesterRow,
+} from '@dawn-tick/core';
 import { semesterRow } from '@dawn-tick/core/testing';
 import {
+  WIDGET_SNAPSHOT_KEY,
   WIDGET_TRANSPARENT_ALPHA,
   buildWidgetColors,
   buildWidgetSnapshot,
   buildWidgetSurface,
   withAlpha,
+  writeWidgetSnapshot,
 } from '../src/widget-snapshot.ts';
 import { PRESETS } from '../src/design/tokens.ts';
-import type { LessonCell } from '../src/data.ts';
+import { loadAppData, type LessonCell } from '../src/data.ts';
 import { appDataOf, eventRowOf, lessonCellOf, occurrenceOf } from './kit/app-data.ts';
+import { freezeDate } from './kit/clock.ts';
 
 const appData = appDataOf;
 
@@ -334,4 +345,85 @@ test('D1 开学前按第 1 周，没有学期时沿用当前周', () => {
   const none = buildWidgetSnapshot(appData({ week: 5 }), DEFAULT_SETTINGS, 42);
   assert.equal(none.days.length, 7);
   assert.ok(none.days.every((day) => day.week === 5 && day.lessons.length === 0));
+});
+
+test('快照带本周周一与下一周周次', () => {
+  const semester = semesterRow({ start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow;
+  const sunday = buildWidgetSnapshot(appData({ today: '2026-09-27', semester }), DEFAULT_SETTINGS, 1);
+  assert.deepEqual([sunday.weekStart, sunday.nextWeek], ['2026-09-21', 4]);
+  const monday = buildWidgetSnapshot(appData({ today: '2026-09-28', week: 4, semester }), DEFAULT_SETTINGS, 1);
+  assert.deepEqual([monday.weekStart, monday.nextWeek], ['2026-09-28', 5]);
+  const before = buildWidgetSnapshot(appData({ today: '2026-08-20', week: 1, semester }), DEFAULT_SETTINGS, 1);
+  assert.equal(before.nextWeek, 1, '开学前按第 1 周');
+});
+
+test('下一周的课取自第 4 个参数，按日期筛选，与本周互不混入', () => {
+  const next: LessonCell = { ...cell, name: '下周课', dayOfWeek: 2, date: '2026-09-29' };
+  const data = appData({ today: '2026-09-23', grid: new Map([['2026-09-21:1', [cell]]]) });
+  const nextData = appData({
+    today: '2026-09-23',
+    grid: new Map([
+      ['2026-09-27:1', [{ ...cell, name: '本周日', dayOfWeek: 7, date: '2026-09-27' }]],
+      ['2026-09-29:1', [next]],
+      ['2026-10-05:1', [{ ...cell, name: '再下周', date: '2026-10-05' }]],
+    ]),
+  });
+  const settings = { ...DEFAULT_SETTINGS, hideWeekends: false };
+  const snapshot = buildWidgetSnapshot(data, settings, 1, nextData);
+  assert.deepEqual(snapshot.grid.map((item) => item.title), ['高数']);
+  assert.deepEqual(snapshot.nextGrid, [
+    { title: '下周课', room: '教三-201', color: '#4F8DFD', dayOfWeek: 2, periodStart: 1, periodEnd: 2, cancelled: false },
+  ]);
+});
+
+test('下一周同样去掉别周虚线课、已调走的课与隐藏的周末，停课保留标记', () => {
+  const nextData = appData({
+    grid: new Map([
+      ['2026-09-28:1', [{ ...cell, name: '停课', date: '2026-09-28', cancelled: true }]],
+      ['2026-09-29:1', [{ ...cell, name: '虚线', dayOfWeek: 2, date: '2026-09-29', inWeek: false }]],
+      ['2026-09-30:1', [{ ...cell, name: '调走', dayOfWeek: 3, date: '2026-09-30', movedOut: true }]],
+      ['2026-10-03:1', [{ ...cell, name: '周六', dayOfWeek: 6, date: '2026-10-03' }]],
+      ['2026-10-04:1', [{ ...cell, name: '周日', dayOfWeek: 7, date: '2026-10-04' }]],
+    ]),
+  });
+  const titles = (hideWeekends: boolean): Array<[string, boolean]> =>
+    buildWidgetSnapshot(appData(), { ...DEFAULT_SETTINGS, hideWeekends }, 1, nextData).nextGrid.map((item) => [
+      item.title,
+      item.cancelled,
+    ]);
+  assert.deepEqual(titles(true), [['停课', true]]);
+  assert.deepEqual(titles(false), [['停课', true], ['周六', false], ['周日', false]]);
+});
+
+test('写入的快照按真实课表分出本周与下一周，学期最后一周之后为空', async (t) => {
+  freezeDate(t);
+  const storage = validatedStorage(new MemoryStorage());
+  const semester = await createSemester(storage, {
+    userId: 'u1',
+    name: '测试学期',
+    startDate: '2026-09-07',
+    totalWeeks: 4,
+    timeZone: 'Asia/Shanghai',
+  });
+  for (const [name, weeks] of [['第三周课', [3]], ['第四周课', [4]]] as const) {
+    const course = await createCourse(storage, { semesterId: String(semester['id']), name });
+    await createSchedule(storage, {
+      courseId: String(course['id']),
+      dayOfWeek: 2,
+      periodStart: 1,
+      periodEnd: 2,
+      weeks: [...weeks],
+    });
+  }
+  const written = async (now: string, monday: string, nextMonday: string): Promise<[string[], number, string[]]> => {
+    t.mock.timers.setTime(Date.parse(now));
+    const settings = { ...DEFAULT_SETTINGS, viewDays: 7 };
+    const data = await loadAppData(storage, settings, { windowStart: monday });
+    const next = await loadAppData(storage, settings, { windowStart: nextMonday, reuseSnapshot: true });
+    await writeWidgetSnapshot(storage, data, settings, next);
+    const snapshot = JSON.parse((await storage.readMeta(WIDGET_SNAPSHOT_KEY)) ?? '{}') as ReturnType<typeof buildWidgetSnapshot>;
+    return [snapshot.grid.map((item) => item.title), snapshot.nextWeek, snapshot.nextGrid.map((item) => item.title)];
+  };
+  assert.deepEqual(await written('2026-09-23T12:00:00+08:00', '2026-09-21', '2026-09-28'), [['第三周课'], 4, ['第四周课']]);
+  assert.deepEqual(await written('2026-09-30T12:00:00+08:00', '2026-09-28', '2026-10-05'), [['第四周课'], 5, []]);
 });
