@@ -29,7 +29,7 @@ const PAGE = `<!doctype html><html><head><title>个人课表查询</title></head
 <table id="kbgrid_table_0"><tbody>
   <tr><td><span class="time">节次</span></td><td><span class="time">星期一</span></td><td><span class="time">星期二</span></td><td><span class="time">星期三</span></td></tr>
   <tr><td><span class="festival">1</span></td>
-    <td rowspan="2" id="1-1" class="td_wrap"><div class="timetable_con"><span class="title"><font color="blue">固体废物处理与处置</font></span><p><font color="blue"> (1-2节)1-15周</font></p><p><font color="blue"> 石湖  石C6-403</font></p><p><font color="blue"> 何欣,金伟</font></p></div></td>
+    <td rowspan="2" id="1-1" class="td_wrap"><div class="timetable_con"><span class="title"><font color="blue">固体废物处理与处置</font></span><p><font color="blue"> (1-2节)1-15周</font></p><p><font color="blue"> 石湖  石C6-403</font></p><p><font color="blue"> 教师甲,教师乙</font></p></div></td>
     <td rowspan="1" id="2-1" class="td_wrap"></td><td rowspan="1" id="3-1" class="td_wrap"></td></tr>
   <tr><td><span class="festival">2</span></td><td rowspan="1" id="2-2" class="td_wrap"></td><td rowspan="1" id="3-2" class="td_wrap"></td></tr>
 </tbody></table>
@@ -104,7 +104,7 @@ test('注入脚本挂出按钮并带回页面内容', async () => {
   assert.equal(result.schedules[0]?.periodStart, 1);
   assert.equal(result.schedules[0]?.periodEnd, 2, 'rowspan 连堂应合并');
   assert.equal(result.schedules[0]?.room, '石湖 石C6-403');
-  assert.equal(result.schedules[0]?.teacher, '何欣,金伟');
+  assert.equal(result.schedules[0]?.teacher, '教师甲,教师乙');
 });
 
 test('跳转不可用时退回手动复制', async () => {
