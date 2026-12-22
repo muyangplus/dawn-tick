@@ -1,0 +1,20 @@
+/** 设置 · 时间与日程 · 写入手机系统日历（安卓）。 */
+export const systemCalendarCopy = {
+  label: '写入手机系统日历',
+  hint: '课程、实验与考试写进单独的「晓刻」日历',
+  help: '数据变化时自动更新，只含当前学期。在系统日历里的改动不会读回。关闭后删除「晓刻」日历。提醒仍由晓刻发出，日历里不重复提醒。',
+  syncing: '正在写入系统日历',
+  removing: '正在删除「晓刻」日历',
+  enableWhat: '写入系统日历',
+  disableWhat: '删除「晓刻」日历',
+  retryNext: '请重试',
+  accessNext: '请到系统设置允许晓刻使用日历',
+  noAccess: '没有日历权限',
+  unavailable: '当前版本不支持',
+  enabled: (count: number) => `已写入 ${count} 条`,
+  disabled: '已删除「晓刻」日历',
+  status: (time: string, count: number) => `上次写入 ${time}，共 ${count} 条`,
+  statusFailed: (reason: string) => `上次写入失败：${reason}`,
+  statusPending: '还没有写入',
+  retry: '立即写入',
+} as const;

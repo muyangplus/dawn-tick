@@ -39,6 +39,7 @@ export const AREAS = [
   { path: 'share/FileSharePlugin.kt', scope: 'backup' },
   { path: 'share/ShareTargetPlugin.kt', scope: 'import' },
   { path: 'ai/', scope: 'app' },
+  { path: 'calendar/', scope: 'timetable' },
 ];
 
 /**

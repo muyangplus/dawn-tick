@@ -15,6 +15,7 @@ import {
 import { clampDayDate, clampWindowStart, dayRangeOf, defaultDayDate, stepDay, stepWindow } from '../lib/day-nav.ts';
 import { fail } from '../lib/fail.ts';
 import { logDebug, logError, logInfo, logWarn } from '../log.ts';
+import { refreshSystemCalendar, systemCalendarAvailable } from '../lib/system-calendar.ts';
 import { notifyWidgetWindows, writeWidgetSnapshot } from '../widget-snapshot.ts';
 import { registerPendingRestart } from '../pending-restart.ts';
 import { applyTheme } from '../theme.ts';
@@ -195,6 +196,8 @@ export function useAppSession(): AppSession {
           await nextWeekData(target, current, next),
         );
         await notifyWidgetWindows();
+        // 不等它写完：系统日历慢也不拖住界面
+        if (systemCalendarAvailable()) void refreshSystemCalendar(target, next.semester?.id ?? null);
       }
       return next;
     },
