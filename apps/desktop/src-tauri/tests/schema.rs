@@ -1,4 +1,7 @@
-use dawn_tick_desktop::SCHEMA_SQL;
+use dawn_tick_desktop::{
+    SCHEMA_CUSTOM_TIME_SQL, SCHEMA_DUE_AT_ANY_SQL, SCHEMA_EVENT_KINDS_SQL, SCHEMA_REMINDER_ADVANCE_SQL, SCHEMA_SQL,
+    SCHEMA_TIMETABLE_ENTRIES_SQL, SCHEMA_VERSION_SQL,
+};
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Row, SqlitePool};
 
@@ -228,4 +231,57 @@ async fn instant_columns_are_integers() {
             .expect("读取列类型");
         assert_eq!(rows[0].get::<String, _>("type"), "TEXT");
     }
+}
+
+async fn insert_reminder(pool: &SqlitePool, id: &str, advance: i64) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql(&format!(
+        "INSERT INTO reminders (id,user_id,target_type,target_id,advance_minutes,snooze_minutes,created_at,updated_at)
+         VALUES ('{id}','{USER}','course','c-1',{advance},5,{NOW},{NOW})"
+    ))
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[tokio::test]
+async fn reminder_advance_migration_keeps_rows_and_allows_seven_days() {
+    let pool = open().await;
+    seed(&pool).await;
+    for sql in [
+        SCHEMA_EVENT_KINDS_SQL,
+        SCHEMA_CUSTOM_TIME_SQL,
+        SCHEMA_TIMETABLE_ENTRIES_SQL,
+        SCHEMA_DUE_AT_ANY_SQL,
+        SCHEMA_VERSION_SQL,
+    ] {
+        insert(&pool, sql).await;
+    }
+    insert_reminder(&pool, "r-old", 1440).await.expect("旧上限内应能写入");
+    assert!(insert_reminder(&pool, "r-early", 1441).await.is_err(), "迁移前上限是 1 天");
+
+    insert(&pool, SCHEMA_REMINDER_ADVANCE_SQL).await;
+
+    let old = sqlx::query("SELECT advance_minutes, snooze_minutes, updated_at FROM reminders WHERE id = 'r-old'")
+        .fetch_one(&pool)
+        .await
+        .expect("原有提醒应保留");
+    assert_eq!(old.get::<i64, _>(0), 1440);
+    assert_eq!(old.get::<i64, _>(1), 5);
+    assert_eq!(old.get::<i64, _>(2), NOW);
+    insert_reminder(&pool, "r-week", 10080).await.expect("7 天应能写入");
+    assert!(insert_reminder(&pool, "r-over", 10081).await.is_err());
+    assert!(insert_reminder(&pool, "r-negative", -1).await.is_err());
+
+    let index: i64 = sqlx::query("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_reminders_target' AND tbl_name='reminders'")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(index, 1);
+    let version: String = sqlx::query("SELECT value FROM app_meta WHERE key='schema_version'")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(version, "007_reminder_advance");
 }
