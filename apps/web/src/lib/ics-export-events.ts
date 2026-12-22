@@ -1,8 +1,7 @@
 import {
   addDays,
   dateWallClockToEpoch,
-  dayOfWeek,
-  maskToWeeks,
+  expandEventDates,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
@@ -95,14 +94,13 @@ export function collectEventExtras(
   semester: SemesterRow,
 ): CollectedEvents {
   const result: CollectedEvents = { events: [], rows: 0, skipped: 0, signMarkers: 0 };
-  const monday = weekStartMonday(semester.start_date);
   for (const row of rows) {
     if (row.type === 'reschedule') continue;
     if (row.type === 'holiday' || row.type === 'workday' || row.type === 'makeup') {
       result.signMarkers += 1;
       continue;
     }
-    const dates = eventDates(row, semester, monday);
+    const dates = expandEventDates(row, semester);
     if (dates.length === 0) {
       result.skipped += 1;
       continue;
@@ -129,21 +127,6 @@ export function collectEventExtras(
     else result.skipped += 1;
   }
   return result;
-}
-
-/** 学期第一周周一：与 core 的周次公式保持一致。 */
-function weekStartMonday(startDate: string): string {
-  return addDays(startDate, -(dayOfWeek(startDate) - 1));
-}
-
-/** 条目落在哪些日期：实验等带周次位图的按各周同一天展开。 */
-function eventDates(row: EventRow, semester: SemesterRow, monday: string): string[] {
-  if (typeof row.on_date !== 'string') return [];
-  if (typeof row.weeks_mask !== 'number') return [row.on_date];
-  const weeks = maskToWeeks(row.weeks_mask, semester.total_weeks);
-  if (weeks.length === 0) return [row.on_date];
-  const day = typeof row.as_day_of_week === 'number' ? row.as_day_of_week : dayOfWeek(row.on_date);
-  return weeks.map((week) => addDays(monday, (week - 1) * 7 + (day - 1)));
 }
 
 interface EventTiming {
