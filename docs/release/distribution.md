@@ -29,6 +29,8 @@ GitHub Release 与产物仓库使用同一份清单，由 `tools/release/version
 
 `version.signed.json` 的 `payload` 是 `version.json` 原始字节的 Base64，`signature` 是对这些字节的 ECDSA P-256 签名，由 `tools/release/sign-manifest.mjs` 生成。公钥内置在 `apps/web/src/config/update-public-keys.json`，密钥配置见[发布流程](process.md)。
 
+`history` 是往期已发布版本的说明，取自 `CHANGELOG.md`，最多 8 个，新的在前，不含本次版本。客户端用它列出跨过的各个版本；旧客户端忽略这个字段，条目不合格时只丢弃该条。它与其他字段一起签名。
+
 ## 产物仓库
 
 `muyangplus/dawn-tick-assets` 为每个渠道保留一条分支（`dev`、`beta`、`release`），每条分支只有一个提交，内容是该渠道的最新产物。
@@ -56,10 +58,10 @@ node tools/release/publish-assets.mjs --dry-run
 1. 应用按当前渠道读取产物仓库对应分支的 `version.json`。
 2. 可选 GitHub 或 Gitee 作为下载源。应用会测速；Gitee 不可用或未同步时改用 GitHub。
 3. GitHub 的产物仓库不可用时，改从 GitHub Release 读取。
-4. 有新版本时显示版本、渠道与发布说明。
+4. 自动检查发现新版本时在入口显示圆点；手动检查或点开后显示版本、渠道与更新内容。
 5. 下载完成并通过 SHA-256 校验后才安装。
 
-检查时间为启动 1 分钟后，之后每天一次；检查或下载失败、安卓等待 Wi-Fi 时 6 小时后重试。同一版本每次运行只自动提示一次。
+检查时间为启动 1 分钟后，之后每天一次；检查或下载失败、安卓等待 Wi-Fi 时 6 小时后重试。同一版本每次运行只提示一次。
 
 开启「自动下载更新」时，Windows 安装版直接在后台下载；安卓先确认默认网络是 Wi-Fi 或有线，读不到网络状态时不下载。便携版与网页版只提示。
 

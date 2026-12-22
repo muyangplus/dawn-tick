@@ -10,8 +10,14 @@ import { saveUpdateResume, takeUpdateResume, type ResumeView } from '../lib/upda
 import { startUpdateSchedule } from '../lib/update-schedule.ts';
 import { persistStagedUpdates, restoreStagedUpdate } from '../lib/update-staged.ts';
 import { setBeforeUpdateExit } from '../lib/update-task.ts';
-import { requestUpdatePrompt } from '../components/update-prompt.ts';
+import { announceUpdate } from '../lib/update-notice.ts';
+import { openPendingUpdate, subscribeUpdateBadge, updateBadgeVersion } from '../lib/update-badge.ts';
+import { isDesktopApp } from '../lib/capabilities.ts';
+import { invokeNative } from '../lib/native.ts';
 import type { UpdateStatus } from '../update.ts';
+
+/** 托盘点「更新到 x」时发出，与 `tray.rs` 的 `UPDATE_EVENT` 一致 */
+const TRAY_UPDATE_EVENT = 'tray-update';
 
 /**
  * 自动更新的副作用：恢复上次下载的安装包、按时检查并下载。
@@ -29,7 +35,7 @@ export function useAutoUpdate(input: {
   const { storage, writable, settings, checkTick } = input;
   const latest = useRef(settings);
   latest.current = settings;
-  /** 本次运行已提示过的版本：每天检查时不重复弹窗 */
+  /** 本次运行已提示过的版本：每天检查时不重复提示 */
   const announced = useRef(new Set<string>());
   /** 恢复结束后才检查：检查结果要决定留下的安装包是否还能用 */
   const restored = useRef<Promise<unknown>>(Promise.resolve());
@@ -54,7 +60,7 @@ export function useAutoUpdate(input: {
       const version = status.latest;
       if (!active || version === null || announced.current.has(version)) return;
       announced.current.add(version);
-      requestUpdatePrompt(status);
+      void announceUpdate(status, latest.current);
     };
     const stop = startUpdateSchedule(
       async () => {
@@ -68,6 +74,39 @@ export function useAutoUpdate(input: {
       stop();
     };
   }, [storage, settings.autoCheckUpdate, checkTick]);
+}
+
+/** 托盘菜单的「更新到 x」：跟着待更新版本显示，点击后打开更新弹窗。 */
+export function useTrayUpdate(): void {
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    let stopped = false;
+    let unlisten: (() => void) | null = null;
+    let shown: string | null = null;
+    const sync = (): void => {
+      const version = updateBadgeVersion();
+      if (version === shown) return;
+      shown = version;
+      void invokeNative('set_tray_update', { version }).catch((cause: unknown) => {
+        logWarn('update', '托盘更新菜单刷新失败', { message: errorMessage(cause) });
+      });
+    };
+    sync();
+    const unsubscribe = subscribeUpdateBadge(sync);
+    void (async () => {
+      const { listen } = await import('@tauri-apps/api/event');
+      const off = await listen(TRAY_UPDATE_EVENT, () => void openPendingUpdate());
+      if (stopped) off();
+      else unlisten = off;
+    })().catch((cause: unknown) => {
+      logWarn('update', '托盘更新菜单监听失败', { message: errorMessage(cause) });
+    });
+    return () => {
+      stopped = true;
+      unsubscribe();
+      unlisten?.();
+    };
+  }, []);
 }
 
 /** 更新重启后回到原来的页面。 */

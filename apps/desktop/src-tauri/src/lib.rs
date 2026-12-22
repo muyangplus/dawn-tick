@@ -244,6 +244,7 @@ pub fn run() {
             prepare_portable_update,
             exit_for_update,
             tray_status,
+            set_tray_update,
             open_external_url,
             open_log_dir,
             fs_commands::save_file,
