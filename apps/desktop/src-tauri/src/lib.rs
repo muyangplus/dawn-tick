@@ -346,6 +346,11 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if webview.label() == MAIN_WINDOW && payload.event() == tauri::webview::PageLoadEvent::Started {
+                std::thread::spawn(mcp_stdio::stop_all);
+            }
+        })
         .on_window_event(|window, event| {
             // 只处理主窗口：悬浮窗（mini）与导入窗口（import）不参与几何记忆
             if window.label() != MAIN_WINDOW {

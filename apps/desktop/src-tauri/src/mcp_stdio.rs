@@ -289,6 +289,15 @@ fn stop(session: u32) {
     }
 }
 
+/// 结束全部程序：页面重新载入后旧会话编号已丢失，没人再用也没人停。
+pub(crate) fn stop_all() {
+    let sessions = lock(&SESSIONS).take().unwrap_or_default();
+    for session in sessions.into_values() {
+        session.close();
+        session.kill();
+    }
+}
+
 async fn blocking<T: Send + 'static>(task: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(task)
         .await
@@ -636,6 +645,46 @@ read -r c"#,
             assert!(first.request("{}", 1, LONG).is_err());
             others.push(sleep().unwrap());
             others.into_iter().for_each(stop);
+        }
+
+        #[test]
+        fn stop_all_ends_every_program_and_allows_new_ones() {
+            let first = Server::sh("exec sleep 60");
+            // first 已占着 SERIAL，第二个直接启动，不能再建 Server
+            let sleep = ["-c".to_string(), "exec sleep 60".to_string()];
+            let second = start("/bin/sh", &sleep, &HashMap::new()).unwrap();
+            let ids = [first.id, second];
+            let sessions: Vec<Arc<Session>> = {
+                let guard = lock(&SESSIONS);
+                let running = guard.as_ref().unwrap();
+                ids.iter().map(|id| running[id].clone()).collect()
+            };
+            std::thread::scope(|scope| {
+                let waiting = scope.spawn(|| first.request("{}", 1, 30_000));
+                while lock(&sessions[0].inbox).waiting.is_empty() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let begun = Instant::now();
+                stop_all();
+                assert!(waiting.join().unwrap().is_err());
+                assert!(begun.elapsed() < Duration::from_secs(10));
+            });
+            for session in &sessions {
+                assert!(lock(&session.child).try_wait().unwrap().is_some(), "进程已结束并回收");
+            }
+            for id in ids {
+                assert_eq!(send(id, "{}", Some(2), LONG), Err(crate::copy::mcp::NOT_RUNNING.to_string()));
+                assert_eq!(send(id, "{}", None, 0), Err(crate::copy::mcp::NOT_RUNNING.to_string()));
+            }
+            // 没有程序在运行时再调用也无妨
+            stop_all();
+
+            let echo = r#"read -r line; echo '{"id":3,"result":"新"}'; read -r line"#;
+            let third = start("/bin/sh", &["-c".to_string(), echo.to_string()], &HashMap::new()).unwrap();
+            assert!(!ids.contains(&third), "会话编号不复用");
+            let reply = send(third, "{}", Some(3), LONG);
+            stop(third);
+            assert_eq!(json(&reply.unwrap().unwrap())["result"], "新");
         }
     }
 }
