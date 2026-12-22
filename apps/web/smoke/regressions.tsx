@@ -15,7 +15,9 @@ import {
   type Storage,
   type StoreName,
 } from '@dawn-tick/core';
+import { lazyScreen } from '../src/components/lazy-screen.tsx';
 import { toast } from '../src/components/ui/toaster.tsx';
+import { appShellCopy } from '../src/copy/app-shell.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
 import { importPasteCopy } from '../src/copy/import-paste.ts';
 import { lanSyncPanelCopy } from '../src/copy/sync-lan-panel.ts';
@@ -476,6 +478,61 @@ async function storageChoiceCase(check: Check): Promise<void> {
   }
 }
 
+/** 按需加载的界面：占位、预载与失败重试。 */
+async function lazyScreenCases(check: Check): Promise<void> {
+  function Body({ label }: { label: string }) {
+    return <p>{`内容：${label}`}</p>;
+  }
+  /** 占位渲染过几次：只看最终界面看不出闪过占位 */
+  let placeholders = 0;
+  function Placeholder() {
+    placeholders += 1;
+    return <p>加载中</p>;
+  }
+
+  let loads = 0;
+  const load = async (): Promise<typeof Body> => {
+    loads += 1;
+    return Body;
+  };
+  const First = lazyScreen(load, { fallback: <Placeholder /> });
+  const first = mount(<First label="首次" />);
+  const shown = await waitFor(() => first.container.textContent === '内容：首次');
+  check('按需加载：首次打开先占位，取回后显示内容', shown && placeholders > 0, first.container.textContent ?? '');
+  first.root.unmount();
+
+  const Preloaded = lazyScreen(load, { fallback: <Placeholder /> });
+  await Preloaded.preload();
+  placeholders = 0;
+  loads = 0;
+  const ready = mount(<Preloaded label="已预载" />);
+  await waitFor(() => ready.container.textContent !== '');
+  check(
+    '按需加载：已预载时首次渲染就是内容，不再加载',
+    ready.container.textContent === '内容：已预载' && placeholders === 0 && loads === 0,
+    `占位=${placeholders} 加载=${loads}`,
+  );
+  ready.root.unmount();
+
+  let attempts = 0;
+  const Flaky = lazyScreen(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('旧文件已不在');
+    return Body;
+  });
+  const flaky = mount(<Flaky label="重试" />);
+  const failed = await waitFor(() => flaky.container.querySelector('[data-role="lazy-screen-error"]') !== null);
+  check(
+    '按需加载：失败时显示错误与重试',
+    failed && (flaky.container.textContent ?? '').includes(appShellCopy.lazyScreen.failed) && attempts === 1,
+    `次数=${attempts} ${flaky.container.textContent ?? ''}`,
+  );
+  clickByText(flaky.container, appShellCopy.lazyScreen.retryButton);
+  const retried = await waitFor(() => flaky.container.textContent === '内容：重试');
+  check('按需加载：重试成功后显示内容', retried && attempts === 2, `次数=${attempts}`);
+  flaky.root.unmount();
+}
+
 export async function runRegressions(check: Check): Promise<void> {
   await textDraftCases(check);
   await webdavAddressCase(check);
@@ -483,4 +540,5 @@ export async function runRegressions(check: Check): Promise<void> {
   await formRetryCases(check);
   await importWeeksCases(check);
   await storageChoiceCase(check);
+  await lazyScreenCases(check);
 }
