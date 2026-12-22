@@ -67,7 +67,13 @@ export function LessonDetail({
       confirmLabel: lessonCopy.deleteScheduleConfirm,
     });
     if (!ok) return;
-    await deleteSchedule(storage, id);
+    try {
+      await deleteSchedule(storage, id);
+    } catch (cause: unknown) {
+      logWarn('timetable', '删除排课失败', { scheduleId: id, error: errorMessage(cause) });
+      toast.error(fail(lessonCopy.scheduleDeleteWhat, errorMessage(cause)));
+      return;
+    }
     toast.success(lessonCopy.scheduleDeleted);
     onChanged();
     onClose();
@@ -83,7 +89,13 @@ export function LessonDetail({
       confirmLabel: lessonCopy.deleteCourseConfirm,
     });
     if (!ok) return;
-    await deleteCourse(storage, id);
+    try {
+      await deleteCourse(storage, id);
+    } catch (cause: unknown) {
+      logWarn('timetable', '删除课程失败', { courseId: id, error: errorMessage(cause) });
+      toast.error(fail(lessonCopy.courseDeleteWhat, errorMessage(cause)));
+      return;
+    }
     toast.success(lessonCopy.courseDeleted(name));
     onChanged();
     onClose();
