@@ -6,10 +6,12 @@ import {
   AiArgError,
   AI_ENTRY_TYPES,
   clearableString,
-  createEvent,
+  type CreateEventInput,
   dateWallClockToEpoch,
   defineAction,
   listManagedCourses,
+  listTimeSlots,
+  MAX_PERIODS,
   objectSchema,
   optBool,
   optDate,
@@ -25,16 +27,21 @@ import {
   semesterOf,
   updateEvent,
   weeksToMask,
+  WEEKDAY_LABELS,
+  describeWeeks,
   type AiAction,
   type AiArgs,
   type AiCoreContext,
   type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
+import { periodClockOf, type PeriodClock, type PeriodSlot } from '../lib/period-clock.ts';
 import {
+  createEventWithReminder,
   eventTypeFor,
   kindDefaults,
   kindOfEvent,
+  loadEventAdvance,
   syncEventReminder,
   todoFormFromEvent,
   type EventFormKind,
@@ -44,8 +51,9 @@ const KINDS: readonly EventFormKind[] = ['todo', 'homework', 'exam', 'lab'];
 const KIND_NAME: Record<EventFormKind, string> = { todo: '待办', homework: '作业', exam: '考试', lab: '实验' };
 /** 新建时没给提醒：与表单默认一样提前 30 分钟 */
 const DEFAULT_ADVANCE = 30;
-const MAX_ADVANCE = 30 * 24 * 60;
-const MAX_PERIOD = 20;
+/** 与待办表单里最长的一项一致：提前 1 周 */
+const MAX_ADVANCE = 7 * 24 * 60;
+const MAX_PERIOD = MAX_PERIODS;
 
 /** 写入前的完整字段，与待办表单的状态一一对应。 */
 export interface EventDraftFields {
@@ -71,11 +79,24 @@ export interface EventDraftFields {
   dayOfWeek: number | null;
 }
 
+/** 起止钟点：自定义时间优先，实验按节次取作息表；只有一个时刻的返回 null。 */
+function clockOf(fields: EventDraftFields, slots: readonly PeriodSlot[]): PeriodClock | null {
+  if (fields.startTime !== null && fields.endTime !== null) return { startTime: fields.startTime, endTime: fields.endTime };
+  if (fields.kind !== 'lab' || fields.periodStart === null) return null;
+  return periodClockOf(slots, fields.periodStart, fields.periodEnd ?? fields.periodStart);
+}
+
 /** 表单字段 → events 列（snake_case），新建与修改共用。 */
-export function eventColumnsOf(fields: EventDraftFields, semesterId: string, timeZone: string): Record<string, unknown> {
+export function eventColumnsOf(
+  fields: EventDraftFields,
+  semesterId: string,
+  timeZone: string,
+  slots: readonly PeriodSlot[] = [],
+): Record<string, unknown> {
   const custom = fields.startTime !== null && fields.endTime !== null;
-  const startAt = dateWallClockToEpoch(fields.date, custom ? (fields.startTime as string) : fields.time, timeZone);
-  const endAt = custom ? dateWallClockToEpoch(fields.date, fields.endTime as string, timeZone) : null;
+  const clock = clockOf(fields, slots);
+  const startAt = dateWallClockToEpoch(fields.date, clock?.startTime ?? fields.time, timeZone);
+  const endAt = clock === null ? null : dateWallClockToEpoch(fields.date, clock.endTime, timeZone);
   const isLab = fields.kind === 'lab';
   const isExam = fields.kind === 'exam';
   const linked = !isExam && fields.courseId !== null;
@@ -106,7 +127,7 @@ export function eventColumnsOf(fields: EventDraftFields, semesterId: string, tim
 }
 
 /** 列 → createEvent 的输入（camelCase）。 */
-function createInputOf(columns: Record<string, unknown>, userId: string): Parameters<typeof createEvent>[1] {
+function createInputOf(columns: Record<string, unknown>, userId: string): CreateEventInput {
   return {
     userId,
     type: columns['type'] as EventRow['type'],
@@ -158,9 +179,13 @@ interface EventWrite {
   fields: EventDraftFields;
   /** undefined 不动提醒；-1 删除提醒 */
   advance: number | undefined;
-  /** 修改时的原条目 */
-  row: EventRow | null;
   courseName: string | null;
+  slots: readonly PeriodSlot[];
+}
+
+/** 修改前的样子：预览逐项对比，保存时沿用没改的列。 */
+interface EventUpdate extends EventWrite {
+  before: { row: EventRow; fields: EventDraftFields; advance: number | null; courseName: string | null };
 }
 
 async function courseNameOf(context: AiCoreContext, semester: SemesterRow, courseId: string | null): Promise<string | null> {
@@ -220,20 +245,81 @@ function isoWeekday(date: string): number {
   return day === 0 ? 7 : day;
 }
 
-function describe(write: EventWrite): string {
-  const { fields } = write;
-  const custom = fields.startTime !== null && fields.endTime !== null;
-  const when = `${fields.date} ${custom ? `${fields.startTime}-${fields.endTime}` : fields.time}`;
-  const course = write.courseName === null ? '' : `，关联「${write.courseName}」`;
-  const place = fields.location === null || (fields.kind !== 'exam' && fields.kind !== 'lab') ? '' : `，${fields.location}`;
-  const periods = fields.kind === 'lab' ? `，第 ${fields.periodStart}-${fields.periodEnd} 节` : '';
-  const advance = write.advance === undefined ? '' : write.advance < 0 ? '，不提醒' : `，提前 ${write.advance} 分钟提醒`;
-  return `${KIND_NAME[fields.kind]}「${fields.title}」${when}${periods}${place}${course}${advance}`;
+const WEEKDAY = (day: number | null): string => WEEKDAY_LABELS[(day ?? 1) - 1] ?? '';
+
+function advanceText(minutes: number | null): string {
+  if (minutes === null || minutes < 0) return '不提醒';
+  return minutes === 0 ? '准时提醒' : `提前 ${minutes} 分钟提醒`;
 }
 
-async function writeReminder(context: AiCoreContext, eventId: string, advance: number | undefined): Promise<void> {
-  if (advance === undefined) return;
-  await syncEventReminder(context.storage, context.userId, eventId, advance);
+function whenText(fields: EventDraftFields, slots: readonly PeriodSlot[]): string {
+  const clock = clockOf(fields, slots);
+  if (clock !== null) return `${clock.startTime}-${clock.endTime}`;
+  return fields.time;
+}
+
+/** 新建预览：把要写入的内容都列出来，开关只列与类型默认不同的。 */
+function describe(write: EventWrite): string {
+  const { fields } = write;
+  const defaults = kindDefaults(fields.kind);
+  const isLab = fields.kind === 'lab';
+  const isExam = fields.kind === 'exam';
+  const parts = [`${KIND_NAME[fields.kind]}「${fields.title}」${fields.date} ${whenText(fields, write.slots)}`];
+  if (isLab) {
+    parts.push(`第 ${fields.periodStart}-${fields.periodEnd} 节`);
+    if (fields.weeks !== null) parts.push(`${describeWeeks(weeksToMask(fields.weeks))} ${WEEKDAY(fields.dayOfWeek)}重复`);
+  }
+  if (fields.location !== null && (isExam || isLab)) parts.push(fields.location);
+  if (fields.seatNo !== null && isExam) parts.push(`座位号 ${fields.seatNo}`);
+  if (write.courseName !== null) parts.push(`关联「${write.courseName}」`);
+  if (fields.note !== null) parts.push(`备注「${fields.note}」`);
+  if (fields.countdown !== defaults.countdown) parts.push(fields.countdown ? '显示倒计时' : '不显示倒计时');
+  if (fields.manualDone !== defaults.manualDone) parts.push(fields.manualDone ? '手动标记完成' : '到时间自动完成');
+  if (fields.showInTimetable && !isLab) parts.push('显示在课表上');
+  if (write.advance !== undefined) parts.push(advanceText(write.advance));
+  return parts.join('，');
+}
+
+/** 修改预览的一行行：字段名 → 写入后实际生效的值；不适用于该类型的字段为「无」。 */
+function effectiveValues(
+  fields: EventDraftFields,
+  courseName: string | null,
+  advance: number | null,
+  slots: readonly PeriodSlot[],
+): ReadonlyArray<readonly [string, string]> {
+  const isLab = fields.kind === 'lab';
+  const isExam = fields.kind === 'exam';
+  const text = (value: string | null): string => (value === null || value === '' ? '无' : value);
+  const flag = (value: boolean): string => (value ? '开' : '关');
+  return [
+    ['类型', KIND_NAME[fields.kind]],
+    ['标题', fields.title],
+    ['日期', fields.date],
+    ['时间', whenText(fields, slots)],
+    ['节次', isLab ? `第 ${fields.periodStart}-${fields.periodEnd} 节` : '无'],
+    ['重复', isLab && fields.weeks !== null ? `${describeWeeks(weeksToMask(fields.weeks))} ${WEEKDAY(fields.dayOfWeek)}` : '不重复'],
+    ['关联课程', text(isExam ? null : courseName)],
+    ['地点', text(isExam || isLab ? fields.location : null)],
+    ['座位号', text(isExam ? fields.seatNo : null)],
+    ['备注', text(fields.note)],
+    ['倒计时', flag(fields.countdown)],
+    ['手动标记完成', flag(fields.manualDone)],
+    ['显示在课表上', flag(isLab || fields.showInTimetable)],
+    ['提醒', advanceText(advance)],
+  ];
+}
+
+/** 修改预览：逐项列出「原值 → 新值」，没变的不列。 */
+function describeUpdate(write: EventUpdate): string {
+  const { before } = write;
+  const old = effectiveValues(before.fields, before.courseName, before.advance, write.slots);
+  const next = effectiveValues(write.fields, write.courseName, write.advance ?? before.advance, write.slots);
+  const changes = next.flatMap(([name, value], index) => {
+    const previous = old[index]?.[1] ?? '';
+    return previous === value ? [] : [`${name} ${previous} → ${value}`];
+  });
+  const head = `修改${KIND_NAME[before.fields.kind]}「${before.fields.title}」`;
+  return changes.length === 0 ? `${head}：没有改动` : `${head}：${changes.join('；')}`;
 }
 
 export const createEventAction = defineAction<AiCoreContext, EventWrite>({
@@ -271,13 +357,12 @@ export const createEventAction = defineAction<AiCoreContext, EventWrite>({
     const fields = overlay(base, args, semester);
     const courseName = await courseNameOf(context, semester, fields.kind === 'exam' ? null : fields.courseId);
     const advance = optInt(args, 'advanceMinutes', -1, MAX_ADVANCE) ?? DEFAULT_ADVANCE;
-    return { semester, fields, advance, row: null, courseName };
+    return { semester, fields, advance, courseName, slots: await listTimeSlots(context.storage, semester.id) };
   },
   preview: (write) => `新建${describe(write)}`,
   async run(write, context) {
-    const columns = eventColumnsOf(write.fields, write.semester.id, context.timeZone);
-    const created = await createEvent(context.storage, createInputOf(columns, context.userId));
-    if (write.advance !== undefined && write.advance >= 0) await writeReminder(context, String(created['id']), write.advance);
+    const columns = eventColumnsOf(write.fields, write.semester.id, context.timeZone, write.slots);
+    await createEventWithReminder(context.storage, createInputOf(columns, context.userId), write.advance ?? DEFAULT_ADVANCE);
     return `已新建${KIND_NAME[write.fields.kind]}「${write.fields.title}」`;
   },
 });
@@ -289,7 +374,7 @@ async function entryRow(context: AiCoreContext, id: string): Promise<EventRow> {
   return row;
 }
 
-export const updateEventAction = defineAction<AiCoreContext, EventWrite>({
+export const updateEventAction = defineAction<AiCoreContext, EventUpdate>({
   name: 'update_event',
   description: '修改一条待办、作业、考试或实验；只改传了的字段',
   parameters: objectSchema(
@@ -326,16 +411,30 @@ export const updateEventAction = defineAction<AiCoreContext, EventWrite>({
     };
     const fields = overlay(base, args, semester);
     const courseName = await courseNameOf(context, semester, fields.kind === 'exam' ? null : fields.courseId);
-    return { semester, fields, advance: optInt(args, 'advanceMinutes', -1, MAX_ADVANCE), row, courseName };
+    // 原来关联的课程可能已删，只用来显示，查不到不报错
+    const beforeCourse = (await listManagedCourses(context.storage, semester.id)).find((item) => item.id === base.courseId);
+    return {
+      semester,
+      fields,
+      advance: optInt(args, 'advanceMinutes', -1, MAX_ADVANCE),
+      courseName,
+      slots: await listTimeSlots(context.storage, semester.id),
+      before: {
+        row,
+        fields: base,
+        advance: await loadEventAdvance(context.storage, row.id),
+        courseName: beforeCourse?.name ?? null,
+      },
+    };
   },
-  preview: (write) => `修改为${describe(write)}`,
+  preview: describeUpdate,
   async run(write, context) {
-    const row = write.row as EventRow;
-    const columns = eventColumnsOf(write.fields, write.semester.id, context.timeZone);
+    const { row } = write.before;
+    const columns = eventColumnsOf(write.fields, write.semester.id, context.timeZone, write.slots);
     // 非实验沿用原来的性质标签，与表单一致
     if (write.fields.kind !== 'lab') columns['nature'] = row.nature;
     await updateEvent(context.storage, row.id, columns);
-    await writeReminder(context, row.id, write.advance);
+    if (write.advance !== undefined) await syncEventReminder(context.storage, context.userId, row.id, write.advance);
     return `已修改「${write.fields.title}」`;
   },
 });

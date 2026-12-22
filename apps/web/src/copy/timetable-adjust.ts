@@ -140,6 +140,7 @@ export const adjustCopy = {
   pickDate: (label: string) => `请先选择${label}`,
   dateOutOfSemester: (label: string, first: string, last: string) =>
     `${label}不在学期内，请选 ${first} 至 ${last} 之间的日期`,
+  noLessonOnSource: (date: string) => `${date} 没有这节课，请换原日期或课次`,
   pickMoveSource: '请先选课程与要调整的课次',
   pickCancelSource: '请先选课程与要停的课次',
   pickExamSource: '请先选课程与要改成考试的课次',

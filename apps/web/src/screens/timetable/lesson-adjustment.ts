@@ -1,4 +1,4 @@
-import type { EventRow, ManagedCourse } from '@dawn-tick/core';
+import type { EventRow, ManagedCourse, Occurrence } from '@dawn-tick/core';
 import type { LessonCell } from '../../data.ts';
 import { formatPeriodRange } from '../../lib/format.ts';
 import { lessonCopy } from '../../copy/timetable-lesson.ts';
@@ -46,4 +46,47 @@ export function adjustmentEditTarget(event: EventRow, courses: readonly ManagedC
     };
   }
   return null;
+}
+
+/** 落在这一课次上的调课记录：课次不在原日期时，再调整要改这条记录。原位置上的课返回 undefined。 */
+export function moveRecordOf(
+  reschedules: readonly EventRow[],
+  lesson: Pick<Occurrence, 'scheduleId' | 'date' | 'periodStart'>,
+): EventRow | undefined {
+  return reschedules.find(
+    (row) =>
+      row.type === 'reschedule' &&
+      row.action === 'move' &&
+      row.ref_schedule_id === lesson.scheduleId &&
+      row.new_date === lesson.date &&
+      (row.new_period_start === null || row.new_period_start === lesson.periodStart),
+  );
+}
+
+/**
+ * 调课弹窗的预设目标：没调过的课次原样预填；已停课、调走或调来的课次改原来那条记录，
+ * 原日期取记录里的，保存时替换。`drop` 是拖动落点。
+ */
+export function adjustTargetOf(
+  cell: Pick<LessonCell, 'scheduleId' | 'courseId' | 'name' | 'periodStart' | 'periodEnd' | 'adjustId'>,
+  date: string,
+  source: { reschedules: readonly EventRow[]; courses: readonly ManagedCourse[] },
+  drop?: { date: string; periodStart: number },
+): AdjustTarget {
+  const record = cell.adjustId === undefined ? undefined : source.reschedules.find((row) => row.id === cell.adjustId);
+  const editing = record === undefined ? null : adjustmentEditTarget(record, source.courses);
+  if (editing !== null) {
+    if (drop === undefined) return editing;
+    const periodEnd = drop.periodStart + (cell.periodEnd - cell.periodStart);
+    return { ...editing, mode: 'move', drop: { ...drop, periodEnd } };
+  }
+  return {
+    scheduleId: cell.scheduleId,
+    courseId: cell.courseId,
+    courseName: source.courses.find((course) => course.id === cell.courseId)?.name ?? cell.name,
+    date,
+    periodStart: cell.periodStart,
+    periodEnd: cell.periodEnd,
+    ...(drop === undefined ? {} : { drop }),
+  };
 }

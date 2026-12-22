@@ -15,6 +15,8 @@ export const lessonCopy = {
   deleteScheduleTitle: '删除排课',
   deleteScheduleConfirm: '确认删除',
   scheduleDeleted: '已删除排课',
+  scheduleDeleteWhat: '删除排课',
+  courseDeleteWhat: '删除课程',
   deleteCourseTitle: '删除课程',
   deleteCourseConfirm: '确认删除',
   schedulesPart: '排课',
