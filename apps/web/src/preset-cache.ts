@@ -1,10 +1,12 @@
 /** 预设缓存：下载结果写 app_meta，下次启动校验后套用，坏缓存回退内置。 */
 import {
+  type HolidayYear,
   type Storage,
   type SystemConfig,
   type TimetablePreset,
   effectivePresetVersion,
   setPresetOverride,
+  validateHolidays,
   validateSystems,
   validateTimetables,
 } from '@dawn-tick/core';
@@ -55,7 +57,14 @@ export async function cacheSnapshotContent(
   try {
     const timetables = validateTimetables(snapshot.sources?.timetables);
     const systems = validateSystems(snapshot.sources?.systems);
-    await writeCachedPresetContent(storage, { version: snapshot.version, timetables, systems });
+    // 0.3.0 之前的快照没有放假安排
+    const holidays = snapshot.sources.holidays === undefined ? undefined : validateHolidays(snapshot.sources.holidays);
+    await writeCachedPresetContent(storage, {
+      version: snapshot.version,
+      timetables,
+      systems,
+      ...(holidays === undefined ? {} : { holidays }),
+    });
     return { ok: true };
   } catch (cause: unknown) {
     return { ok: false, reason: errorMessage(cause) };
@@ -97,6 +106,8 @@ export interface CachedPresetContent {
   version: string;
   timetables: TimetablePreset[];
   systems: SystemConfig[];
+  /** 缺省时沿用内置放假安排 */
+  holidays?: HolidayYear[];
 }
 
 /** 解析并校验一段正文；缺失或不合法返回 null（调用方据此回退内置）。 */
@@ -143,7 +154,9 @@ export async function resolveCachedPresetContent(
   const timetables = parseContentOrNull(validateTimetables, record['timetables']);
   const systems = parseContentOrNull(validateSystems, record['systems']);
   if (timetables === null || systems === null) return null;
-  return { version, timetables, systems };
+  if (record['holidays'] === undefined) return { version, timetables, systems };
+  const holidays = parseContentOrNull(validateHolidays, record['holidays']);
+  return holidays === null ? null : { version, timetables, systems, holidays };
 }
 
 /** 启动套用的结果：`applied` 为真表示本次进程内已切到缓存预设。 */
@@ -177,9 +190,13 @@ export async function applyCachedPreset(storage: Storage): Promise<AppliedPreset
       };
     }
 
+    // 先清空：没给的部分回到内置，不沿用上一次的覆盖
+    setPresetOverride(null);
     const result = setPresetOverride({
       timetables: content.timetables,
       systems: content.systems,
+      // 旧版应用存的正文没有放假安排，从同版本快照补取
+      holidays: content.holidays ?? source.snapshot.sources.holidays,
       version: source.version,
     });
     if (!result.applied) {

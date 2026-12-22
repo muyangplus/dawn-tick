@@ -7,7 +7,13 @@ import {
   BUILTIN_SYSTEMS,
   BUILTIN_TIMETABLES,
 } from './builtin.ts';
-import { validateSystems, validateTimetables, type SystemConfig, type TimetablePreset } from './validate.ts';
+import {
+  validateSystems,
+  validateTimetables,
+  type HolidayYear,
+  type SystemConfig,
+  type TimetablePreset,
+} from './validate.ts';
 
 /**
  * 快照里的一个源文件条目：id 是源 id，sha256 是该源内容的哈希。
@@ -41,6 +47,8 @@ export interface PresetSnapshotSourceFile
 export interface PresetSnapshotSources {
   timetables: PresetSnapshotSourceFile[];
   systems: PresetSnapshotSourceFile[];
+  /** 放假安排正文，0.3.0 起提供 */
+  holidays?: HolidayYear[];
   adapters?: Record<string, string>;
 }
 
