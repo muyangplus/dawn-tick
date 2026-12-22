@@ -232,7 +232,7 @@ export async function handleLanRequest(
 
 /** 鉴权成功后的令牌快照：`lastUsedAt` 记为本次请求时间。 */
 function touched(context: LanServerContext, auth: TokenCheck, now: number): TrustedToken[] {
-  return auth.record === null ? [...context.tokens] : touchTrustedToken(context.tokens, auth.record.tokenHash, now);
+  return auth.record === null ? [...context.tokens] : touchTrustedToken(context.tokens, auth.tokenHash ?? auth.record.tokenHash, now);
 }
 
 /** 响应成功才带上新令牌快照；错误回复保持原样。 */
@@ -269,7 +269,7 @@ async function handlePair(
   };
 }
 
-/** 用现有令牌换新令牌：旧哈希立即作废，有效期从本次刷新起重新计算。 */
+/** 用现有令牌换新令牌：旧令牌留到新令牌第一次使用，有效期从本次刷新起重新计算。 */
 function handleRefresh(
   context: LanServerContext,
   request: LanHttpRequest,
@@ -279,7 +279,13 @@ function handleRefresh(
   if (!auth.ok || auth.record === null) {
     return errorReply(401, 'unauthorized', auth.error ?? lanSyncCopy.pairingInvalid);
   }
-  const rotated = rotateTrustedToken(context.tokens, auth.record, now);
+  const rotated = rotateTrustedToken(
+    context.tokens,
+    auth.record,
+    now,
+    undefined,
+    auth.tokenHash ?? undefined,
+  );
   return {
     status: 200,
     body: JSON.stringify({

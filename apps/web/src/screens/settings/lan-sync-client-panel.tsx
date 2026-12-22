@@ -21,6 +21,7 @@ import {
   markLanSessionSynced,
   rememberLanPairing,
 } from '../../lan-sync-pairing-store.ts';
+import { sessionMatchesPairing } from '../../lan-pairings.ts';
 import { LanAutoPanel } from './lan-sync-auto-panel.tsx';
 import { LanDiscoveryPanel } from './lan-sync-discovery-panel.tsx';
 import { LanSyncDevicesPanel } from './lan-sync-devices-panel.tsx';
@@ -336,13 +337,13 @@ export function LanSyncClientPanel({
         onChanged={onChanged}
         onNote={note}
         onRepair={repairPairing}
-        onTokenRefreshed={(id, token, expiresAt) => {
+        onTokenRefreshed={(pairing, token, expiresAt) => {
           const current = client.session;
-          if (current === null) return;
-          if (`${current.peer.host}:${current.peer.port}` !== id) return;
+          if (current === null || !sessionMatchesPairing(current, pairing)) return;
           dispatch({
             type: 'refresh',
             token,
+            peer: { host: pairing.host, port: pairing.port },
             expiresAt: expiresAt > 0 ? expiresAt : current.expiresAt,
           });
         }}

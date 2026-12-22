@@ -8,7 +8,7 @@ import type { LanSession } from './lan-sync-client.ts';
 import { scanLanPeers } from './lan-sync-discovery.ts';
 import {
   createLanPairing,
-  findLanPairingByPeer,
+  findLanPairingBySession,
   markLanPairingDiscoveryName,
   markLanPairingSynced,
   parseLanPairings,
@@ -40,6 +40,26 @@ export interface LanLocalStorage {
 export interface LanPairingStore {
   load(): Promise<LanPairing[]>;
   save(pairings: readonly LanPairing[]): Promise<void>;
+}
+
+let writes: Promise<unknown> = Promise.resolve();
+
+/**
+ * 读出最新列表、改完再写回；多处写入依次执行，互不覆盖。
+ * `change` 返回原数组表示没有变化，不写存储。返回写入后的列表。
+ */
+export function updateLanPairings(
+  store: LanPairingStore,
+  change: (current: LanPairing[]) => LanPairing[],
+): Promise<LanPairing[]> {
+  const task = writes.then(async () => {
+    const current = await store.load();
+    const next = change(current);
+    if (next !== current) await store.save(next);
+    return next;
+  });
+  writes = task.catch(() => undefined);
+  return task;
 }
 
 function localStore(local: LanLocalStorage | null): LanPairingStore | null {
@@ -83,8 +103,8 @@ export function createLanPairingStore(
     return {
       async load() {
         const fromLocal = await localBacked.load();
-        if (fromLocal.length > 0) return fromLocal;
-        // localStorage 为空时读一次 app_meta：兼容从桌面/安卓带过来的数据
+        // 从没写过 localStorage 时读 app_meta：兼容从桌面/安卓带过来的数据；移除到空列表不算
+        if (fromLocal.length > 0 || hasLocalPairings(local)) return fromLocal;
         return readMetaPairings(storage);
       },
       async save(pairings) {
@@ -100,6 +120,14 @@ export function createLanPairingStore(
       });
     },
   };
+}
+
+function hasLocalPairings(local: LanLocalStorage | null): boolean {
+  try {
+    return local !== null && local.getItem(LAN_PAIRINGS_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
 async function readMetaPairings(storage: Storage): Promise<LanPairing[]> {
@@ -156,26 +184,29 @@ export async function rememberLanPairing(
     ...(deviceId === undefined ? {} : { deviceId }),
     now,
   });
-  const next = upsertLanPairing(await store.load(), pairing);
-  const saved =
-    next.find((item) => item.deviceId === pairing.deviceId) ??
-    next.find((item) => item.host === session.peer.host && item.port === session.peer.port);
-  await store.save(
-    saved === undefined || found === null
+  await updateLanPairings(store, (current) => {
+    const next = upsertLanPairing(current, pairing);
+    const saved =
+      next.find((item) => item.deviceId === pairing.deviceId) ??
+      next.find((item) => item.host === session.peer.host && item.port === session.peer.port);
+    return saved === undefined || found === null
       ? next
-      : markLanPairingDiscoveryName(next, saved.id, found.name),
-  );
+      : markLanPairingDiscoveryName(next, saved.id, found.name);
+  });
 }
 
-/** 同步成功：按「最近地址」找回记录并回写 `lastSyncAt` / `lastSeen`；未保存返回 false。 */
+/** 同步成功：按令牌（其次地址）找回记录并回写 `lastSyncAt` / `lastSeen`；未保存返回 false。 */
 export async function markLanSessionSynced(
   store: LanPairingStore,
   session: LanSession,
   now = Date.now(),
 ): Promise<boolean> {
-  const existing = await store.load();
-  const target = findLanPairingByPeer(existing, session.peer);
-  if (target === null) return false;
-  await store.save(markLanPairingSynced(existing, target.id, now));
-  return true;
+  let matched = false;
+  await updateLanPairings(store, (current) => {
+    const target = findLanPairingBySession(current, session);
+    if (target === null) return current;
+    matched = true;
+    return markLanPairingSynced(current, target.id, now);
+  });
+  return matched;
 }

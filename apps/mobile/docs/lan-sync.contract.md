@@ -131,12 +131,15 @@
    明文令牌只在 `/pair` 与 `/pair/refresh` 的响应里出现一次。
 4. 已配对设备不再受「同时只有一个会话」限制：服务端可保存多条可信令牌，
    重新生成配对码后可再配对新设备。配对码仍是一次性的。
-5. `POST /pair/refresh` 用现有令牌换新令牌并**顺延 180 天**；旧哈希立即作废。
+5. `POST /pair/refresh` 用现有令牌换新令牌并**顺延 180 天**。请求所带的旧令牌
+   保留到新令牌第一次使用（`/export`、`/import`、`/pair/refresh` 任一请求带上它）：刷新响应丢失时，
+   客户端用旧令牌再刷新一次即可，不必重新配对；未送达的那枚新令牌随之作废。
    客户端在页面打开、`online` 事件与每 30 秒自动调用它做重连探测。
 6. `POST /pair/revoke` 吊销当前令牌（设备页「移除」时调用）；成功返回
-   `{"revoked":true}`，之后该令牌的请求一律 401。
+   `{"revoked":true}`，之后该设备的新旧令牌一律 401。
 7. 服务端可信令牌列表持久化在 `app_meta` 键 **`lan_trusted_tokens_v1`**：
-   `{ tokenHash, name, createdAt, lastUsedAt, expiresAt }[]`；服务端启动（开启配对）时加载，
+   `{ tokenHash, previousHash?, name, createdAt, lastUsedAt, expiresAt }[]`；`previousHash` 是上述保留的
+   旧令牌哈希，没有时省略。服务端启动（开启配对）时加载，
    鉴权成功会刷新 `lastUsedAt`。到期令牌在配对/刷新时顺手清理。
 8. 客户端配对记录持久化：`app_meta` 键 **`lan_pairings_v1`**，Web 端降级到
    `localStorage` 键 `dt.lan.pairings.v1`：
@@ -238,7 +241,7 @@ dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=123456&name=PC&device
 ### 5.2 `POST /pair/refresh`
 
 请求：空 JSON 或 `{"schemaVersion":1}`，鉴权 `Bearer <token>`。
-成功 200：`{"token":"<新 32 hex>","expiresAt":<now+180d>,"schemaVersion":1}`；旧令牌立即失效。
+成功 200：`{"token":"<新 32 hex>","expiresAt":<now+180d>,"schemaVersion":1}`；旧令牌在新令牌第一次使用后失效。
 失败 401（缺失、无效或过期）。
 
 ### 5.3 `POST /pair/revoke`
@@ -346,6 +349,8 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
   （同名设备按 `host:port` 覆盖），拉取/推送成功更新 `lastSyncAt`。
 - 触发探测：组件挂载、列表变化、浏览器 `online` 事件、每 **30 秒**
   （`LAN_RECONNECT_INTERVAL_MS`）。探测 = `POST /pair/refresh`。
+- 同一条配对同时只发一次探测，其余调用等同一结果；探测用的令牌从持久化里取最新值，
+  换到的新令牌在探测结束前写回，期间被移除的记录不写回。当前会话按令牌（其次地址）认回同一台。
 - 在线：换新令牌并写入持久化，显示「在线」；[立即同步] 再拉取全部范围并合并。
 - 离线：显示「离线，仍在重试」，**不删除配对**；断网恢复后下一次探测自动回到在线。
 - 401：显示「配对已失效，可移除后重新配对」；不自动删除，避免误删用户数据。
@@ -392,6 +397,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 | `apps/web/src/components/scan/` | 通用扫码 UI：工具区图标入口、相机覆盖层、文本结果面板（显示 / 复制 / 关闭） |
 | `apps/web/src/lan-pair-scan.ts` | 配对面板沿用的扫码入口，转发到 `lib/scan.ts`（保留旧名字） |
 | `apps/web/src/lan-pairings.ts` | 客户端配对持久化（meta/localStorage）、自动重连状态机与探测 |
+| `apps/web/src/lan-sync-probe.ts` | 已保存配对的探测：同一配对合并并发、换到的令牌先落盘 |
 | `apps/web/src/lan-trust-store.ts` | 服务端可信令牌读写 `lan_trusted_tokens_v1`（只存哈希） |
 | `apps/web/src/lan-sync-payload.ts` | 信封编解码、`importBackup` 应用与 `handleLanRequest`（服务端纯函数） |
 | `apps/web/src/lan-sync.ts` | 服务端生命周期（开/停监听、轮询、回写、运行时令牌） |
@@ -435,7 +441,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 - 二维码与标准链接包含配对码，只在开配对期间展示；拍照/截屏风险由用户自行控制。
 - 监听 socket 绑定通配地址，但**逐请求校验来源地址**；只接受局域网目标（客户端侧同样校验）。
 - 配对设备可长期访问本机同步接口（180 天），可在「已配对设备」里随时移除；
-  移除会调 `/pair/revoke`，服务端删除哈希后旧令牌立即 401。
+  移除会调 `/pair/revoke`，服务端删除整条记录（含 `previousHash`）后该设备立即 401。
 - 桌面局域网 HTTP 由原生 `TcpStream` 直连，**不读取系统代理设置**，也不跟随重定向、
   不带 cookie：请求不会被代理或第三方看到；目标必须是局域网 IPv4。
 - 请求体 5MB / 响应体 20MB / 每请求 10 秒处理窗口 / 队列 32 条。
