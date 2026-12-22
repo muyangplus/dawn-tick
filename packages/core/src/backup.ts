@@ -205,6 +205,35 @@ const STORE_LABEL: Partial<Record<StoreName, string>> = {
   events: '条目',
 };
 
+/**
+ * 让每个用户恰好有一个当前学期：取候选里第一个还在的，其余取消。
+ * 本次写入的行沿用来源的 updated_at；只改了当前标记的已有行按 `now` 记，返回这类被设为当前的行数。
+ */
+async function switchActiveSemesters(
+  storage: Storage,
+  candidates: ReadonlyMap<string, readonly string[]>,
+  written: ReadonlySet<string>,
+  now: number,
+): Promise<number> {
+  const semesters = storage.collection<Record<string, unknown>>('semesters');
+  const alive = (await semesters.getAll()).filter((row) => (row['deleted_at'] ?? null) === null);
+  const flip = async (row: Record<string, unknown>, active: 0 | 1): Promise<void> => {
+    const stamp = written.has(String(row['id'])) ? {} : { updated_at: now };
+    await semesters.put({ ...row, is_active: active, dirty: 1, ...stamp });
+  };
+  let activated = 0;
+  for (const [user, ids] of candidates) {
+    const own = alive.filter((row) => row['user_id'] === user);
+    const target = ids.map((id) => own.find((row) => row['id'] === id)).find((row) => row !== undefined);
+    if (target === undefined) continue;
+    for (const row of own) if (row !== target && row['is_active'] === 1) await flip(row, 0);
+    if (target['is_active'] === 1) continue;
+    await flip(target, 1);
+    if (!written.has(String(target['id']))) activated += 1;
+  }
+  return activated;
+}
+
 /** 逐行校验后写入；非法行计入 skipped 并给出警告，不中断整体导入。 */
 export async function importBackup(
   storage: Storage,
@@ -263,24 +292,23 @@ export async function importBackup(
 
   // 当前学期冲突：每个用户只能有一个当前学期
   const choice = options.activeSemester ?? (mode === 'merge' || mode === 'skip' ? 'keep-local' : 'use-incoming');
-  const incomingActive = allowed.has('semesters')
-    ? (payload.stores.semesters ?? []).filter(
-        (raw): raw is Record<string, unknown> =>
-          typeof raw === 'object' && raw !== null && (raw as Record<string, unknown>)['is_active'] === 1,
-      )
-    : [];
-  const demote = new Set<string>();
-  if (incomingActive.length > 0) {
-    const semesters = storage.collection<Record<string, unknown>>('semesters');
-    for (const local of await semesters.getAll()) {
-      if (local['deleted_at'] !== null || local['is_active'] !== 1) continue;
-      const clash = incomingActive.find((row) => row['user_id'] === local['user_id'] && row['id'] !== local['id']);
-      if (clash === undefined) continue;
-      if (choice === 'use-incoming') {
-        await semesters.put({ ...local, is_active: 0, updated_at: now, dirty: 1 });
-      } else {
-        demote.add(String(clash['id']));
-      }
+  const localActive = new Set<string>();
+  /** 每个用户按先后顺序的当前学期候选：前面的存在且未删就用它 */
+  const activeCandidates = new Map<string, string[]>();
+  const incomingSemesters = payload.stores.semesters;
+  if (allowed.has('semesters') && Array.isArray(incomingSemesters)) {
+    const activeIds = (rows: readonly unknown[]): Array<[user: string, id: string]> =>
+      rows.flatMap((raw): Array<[string, string]> => {
+        if (typeof raw !== 'object' || raw === null) return [];
+        const row = raw as Record<string, unknown>;
+        if (row['is_active'] !== 1 || (row['deleted_at'] ?? null) !== null) return [];
+        return [[String(row['user_id']), String(row['id'])]];
+      });
+    const local = activeIds(await storage.collection<Record<string, unknown>>('semesters').getAll());
+    const incoming = activeIds(incomingSemesters);
+    for (const [, id] of local) localActive.add(id);
+    for (const [user, id] of choice === 'use-incoming' ? [...incoming, ...local] : [...local, ...incoming]) {
+      activeCandidates.set(user, [...(activeCandidates.get(user) ?? []), id]);
     }
   }
 
@@ -332,7 +360,10 @@ export async function importBackup(
         warnings.push(`${store}: 缺少 id`);
         continue;
       }
-      if (store === 'semesters' && demote.has(id)) row = { ...row, is_active: 0 };
+      // 当前学期先维持本机原状，整表写完再统一切换：中途不会撞唯一索引，也不会被较新的行顺带取消
+      if (store === 'semesters' && (row['is_active'] === 0 || row['is_active'] === 1)) {
+        row = { ...row, is_active: localActive.has(id) ? 1 : 0 };
+      }
       const existing = existingById.get(id);
       if (existing !== undefined) {
         if (mode === 'skip') {
@@ -364,6 +395,10 @@ export async function importBackup(
     }
     if (accepted.length > 0) await collection.putMany(accepted);
     imported += accepted.length;
+    if (store === 'semesters') {
+      const written = new Set(accepted.map((row) => String(row['id'])));
+      imported += await switchActiveSemesters(storage, activeCandidates, written, now);
+    }
   }
 
   if (includeSettings) {
