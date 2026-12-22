@@ -1,6 +1,6 @@
 // 用户、学期与节次表。
 import { DEFAULT_TIME_ZONE } from '../time.ts';
-import { MAX_PERIODS, PERIOD_DURATION_MAX, parseClock, periodClock, periodEndMinutes, sectionOf } from '../timetable.ts';
+import { MAX_PERIODS, parseClock, periodClock, periodEndMinutes, sectionOf } from '../timetable.ts';
 import type { Storage } from '../storage.ts';
 import type { PeriodSection } from '../types.ts';
 import {
@@ -181,22 +181,7 @@ export async function appendTimeSlot(
   });
 }
 
-/**
- * 改后的起止时间是否可写。起止一起给时要求下课晚于上课；
- * 只给一端时另一端可能随后才改（如把上午的一节挪到晚上，先改开始），只拦下确定过零点的写法。
- */
-function assertPeriodEdit(row: Row, changes: { startTime?: string; endTime?: string }): void {
-  const startTime = changes.startTime ?? String(row['start_time']);
-  const endTime = changes.endTime ?? String(row['end_time']);
-  const periodNo = Number(row['period_no']);
-  const paired = changes.startTime !== undefined && changes.endTime !== undefined;
-  const crosses =
-    parseClock(endTime) <= parseClock(startTime) &&
-    periodEndMinutes(startTime, endTime) - parseClock(startTime) <= PERIOD_DURATION_MAX;
-  if (paired || crosses) assertPeriodOrder(periodNo, startTime, endTime);
-}
-
-/** 修改单节课次的时间；用于大课间等个别调整。 */
+/** 修改单节课次的时间；用于大课间等个别调整。只给一端时与库里的另一端一起校验，跨度大的改动要两端一起给。 */
 export async function updateTimeSlot(
   storage: Storage,
   id: string,
@@ -218,7 +203,13 @@ export async function updateTimeSlot(
   const existing = await storage.collection<Row>('time_slots').get(id);
   if (existing === undefined) throw new Error(`time_slots 不存在: ${id}`);
   if (Object.keys(patchRow).length === 0) return existing;
-  if (changes.startTime !== undefined || changes.endTime !== undefined) assertPeriodEdit(existing, changes);
+  if (changes.startTime !== undefined || changes.endTime !== undefined) {
+    assertPeriodOrder(
+      Number(existing['period_no']),
+      changes.startTime ?? String(existing['start_time']),
+      changes.endTime ?? String(existing['end_time']),
+    );
+  }
   return patch(ctx, 'time_slots', id, patchRow);
 }
 
