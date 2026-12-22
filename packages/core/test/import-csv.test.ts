@@ -156,3 +156,40 @@ test('周次或节次写了却认不出时给出提示', () => {
   assert.equal(period.slots.length, 0);
   assert.ok(period.warnings.some((item) => item.includes('晚自习')), period.warnings.join('；'));
 });
+
+/** 1..n 或 from..to 的连续周次。 */
+function weekSpan(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_item, index) => from + index);
+}
+
+test('同一门课前后半学期节次不同：各成一条排课', () => {
+  const { slots } = mondayCell('物理\n1-8周(3-4节)\n9-16周(5-6节)\n张三', '3-4节');
+  assert.deepEqual(
+    slots.map((slot) => [slot.name, slot.periodStart, slot.periodEnd, slot.weeks, slot.teacher]),
+    [['物理', 3, 4, weekSpan(1, 8), '张三'], ['物理', 5, 6, weekSpan(9, 16), '张三']],
+  );
+});
+
+test('一格多门课行数对不上时提示核对', () => {
+  const { slots, warnings } = mondayCell('高数\n1-16周\n张三\n体育\n操场\n1-8周');
+  assert.equal(slots[0]?.name, '高数');
+  assert.ok(warnings.some((item) => item.includes('高数') && item.includes('核对')), warnings.join('；'));
+
+  assert.deepEqual(mondayCell('高数\n1-8周\n张三\n体育\n9-16周\n李四').warnings, [], '行数对得上时不提示');
+});
+
+test('周次与课程名写在同一行', () => {
+  const cases: Array<[string, string, number[] | null]> = [
+    ['高等数学(1-8周)\n张三', '高等数学', weekSpan(1, 8)],
+    ['高等数学 1-8周\n张三', '高等数学', weekSpan(1, 8)],
+    ['高等数学（1-7周单）\n张三', '高等数学', [1, 3, 5, 7]],
+    ['大学物理2 1-8周(单)\n张三', '大学物理2', [1, 3, 5, 7]],
+    ['30周年校史\n张三', '30周年校史', null],
+    // 后面另有周次行时，以周次行为准
+    ['周易\n1-8周\n张三', '周易', weekSpan(1, 8)],
+  ];
+  for (const [cell, name, weeks] of cases) {
+    const { slots } = mondayCell(cell);
+    assert.deepEqual(slots.map((slot) => [slot.name, slot.weeks, slot.teacher]), [[name, weeks, '张三']], JSON.stringify(cell));
+  }
+});
