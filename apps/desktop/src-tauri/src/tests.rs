@@ -540,8 +540,8 @@ fn storage_move_stays_when_source_unavailable() {
         let to = temp.join("moved");
         write_marker_db(&default, "stale");
         write_marker_db(&custom, "real");
-        set_storage_path_blocking(custom.to_string_lossy().to_string(), Some(MoveData::Use)).expect("应能保存");
-        assert_eq!(apply_pending_move(), None);
+        // 直接写引导文件：走一次换位置会一直持有该目录的实例锁，Windows 上锁文件开着时目录不能改名
+        assert!(write_json(&storage_config_file(), &StorageConfig { path: custom.to_string_lossy().to_string() }));
         assert_eq!(data_dir(), custom);
 
         set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
