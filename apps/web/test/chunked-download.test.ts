@@ -336,3 +336,82 @@ test('取消：分片下载抛出 DownloadCancelledError，不再继续请求', 
   await assert.rejects(pending, (error: unknown) => error instanceof DownloadCancelledError);
   assert.equal(requests.length, 1, '取消后不再发新请求');
 });
+
+/** 让已排队的 Promise 回调跑完；setImmediate 不受模拟定时器影响。 */
+async function settle(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('B6 慢但一直有数据的分片下载不超时', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const total = MIN_CHUNK_BYTES * 2;
+  const full = bytesOf(total);
+  /** 每片拆成 20 块，由用例逐块放行 */
+  const release: Array<() => void> = [];
+  let requests = 0;
+  const task = downloadChunked({
+    url: 'https://example.com/a.apk',
+    totalBytes: total,
+    concurrency: 2,
+    fetchImpl: (async (_url: unknown, init?: RequestInit) => {
+      requests += 1;
+      const { start, end } = parseRange(rangeHeaders(init) ?? '');
+      const part = full.slice(start, end + 1);
+      const size = Math.ceil(part.length / 20);
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          for (let index = 0; index < 20; index += 1) {
+            release.push(() => {
+              controller.enqueue(part.slice(index * size, (index + 1) * size));
+              if (index === 19) controller.close();
+            });
+          }
+        },
+      });
+      return new Response(body, { status: 206 });
+    }) as typeof fetch,
+  });
+  let failure: unknown = null;
+  task.catch((cause: unknown) => { failure = cause; });
+  await settle();
+  // 每 25 秒来一块，一片共 500 秒：远超整片时限，但从未静默 30 秒
+  while (release.length > 0 && failure === null) {
+    t.mock.timers.tick(25_000);
+    await settle();
+    release.shift()?.();
+    await settle();
+  }
+  assert.deepEqual(await task, full);
+  assert.equal(requests, 2, '两片都没有重试');
+});
+
+test('B6 超过 30 秒没有新数据即失败，请求被中止且不再报进度', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start: (value) => { controller = value; } });
+  let signal: AbortSignal | null | undefined;
+  let reports = 0;
+  const task = downloadChunked({
+    url: 'https://example.com/a.apk',
+    fetchImpl: (async (_url: unknown, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Response(body, { status: 200 });
+    }) as typeof fetch,
+    onProgress: () => { reports += 1; },
+  });
+  const failed = assert.rejects(task, { message: '下载数据超时' });
+  await settle();
+  controller.enqueue(new Uint8Array([1]));
+  await settle();
+  assert.equal(reports, 1);
+  t.mock.timers.tick(31_000);
+  await failed;
+  assert.equal(signal?.aborted, true);
+  try {
+    controller.enqueue(new Uint8Array([2]));
+  } catch {
+    // 流已被取消，写不进去正是预期
+  }
+  await settle();
+  assert.equal(reports, 1);
+});
