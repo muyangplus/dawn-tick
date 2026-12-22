@@ -292,6 +292,7 @@ test('listDocs：递归列出 Markdown，跳过依赖与构建目录', (t) => {
     '.github/pull_request_template.md': '',
     'apps/web/notes.txt': '',
     'node_modules/x/README.md': '[丢](gone.md)',
+    'tmp/x/README.md': '[丢](gone.md)',
     'apps/web/dist/README.md': '',
     'apps/desktop/target/a.md': '',
   });
