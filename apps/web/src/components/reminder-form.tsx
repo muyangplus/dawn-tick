@@ -78,9 +78,10 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     });
   }
 
-  async function remove(): Promise<void> {
-    if (reminderId === null) return;
-    await run({
+  /** 删除单独提醒；取消确认或删除失败返回 false。 */
+  async function remove(): Promise<boolean> {
+    if (reminderId === null) return true;
+    const result = await run({
       scope: 'reminder',
       label: courseReminderCopy.deleting,
       ok: courseReminderCopy.deleted,
@@ -97,6 +98,13 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
         onChanged();
       },
     });
+    return result.ok;
+  }
+
+  /** 切回全局配置要先删掉单独提醒；没删成就把开关拨回来，否则界面与实际生效的提醒对不上。 */
+  async function changeUseGlobal(checked: boolean): Promise<void> {
+    setUseGlobal(checked);
+    if (checked && !(await remove())) setUseGlobal(false);
   }
 
   return (
@@ -109,10 +117,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
         icon={BellRing}
         description={useGlobal ? undefined : courseReminderCopy.customDescription}
         checked={useGlobal}
-        onCheckedChange={(checked) => {
-          setUseGlobal(checked);
-          if (checked && reminderId !== null) void remove();
-        }}
+        onCheckedChange={(checked) => void changeUseGlobal(checked)}
         ariaLabel={courseReminderCopy.useGlobalLabel}
       />
       {!useGlobal && (
