@@ -1,7 +1,7 @@
 /** 设置 → 诊断与维护：诊断日志、预设更新与运行权限。 */
 export const maintenanceCopy = {
   logTitle: '应用诊断日志',
-  logSubtitle: '写入文件的门槛',
+  logSubtitle: '写入日志文件的最低级别',
   viewLogLabel: '查看诊断日志',
   viewLog: '查看日志',
   exportLogLabel: '导出日志文件',

@@ -1,4 +1,6 @@
 /** 选校：学校搜索、筛选、适配徽标，以及按学校套用作息。 */
+import { retryThen } from './common.ts';
+
 export const schoolCopy = {
   /** 选校弹窗 */
   dialogTitle: '选择学校',
@@ -74,7 +76,7 @@ export const schoolCopy = {
   appliedMessageFallback: '该校没有专属作息，已套用通用作息',
   applyFailWhat: '套用失败',
   applyFailReason: '作息没能写入本机',
-  applyFailNext: '请重试；仍失败请重启应用',
+  applyFailNext: retryThen('重启应用'),
   presetBuiltIn: (version: string) => `预设 ${version}（内置）`,
   presetCached: (version: string) => `预设 ${version}（已更新）`,
   slotsNone: '当前没有节次',

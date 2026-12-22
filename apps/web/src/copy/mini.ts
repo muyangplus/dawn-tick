@@ -1,6 +1,8 @@
 /**
  * 悬浮窗文案（mini.html）：标题栏、各样式的空态与倒计时。
  */
+import { retryThen } from './common.ts';
+
 import { appShellCopy } from './app-shell.ts';
 
 export const miniCopy = {
@@ -11,11 +13,11 @@ export const miniCopy = {
   hideAria: '隐藏悬浮窗',
   resizeAria: '调整悬浮窗大小',
 
-  loadFailed: { what: '课表读取失败', reason: '数据暂时读不出来', next: '请稍后重试；仍失败请重启应用' },
+  loadFailed: { what: '课表读取失败', reason: '数据暂时读不出来', next: retryThen('重启应用', '请稍后重试') },
   initFailed: {
     what: '悬浮窗读取失败',
     reason: '无法打开本机数据',
-    next: '请关闭后重新打开悬浮窗；仍失败请重启应用',
+    next: retryThen('重启应用', '请关闭后重新打开悬浮窗'),
   },
   errorHint: '点右上「打开」进入主窗口修复数据',
 

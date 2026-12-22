@@ -1,6 +1,8 @@
 /** 调课弹窗：五种调课操作、各自的字段，以及计划校验的提示。 */
 
-const RETRY_NEXT = '请重试；仍失败请重新打开调课弹窗';
+import { retryThen, overlapKept } from './common.ts';
+
+const RETRY_NEXT = retryThen('重新打开调课弹窗');
 
 export const adjustCopy = {
   title: '调课',
@@ -32,7 +34,7 @@ export const adjustCopy = {
   descriptionExtra: '只加这一次，可在课程管理里删除',
   fallbackCourseName: '课程',
 
-  overlapToast: (name: string, range: string) => `与「${name}」${range}重叠，两门课都已保留`,
+  overlapToast: overlapKept,
 
   weeklyBusy: '正在改为每周…',
   weeklyDone: (weekday: string, range: string) => `已改为每周 ${weekday} ${range}`,

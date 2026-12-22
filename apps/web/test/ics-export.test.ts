@@ -240,6 +240,13 @@ test('勾选日程后考试条目进入 ICS，未勾选时不写入', () => {
   assert.ok((found.description ?? '').includes('闭卷'));
 });
 
+test('临时事件的说明以「日程」开头', () => {
+  const temp = event({ type: 'temp', title: '讲座', note: '带校园卡', all_day: 1 });
+  const result = buildIcsExport(input({ events: [temp] }), { includeEvents: true, now: NOW });
+  const found = eventsOf(result.text).find((item) => item.summary === '讲座');
+  assert.equal(found?.description, '日程 · 带校园卡');
+});
+
 test('自定义时间课次保留真实起止', () => {
   const custom = schedule({
     start_time: '19:00',

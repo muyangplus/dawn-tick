@@ -2,6 +2,8 @@
  * 启动与恢复文案：启动失败页、存储回退条、数据库损坏弹窗、恢复动作的提示。
  */
 /** 备份导入入口在界面上的位置；导航或分组改名时同步这里。 */
+import { retryThen } from './common.ts';
+
 const BACKUP_PATH = '「设备与同步 → 备份与恢复」';
 
 const dataDirOpened = (dir: string): string => `已打开数据目录：${dir}。备份在 backups 子目录`;
@@ -18,7 +20,7 @@ export const appRecoveryCopy = {
     other: {
       what: '载入失败',
       reason: (stage: string) => `${stage}没有完成`,
-      next: `请重启应用；仍失败请在${BACKUP_PATH}导入备份，并附日志反馈`,
+      next: retryThen(`在${BACKUP_PATH}导入备份，并附日志反馈`, '请重启应用'),
     },
   },
 

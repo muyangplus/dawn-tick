@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
 import { formatPeriodRange } from '../../lib/format.ts';
@@ -52,6 +53,7 @@ export function EmptySlotPlaceholder({
   onResize,
   onDismiss,
 }: EmptySlotPlaceholderProps) {
+  const wheelHintId = useId();
   return (
     <div
       className={cn(
@@ -137,6 +139,7 @@ export function EmptySlotPlaceholder({
           data-role="period-wheel"
           data-tap-area="44"
           title={weekCopy.periodWheelTitle}
+          aria-describedby={wheelHintId}
           className={cn(
             'tabular cursor-ns-resize select-none whitespace-nowrap rounded-sm px-1 text-ink',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong',
@@ -172,6 +175,9 @@ export function EmptySlotPlaceholder({
         >
           {formatPeriodRange(placeholder.start, placeholder.end)}
         </div>
+        <span id={wheelHintId} className="sr-only">
+          {weekCopy.periodWheelTitle}
+        </span>
         <button
           type="button"
           aria-label={weekCopy.nextPeriodAria}

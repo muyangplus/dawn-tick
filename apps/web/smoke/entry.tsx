@@ -12,6 +12,7 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
+  listTimeSlots,
   maskToWeeks,
   setPresetOverride,
   toBase64Utf8,
@@ -57,6 +58,7 @@ import { updateTaskCopy } from '../src/copy/update-task.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
 import { updateSettingsCopy } from '../src/copy/update-settings.ts';
+import { weekCopy } from '../src/copy/timetable-week.ts';
 import { semestersCopy } from '../src/copy/settings-semesters.ts';
 import { formatLogTimestamp } from '../src/log.ts';
 import { isEncryptedBackup } from '../src/lib/backup-crypto.ts';
@@ -1070,6 +1072,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '节次范围是 spinbutton 且可键盘聚焦',
     wheelOf()?.getAttribute('role') === 'spinbutton' && wheelOf()?.tabIndex === 0,
     `role=${wheelOf()?.getAttribute('role') ?? '(无)'} tabindex=${wheelOf()?.tabIndex ?? '(无)'}`,
+  );
+  const wheelHint = document.getElementById(wheelOf()?.getAttribute('aria-describedby') ?? '');
+  check(
+    '节次范围用 aria-describedby 指向操作说明',
+    (wheelHint?.textContent ?? '').trim() === weekCopy.periodWheelTitle,
+    wheelHint?.textContent ?? '(无)',
   );
   wheelKey('ArrowDown');
   await flush(6);
@@ -5142,6 +5150,56 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `锚点第 3 节 ${anchorBefore} → ${thirdStart}–${thirdEnd}，第 4 节 ${fourthStart}–${fourthEnd}`,
   );
 
+  // —— 把上午的一节挪到晚上：先改开始时先后颠倒，留住草稿不写库，改好结束后两端一起写 ——
+  const storedThird = async (): Promise<string> => {
+    const storage = validatedStorage(await openIndexedDbStorage());
+    const semester = await activeSemester(storage, USER_ID);
+    const row = (await listTimeSlots(storage, semester?.id ?? '')).find((item) => item.period_no === 3);
+    return `${row?.start_time ?? '?'}–${row?.end_time ?? '?'}`;
+  };
+  const shownThird = (): string => `${clockInput(3, '开始')?.value ?? '?'}–${clockInput(3, '结束')?.value ?? '?'}`;
+  const clockWarned = (): boolean =>
+    [...view.container.querySelectorAll('[role="alert"]')].some(
+      (item) => item.textContent === '结束时间要晚于开始时间，改好后自动保存',
+    );
+  const editThird = async (field: '开始' | '结束', value: string): Promise<void> => {
+    const input = clockInput(3, field);
+    if (input !== null) setInputValue(input, value);
+    await flush(10);
+  };
+  const blurThird = async (): Promise<void> => {
+    const input = clockInput(3, '结束');
+    if (input !== null) blurInput(input);
+    await flush(10);
+  };
+
+  const warnedBefore = clockWarned();
+  await editThird('开始', '19:30');
+  await blurThird();
+  const storedDraft = await storedThird();
+  check(
+    '开始晚于结束时留住草稿并提示，不写库也不弹范围对话框',
+    !warnedBefore && clockWarned() && shownThird() === '19:30–10:40' && storedDraft === '09:55–10:40' && scopeDialogCount() === 0,
+    `界面=${shownThird()} 库=${storedDraft} 提示=${clockWarned()} 对话框 ${scopeDialogCount()} 个`,
+  );
+
+  await editThird('结束', '20:15');
+  const storedMoved = await storedThird();
+  check(
+    '改好结束后两端一起写库，提示消失，失焦前不弹窗',
+    !clockWarned() && shownThird() === '19:30–20:15' && storedMoved === '19:30–20:15' && scopeDialogCount() === 0,
+    `界面=${shownThird()} 库=${storedMoved} 提示=${clockWarned()} 对话框 ${scopeDialogCount()} 个`,
+  );
+  await blurThird();
+  check('两端改好后失焦弹出调整范围对话框', scopeDialogCount() === 1, `对话框 ${scopeDialogCount()} 个`);
+  if (clickByText(document.body, '只改这一节')) await flush(8);
+
+  // 改回原来的时间，后面的用例照旧
+  await editThird('开始', '09:55');
+  await editThird('结束', '10:40');
+  await blurThird();
+  if (clickByText(document.body, '只改这一节')) await flush(8);
+
   // —— 场景五：勾选「本次启动期间不再询问」之后，本次会话内不再弹「调整范围」 ——
   // 放在所有既有「调整范围」断言之后：勾选是会话级（模块级变量）的，会影响后续改动，
   // 所以先把既有断言全部跑完再验证；此刻仍在设置页，用的就是前面那张时间表卡片。
@@ -5977,6 +6035,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       ...(preview?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:not([data-role])') ?? []),
     ];
     const previewText = (): string => preview?.textContent ?? '';
+    const confirmButton = (): HTMLButtonElement | undefined =>
+      [...importApp.container.querySelectorAll('button')].find((item) =>
+        /^导入( \d+ 条)?$/u.test((item.textContent ?? '').trim()),
+      );
+    const confirmTexts: string[] = [];
+    const noteConfirm = (): void => {
+      const button = confirmButton();
+      confirmTexts.push(`${(button?.textContent ?? '(无)').trim()}${button?.disabled === true ? '/禁用' : ''}`);
+    };
+    noteConfirm();
     let batchOk =
       preview !== null && previewBoxes().length > 0 && previewBoxes().every((box) => box.checked);
     const batchBar = preview?.querySelector<HTMLElement>('[data-role="import-batch"]');
@@ -5987,8 +6055,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         batchOk &&
         previewBoxes().every((box) => !box.checked) &&
         previewText().includes('已选 0 条');
+      noteConfirm();
       clickByText(batchBar, '全选');
       await flush(8);
+      noteConfirm();
       batchOk =
         batchOk &&
         previewBoxes().length > 0 &&
@@ -6008,6 +6078,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       batchOk,
       `勾选=${previewBoxes().filter((box) => box.checked).length}/${previewBoxes().length} ${previewText().slice(0, 24)}`,
     );
+    const allSelected = `导入 ${previewBoxes().length} 条`;
+    check(
+      '导入按钮的条数随勾选变化，一条没选时禁用',
+      confirmTexts.join('|') === [allSelected, '导入/禁用', allSelected].join('|'),
+      confirmTexts.join(' → '),
+    );
     const previewRows = [
       ...(preview?.querySelectorAll<HTMLElement>('[data-role="import-row"], [data-role="import-conflict-row"]') ??
         []),
@@ -6018,7 +6094,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       `行 ${previewRows.length} / 表格 ${preview?.querySelectorAll('table').length ?? 0}`,
     );
 
-    if (clickByText(importApp.container, '确认导入')) await flush(30);
+    if (clickByText(importApp.container, `导入 ${previewBoxes().length} 条`)) await flush(30);
     const importFinished = (importApp.container.textContent ?? '').includes('导入完成');
     if (clickByText(importApp.container, '完成')) await flush(12);
     const importDetails = importApp.container.querySelector<HTMLDetailsElement>('[data-role="course-import"]');

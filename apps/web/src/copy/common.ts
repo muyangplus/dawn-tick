@@ -47,3 +47,22 @@ export function fail(what: string, reason?: string | null, next?: string): strin
   const step = next === undefined || next.trim() === '' ? '' : next.trim();
   return `${what}失败${detail}。${step}`;
 }
+
+/** 重试无效时的退路：`请重试；仍失败请重启应用`。 */
+export function retryThen(next: string, retry = '请重试'): string {
+  return `${retry}；仍失败请${next}`;
+}
+
+/**
+ * 同 `fail`，但原因里已经写明下一步时不再追加 `next`。
+ * 用于协议层与对端返回的错误：它们有的自带「请…」，有的只有原因。
+ */
+export function failOnce(what: string, reason: string | null | undefined, next: string): string {
+  const guided = /(^|[：，。；])请(?!求)/u.test(reason ?? '');
+  return fail(what, reason, guided ? '' : next);
+}
+
+/** 新课与已有课时间重叠、两门都保留时的提示。 */
+export function overlapKept(name: string, range: string): string {
+  return `与「${name}」${range}重叠，两门课都已保留`;
+}

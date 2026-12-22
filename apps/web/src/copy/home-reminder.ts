@@ -1,4 +1,4 @@
-import { COUNT } from './common.ts';
+import { COUNT, retryThen } from './common.ts';
 
 /** 课程详情里的「课前提醒」分区。 */
 export const courseReminderCopy = {
@@ -18,7 +18,7 @@ export const courseReminderCopy = {
   deleting: '正在删除提醒…',
   deleted: '已删除提醒',
   deleteFailed: '删除提醒失败',
-  retryNext: '请重试；仍失败请重新打开课程详情',
+  retryNext: retryThen('重新打开课程详情'),
   deleteConfirmTitle: '删除提醒',
   deleteConfirmDescription: '将删除这节课的课前提醒，不可撤销',
   deleteConfirmButton: '确认删除',

@@ -1,4 +1,4 @@
-import { fail } from './common.ts';
+import { fail, overlapKept } from './common.ts';
 
 /** 添加 / 编辑课程：课程信息、排课时段与颜色。 */
 export const courseFormCopy = {
@@ -8,7 +8,7 @@ export const courseFormCopy = {
   saving: '正在保存课程…',
   created: '已添加课程',
   saved: '已保存课程',
-  overlap: (name: string, range: string) => `与「${name}」${range}重叠，两门课都已保留`,
+  overlap: overlapKept,
   saveFailed: (reason: string) => fail('保存课程', reason, '请重试'),
 
   nameLabel: '课程名',

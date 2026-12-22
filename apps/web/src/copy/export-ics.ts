@@ -7,7 +7,7 @@ export const exportIcsCopy = {
   eventType: {
     exam: '考试',
     todo: '日程',
-    temp: '临时',
+    temp: '日程',
     homework: '作业',
     lab: '实验',
   } as Record<string, string>,
