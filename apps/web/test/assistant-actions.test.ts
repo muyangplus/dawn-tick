@@ -861,17 +861,17 @@ test('move_lesson：原日期那天没有这节课时拒绝', async () => {
   assert.equal(row!.new_date, '2026-06-19');
 });
 
-test('move_lesson：沿用节数推出的结束节不超过 20', async () => {
+test('move_lesson：沿用节数推出的结束节不超过节次上限 40', async () => {
   const seeded = await seed();
-  await createSchedule(seeded.storage, { courseId: seeded.englishId, dayOfWeek: 5, periodStart: 19, periodEnd: 20, weeks: [1, 2] });
+  await createSchedule(seeded.storage, { courseId: seeded.englishId, dayOfWeek: 5, periodStart: 39, periodEnd: 40, weeks: [1, 2] });
   const late = (await listManagedCourses(seeded.storage, seeded.semesterId))
     .find((course) => course.id === seeded.englishId)!
     .schedules.find((item) => item.dayOfWeek === 5)!;
-  const { preview } = await call(seeded.context, 'move_lesson', { scheduleId: late.id, date: '2026-03-06', newDate: '2026-03-07', periodStart: 20 });
-  assert.match(preview, /第 20 节$/);
+  const { preview } = await call(seeded.context, 'move_lesson', { scheduleId: late.id, date: '2026-03-06', newDate: '2026-03-07', periodStart: 40 });
+  assert.match(preview, /第 40 节$/);
   const [row] = await reschedules(seeded.storage);
-  assert.equal(row!.new_period_start, 20);
-  assert.equal(row!.new_period_end, 20);
+  assert.equal(row!.new_period_start, 40);
+  assert.equal(row!.new_period_end, 40);
 });
 
 // ---- cancel_lessons ----
