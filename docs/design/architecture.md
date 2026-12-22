@@ -20,7 +20,7 @@
 
 1. 启动时 `apps/web/src/db/platform.ts` 选择存储驱动，必要时执行迁移与恢复。
 2. 界面经 `apps/web/src/data.ts` 读取学期快照，由 core 展开成每天的课次。
-3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，界面据此判断快照是否失效。
+3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，翻页与提醒扫描据此判断能否复用已读出的数据（`read-cache.ts`）。`app_meta` 的写入不计入。
 4. 数据变化后，界面层更新提醒计划，并把数据写给悬浮窗和安卓小组件。
 
 ## 核心模块
@@ -37,7 +37,8 @@
 | `import/` | ICS、CSV、Excel 与网页课表识别 |
 | `ai/` | AI 识别、生成、助手动作与外部服务（MCP）客户端 |
 | `settings.ts` | 设置项的描述表：键、解析、编码与校验 |
-| `config/`、`schools/` | 内置预设快照与学校目录 |
+| `config/` | 内置预设快照 |
+| `schools/` | 学校目录，体积大，不从包入口导出，由选校界面经 `@dawn-tick/core/schools` 引用 |
 
 ## 界面层
 
