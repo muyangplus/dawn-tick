@@ -14,6 +14,7 @@ import {
   publishAssets,
   readVersionJson,
   redact,
+  renderReadme,
   remoteUrl,
   selectAssets,
   validateVersionJson,
@@ -201,9 +202,31 @@ test('publishAssets：dry-run 只做 v2 校验，不推送、不写文件、不�
     assert.equal(result.files, 7);
     assert.equal(result.version, VERSION);
     assert.deepEqual(calls, []);
+    assert.equal(readdirSync(seedDev).includes('README.md'), false);
     assert.equal(readFileSync(join(seedDev, VERSION_JSON_FILE), 'utf8').includes('"schema": 2'), true);
   } finally {
     rmSync(seedDev, { recursive: true, force: true });
+  }
+});
+
+test('renderReadme：写明渠道、版本、标签和五个产物的文件名', () => {
+  const dir = seed({ channel: 'beta' });
+  try {
+    const readme = renderReadme(readVersionJson(dir));
+    assert.match(readme, /渠道 beta · 版本 0\.6\.6 · 标签 v0\.6\.6/);
+    for (const [platform, suffix] of [
+      ['Windows 安装包', 'windows-x64-setup.exe'],
+      ['Windows 便携包', 'windows-x64-portable.zip'],
+      ['Android arm64-v8a', 'android-arm64.apk'],
+      ['Android armeabi-v7a', 'android-arm32.apk'],
+      ['Web 静态包', 'web.zip'],
+    ]) {
+      const row = readme.split('\n').find((line) => line.startsWith(`| ${platform}`));
+      assert.ok(row?.includes(`DawnTick-0.6.6-beta-${suffix}`), `${platform} 一行的文件名不对：${row}`);
+    }
+    assert.doesNotMatch(readme, /undefined|null/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
