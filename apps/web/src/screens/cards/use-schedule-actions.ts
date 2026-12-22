@@ -1,8 +1,6 @@
 import { useMemo } from 'react';
 import {
   addDays,
-  createEvent,
-  createReschedule,
   dateRange,
   deleteEvent,
   updateEvent,
@@ -15,6 +13,8 @@ import { useAction } from '../../lib/action.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { failureText } from '../../lib/fail.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
+import { writeDayKind } from './day-kind.ts';
+import { cancelLessons, moveLessons } from './day-lessons.ts';
 import { logError, logInfo } from '../../log.ts';
 
 /** 一次「设为连续假期」最多覆盖的天数 */
@@ -78,12 +78,11 @@ export function useScheduleActions(input: {
           ok: scheduleCopy.holidaySet,
           fail: { what: scheduleCopy.holidayFailed, next: scheduleCopy.retry },
           task: async () => {
-            await createEvent(storage, {
-              userId: 'u1',
+            await writeDayKind(storage, {
               semesterId,
+              dates: [date],
               type: 'holiday',
               title: data.holidayLabels.get(date) ?? scheduleCopy.holidayTitle,
-              onDate: date,
             });
             onChanged();
           },
@@ -98,13 +97,7 @@ export function useScheduleActions(input: {
           ok: scheduleCopy.workdaySet,
           fail: { what: scheduleCopy.workdayFailed, next: scheduleCopy.retry },
           task: async () => {
-            await createEvent(storage, {
-              userId: 'u1',
-              semesterId,
-              type: 'workday',
-              title: scheduleCopy.workdayTitle,
-              onDate: date,
-            });
+            await writeDayKind(storage, { semesterId, dates: [date], type: 'workday', title: scheduleCopy.workdayTitle });
             onChanged();
           },
         }).then((result) => result.ok);
@@ -125,15 +118,7 @@ export function useScheduleActions(input: {
           ok: scheduleCopy.rangeSet(dates.length),
           fail: { what: scheduleCopy.rangeFailed, next: scheduleCopy.retry },
           task: async () => {
-            for (const date of dates) {
-              await createEvent(storage, {
-                userId: 'u1',
-                semesterId,
-                type: 'holiday',
-                title: scheduleCopy.rangeHolidayTitle,
-                onDate: date,
-              });
-            }
+            await writeDayKind(storage, { semesterId, dates, type: 'holiday', title: scheduleCopy.rangeHolidayTitle });
             onChanged();
           },
         }).then((result) => result.ok);
@@ -152,16 +137,7 @@ export function useScheduleActions(input: {
           ok: scheduleCopy.cancelled(lessons.length),
           fail: { what: scheduleCopy.cancelFailed, next: scheduleCopy.retry },
           task: async () => {
-            for (const lesson of lessons) {
-              await createReschedule(storage, {
-                userId: 'u1',
-                semesterId,
-                refScheduleId: lesson.scheduleId,
-                onDate: date,
-                action: 'cancel',
-                title: scheduleCopy.cancelTitle(lesson.courseName),
-              });
-            }
+            await cancelLessons(storage, lessons, { semesterId, reschedules: data.reschedules });
             onChanged();
           },
         }).then((result) => result.ok);
@@ -181,19 +157,7 @@ export function useScheduleActions(input: {
           ok: scheduleCopy.moved(lessons.length, target),
           fail: { what: scheduleCopy.moveFailed, next: scheduleCopy.retry },
           task: async () => {
-            for (const lesson of lessons) {
-              await createReschedule(storage, {
-                userId: 'u1',
-                semesterId,
-                refScheduleId: lesson.scheduleId,
-                onDate: date,
-                action: 'move',
-                title: scheduleCopy.moveTitle(lesson.courseName),
-                newDate: target,
-                newPeriodStart: lesson.periodStart,
-                newPeriodEnd: lesson.periodEnd,
-              });
-            }
+            await moveLessons(storage, lessons, target, { semesterId, reschedules: data.reschedules, courses: data.courses });
             onChanged();
           },
         }).then((result) => result.ok);
