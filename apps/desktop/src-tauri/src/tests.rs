@@ -530,6 +530,38 @@ fn storage_move_stays_when_target_unusable() {
     });
 }
 
+/// 重启时原位置不可用、已回退到默认目录：不能把默认目录里的旧库当成当前数据搬走。
+#[cfg(desktop)]
+#[test]
+fn storage_move_stays_when_source_unavailable() {
+    with_storage_env("dt-storage-source-gone", |temp, default| {
+        let custom = temp.join("custom");
+        let away = temp.join("away");
+        let to = temp.join("moved");
+        write_marker_db(&default, "stale");
+        write_marker_db(&custom, "real");
+        set_storage_path_blocking(custom.to_string_lossy().to_string(), Some(MoveData::Use)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), custom);
+
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        std::fs::rename(&custom, &away).unwrap();
+        std::fs::write(&custom, b"file").unwrap();
+        assert_eq!(data_dir(), default, "前提：原位置不可用时回退到默认目录");
+
+        assert!(apply_pending_move().is_some(), "应有给用户看的说明");
+        assert!(!database_file(&to).exists(), "不该搬任何库");
+        assert_eq!(marker_values(&default), ["stale"]);
+
+        // 原位置恢复后照旧使用原来的数据
+        std::fs::remove_file(&custom).unwrap();
+        std::fs::rename(&away, &custom).unwrap();
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), custom);
+        assert_eq!(marker_values(&custom), ["real"]);
+    });
+}
+
 /// 清空路径恢复默认位置：自定义目录里的最新数据要带回来。
 #[test]
 fn storage_move_back_to_default_replaces_old_copy() {
@@ -869,6 +901,12 @@ fn database_health_check_classifies_files() {
     assert!(is_corrupt_message("file is not a database"));
     assert!(is_corrupt_message("error returned from database: (code: 1) unsupported file format"));
     assert!(is_corrupt_message("error returned from database: (code: 11) database disk image is malformed"));
+    // 扩展码低 8 位才是主结果码：261 是锁冲突、266 是读写错误，267 才是损坏
+    assert!(!is_corrupt_message("error returned from database: (code: 261) database is locked"));
+    assert!(!is_corrupt_message("error returned from database: (code: 266) disk I/O error"));
+    for code in [11, 26, 267] {
+        assert!(is_corrupt_message(&format!("error returned from database: (code: {code}) x")), "code={code}");
+    }
     let _ = std::fs::remove_dir_all(&temp);
 }
 
