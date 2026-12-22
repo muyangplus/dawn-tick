@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./schools": "./src/schools/index.ts",
     "./testing": "./test/kit/index.ts",
     "./testing/import-diagnostics": "./test/kit/fixtures/import-diagnostics.ts",
     "./schema/001_init.sql": "./src/schema/001_init.sql",

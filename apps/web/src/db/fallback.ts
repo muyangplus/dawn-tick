@@ -2,7 +2,7 @@
  * 存储临时回退（P1-07）：原生 SQLite 打不开时，openStorage 会改用 IndexedDB 并打上回退标记。
  * 回退期间按 Q5 结论只读：界面拿到的 Storage 由 readOnlyStorage 包一层，所有写入口统一拒绝。
  */
-import type { Collection, Storage, StoreName } from '@dawn-tick/core';
+import { inheritValidation, readMetaMany, type Collection, type Storage, type StoreName } from '@dawn-tick/core';
 import { appRecoveryCopy } from '../copy/app-recovery.ts';
 
 /** 主壳常驻警告条：事实 + 数据未丢，避免用户误以为要恢复备份覆盖真实数据。 */
@@ -64,13 +64,14 @@ function readOnlyCollection<T>(collection: Collection<T>): Collection<T> {
  * 回退期间即使用户绕过了界面的显式拦截，也不会把数据写进临时存储。
  */
 export function readOnlyStorage(storage: Storage): Storage {
-  const wrapped: Storage = {
+  const wrapped: Storage = inheritValidation(storage, {
     kind: storage.kind,
     collection: <T>(name: StoreName): Collection<T> => readOnlyCollection(storage.collection<T>(name)),
     readMeta: (key) => storage.readMeta(key),
+    readMetaMany: (keys) => readMetaMany(storage, keys),
     writeMeta: () => deny(),
     close: () => storage.close(),
-  };
+  });
   if (isFallbackStorage(storage)) markStorageFallback(wrapped, fallbackReasonOf(storage));
   return wrapped;
 }

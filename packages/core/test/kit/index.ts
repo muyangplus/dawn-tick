@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadSqlMigrations, openNodeSqlite } from '../../src/drivers/node-sqlite.ts';
 import { migrate } from '../../src/migrate.ts';
-import { MemoryStorage, type Storage } from '../../src/storage.ts';
+import { MemoryStorage, type Collection, type Storage, type StoreName } from '../../src/storage.ts';
 import { sqliteStorage } from '../../src/sqlite-storage.ts';
 import { weeksToMask } from '../../src/weeks.ts';
 import type { SqlDriver, SqlValue } from '../../src/db.ts';
@@ -236,6 +236,36 @@ function lazyMigratedSqlite(): SqlDriver {
       return db.close();
     },
   };
+}
+
+/** 记录每次 `get` / `getAll` 读的是哪张表；元数据读写不经集合，不计入。 */
+export function countReads(inner: Storage): { storage: Storage; reads: StoreName[] } {
+  const reads: StoreName[] = [];
+  const storage: Storage = {
+    kind: inner.kind,
+    collection: <T>(name: StoreName): Collection<T> => {
+      const base = inner.collection<T>(name);
+      return {
+        name,
+        get: (key) => {
+          reads.push(name);
+          return base.get(key);
+        },
+        getAll: () => {
+          reads.push(name);
+          return base.getAll();
+        },
+        put: (value) => base.put(value),
+        putMany: (values) => base.putMany(values),
+        delete: (key) => base.delete(key),
+        clear: () => base.clear(),
+      };
+    },
+    readMeta: (key) => inner.readMeta(key),
+    writeMeta: (key, value) => inner.writeMeta(key, value),
+    close: () => inner.close(),
+  };
+  return { storage, reads };
 }
 
 /** 与 SQLite 校验使用的同一份样例数据。 */

@@ -27,11 +27,7 @@ import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
 import { useBreakpoint, useMediaQuery } from './lib/use-media.ts';
 import { CourseForm } from './screens/course-form.tsx';
 import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
-import { Onboarding } from './screens/onboarding.tsx';
 import { ScheduleView } from './screens/schedule-view.tsx';
-import { DevicesView } from './screens/devices-view.tsx';
-import { HelpView } from './screens/help-view.tsx';
-import { SettingsView } from './screens/settings-view.tsx';
 import { TodayView } from './screens/today-view.tsx';
 import { TodoForm } from './screens/todo-form.tsx';
 import { WeekView } from './screens/week-view.tsx';
@@ -40,6 +36,7 @@ import { formatWindowRange } from './app/lesson-cell.ts';
 import { NoticeDialog, RemoteNewerDialog, UpdateDialog } from './components/app-dialogs.tsx';
 import { ReleaseNotesDialog } from './components/update/release-notes-dialog.tsx';
 import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirstRun } from './components/app-screens.tsx';
+import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
 import { useTimetableActions } from './app/use-timetable-actions.ts';
@@ -47,7 +44,6 @@ import { useRecoveryActions } from './app/use-recovery.ts';
 import type { HelpTarget } from './help/help-content.ts';
 import './styles.css';
 import { appShellCopy } from './copy/app-shell.ts';
-import { AssistantPanel } from './components/assistant-panel.tsx';
 import type { AssistantNavTarget } from './assistant/host.ts';
 import { featureVisible } from './channel.ts';
 
@@ -135,8 +131,8 @@ export function App() {
   const leftSchedule = useRef(false);
 
   useEffect(() => {
-    // 帮助页「去设置」只对这一次切页生效：清掉后手动回到设置/设备不会再次自动跳组
-    setGroupJump(null);
+    // 帮助页「去设置」只对这一次停留生效：离开那一页才清掉，目标页首次打开要先加载代码，不能提前清
+    setGroupJump((current) => (current !== null && current.page === view ? current : null));
     // 离开帮助页后清掉定位：再从导航进帮助页时不自动展开
     if (view !== 'help') {
       setHelpFocus(null);
@@ -192,6 +188,13 @@ export function App() {
   ]);
 
   useEffect(() => installBackHandlers(), []);
+
+  /** 首屏出来后，空闲时取回其余界面的代码 */
+  const ready = data !== null;
+  useEffect(() => (ready ? preloadViews({ assistant: featureVisible('ai') }) : undefined), [ready]);
+  /** 助手面板第一次打开才挂载，之后常驻：关掉再开保留没发出的话 */
+  const assistantUsed = useRef(false);
+  if (actions.assistantOpen) assistantUsed.current = true;
   // 桌面侧栏里的课程详情：Esc 关掉；移动端详情在 Sheet 里，由弹窗自己关
   useBackHandler(actions.detail !== null, actions.closeDetail);
   // 最外一级：帮助页回来源，其他页回课表；在课表页时不登记，安卓退到后台
@@ -538,7 +541,7 @@ export function App() {
         }}
       />
 
-      {featureVisible('ai') && (
+      {featureVisible('ai') && assistantUsed.current && (
         <AssistantPanel
           open={actions.assistantOpen}
           onOpenChange={actions.setAssistantOpen}

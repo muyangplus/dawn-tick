@@ -46,8 +46,16 @@ export interface Storage {
   readonly kind: StorageKind;
   collection<T>(name: StoreName): Collection<T>;
   readMeta(key: string): Promise<string | undefined>;
+  /** 一次读多个键，结果与 `keys` 一一对应；没实现时由 `readMetaMany` 逐个读。 */
+  readMetaMany?(keys: readonly string[]): Promise<Array<string | undefined>>;
   writeMeta(key: string, value: string): Promise<void>;
   close(): Promise<void>;
+}
+
+/** 一次读多个元数据键：存储支持批量时只访问一次底层库。 */
+export async function readMetaMany(storage: Storage, keys: readonly string[]): Promise<Array<string | undefined>> {
+  if (storage.readMetaMany !== undefined) return storage.readMetaMany(keys);
+  return Promise.all(keys.map((key) => storage.readMeta(key)));
 }
 
 export interface MetaAccessors {

@@ -1,20 +1,22 @@
 /** 学校选择器：搜索 + 标签/地区筛选 + 按省份分组；导入流程与作息设置共用，只对外给 `onPick(school)`。 */
 import { useEffect, useId, useMemo, useState } from 'react';
-import { searchSchools, type SearchSchoolsOptions } from '@dawn-tick/core';
+import { searchSchools, type SearchSchoolsOptions } from '@dawn-tick/core/schools';
 import { cn } from '../lib/cn.ts';
 import {
   adapterBadgeText,
   adapterInfo,
-  extraSchoolTags,
-  groupSchoolsByProvince,
-  limitSchools,
-  primarySchoolTags,
-  provinceOptions,
   requestSchoolUrl,
   schoolSubtitle,
   type PresetContext,
   type School,
 } from '../screens/school-picker-model.ts';
+import {
+  extraSchoolTags,
+  groupSchoolsByProvince,
+  limitSchools,
+  primarySchoolTags,
+  provinceOptions,
+} from '../screens/school-directory-model.ts';
 import { Button } from './ui/button.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from './ui/controls.tsx';
 import { ExternalLink } from './ui/external-link.tsx';

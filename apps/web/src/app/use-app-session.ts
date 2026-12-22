@@ -37,7 +37,7 @@ async function currentWeekData(storage: Storage, settings: AppSettings, loaded: 
   const sunday = addDays(monday, 6);
   const covered = loaded.windowDates.includes(monday) && loaded.windowDates.includes(sunday);
   if (covered) return loaded;
-  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday });
+  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday, reuseSnapshot: true });
 }
 
 /** 下一周的整周数据：几天不打开应用、过了周日，小组件的一周概览仍有课可显示。 */
@@ -185,8 +185,9 @@ export function useAppSession(): AppSession {
         todos: next.todos.length,
         exams: next.exams.length,
       });
-      // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；临时回退库只读，不写快照
-      if (!explicit && !isFallbackStorage(target)) {
+      // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；停在别的周改数据时照常更新。
+      // 临时回退库只读，不写快照
+      if (!reuseSnapshot && !isFallbackStorage(target)) {
         await writeWidgetSnapshot(
           target,
           await currentWeekData(target, current, next),

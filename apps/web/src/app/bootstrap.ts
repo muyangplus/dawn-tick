@@ -132,6 +132,8 @@ export async function runBootstrap(hooks: BootstrapHooks): Promise<BootstrapResu
     });
     const recovered = await takeRecoveryNotice();
     if (recovered !== null) hooks.onNotice?.(recovered);
+    await hooks.loadData(opened, loaded);
+    // 备份要整库读写，放到首屏之后；仍排在自动同步之前
     if (readOnly) {
       logDebug('storage', '只读回退中，跳过自动备份与自动同步', { kind: opened.kind });
     } else {
@@ -140,7 +142,6 @@ export async function runBootstrap(hooks: BootstrapHooks): Promise<BootstrapResu
         logDebug('backup', '启动自动备份完成', { name: snapshot.id, kind: snapshot.kind, bytes: snapshot.bytes });
       }
     }
-    await hooks.loadData(opened, loaded);
     // WebDAV 走网络：放到首屏之后在后台跑，服务器慢或连不上都不挡住课表
     if (!readOnly) {
       void maybeAutoSync(opened, loaded, { startup: true })

@@ -15,29 +15,31 @@ import {
   BUILTIN_PRESET_VERSION,
   MemoryStorage,
   findTimetable,
-  searchSchools,
   type SchoolEntry,
 } from '@dawn-tick/core';
+import { searchSchools } from '@dawn-tick/core/schools';
 import {
-  OTHER_PROVINCE,
   PRESET_ISSUE_NEW_URL,
   REQUEST_SCHOOL_TEMPLATE,
-  SCHOOL_RENDER_LIMIT,
   adapterBadgeText,
   adapterInfo,
-  extraSchoolTags,
-  groupSchoolsByProvince,
-  limitSchools,
   loadPresetContext,
   matchingEntrySchools,
-  primarySchoolTags,
-  provinceOptions,
   requestSchoolUrl,
   resolveSchoolTimetable,
   schoolSubtitle,
   type PresetContext,
   type School,
 } from '../src/screens/school-picker-model.ts';
+import {
+  OTHER_PROVINCE,
+  SCHOOL_RENDER_LIMIT,
+  extraSchoolTags,
+  groupSchoolsByProvince,
+  limitSchools,
+  primarySchoolTags,
+  provinceOptions,
+} from '../src/screens/school-directory-model.ts';
 
 /** 目录里的真实学校（跑的是 2659 所那份数据，不是造出来的假条目）。 */
 function findByName(name: string): School {

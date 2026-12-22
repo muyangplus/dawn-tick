@@ -35,6 +35,14 @@ interface LooseDb {
   put(store: string, value: unknown): Promise<unknown>;
   delete(store: string, key: string): Promise<void>;
   clear(store: string): Promise<void>;
+  transaction(
+    store: string,
+    mode: 'readonly' | 'readwrite',
+  ): {
+    readonly store: { get(key: string): Promise<unknown>; put(value: unknown): Promise<unknown> };
+    readonly done: Promise<void>;
+    abort(): void;
+  };
 }
 
 class IndexedDbCollection<T> implements Collection<T> {
@@ -59,7 +67,17 @@ class IndexedDbCollection<T> implements Collection<T> {
   }
 
   async putMany(values: readonly T[]): Promise<void> {
-    for (const value of values) await this.db.put(this.name, value);
+    if (values.length === 0) return;
+    // 一个事务写完整批：逐行各开事务时大部分时间花在提交上
+    const transaction = this.db.transaction(this.name, 'readwrite');
+    try {
+      for (const value of values) void transaction.store.put(value).catch(() => undefined);
+    } catch (cause: unknown) {
+      transaction.abort();
+      await transaction.done.catch(() => undefined);
+      throw cause;
+    }
+    await transaction.done;
   }
 
   async delete(key: string): Promise<void> {
@@ -97,6 +115,11 @@ export async function openIndexedDbStorage(name = DB_NAME): Promise<Storage> {
     kind: 'indexeddb',
     collection,
     ...createMetaAccessors(collection<MetaRow>('app_meta')),
+    async readMetaMany(keys) {
+      const { store, done } = loose.transaction('app_meta', 'readonly');
+      const [rows] = await Promise.all([Promise.all(keys.map((key) => store.get(key))), done]);
+      return rows.map((row) => (row as MetaRow | undefined)?.value);
+    },
     async close(): Promise<void> {
       db.close();
     },

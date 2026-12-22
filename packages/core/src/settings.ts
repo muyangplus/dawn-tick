@@ -1,6 +1,6 @@
 import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours, type QuietHours } from './quiet-hours.ts';
 import { DEFAULT_TIME_ZONE } from './time.ts';
-import type { Storage } from './storage.ts';
+import { readMetaMany, type Storage } from './storage.ts';
 import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -325,7 +325,7 @@ export const EXPORT_EXCLUDED_KEYS: readonly string[] = ['webdav_password', 'ai_a
 export const LAN_EXCLUDED_KEYS: readonly string[] = ['webdav_url', 'webdav_user', 'ai_base_url', 'ai_model'];
 
 export async function readSettings(storage: Storage): Promise<AppSettings> {
-  const values = await Promise.all(FIELD_ENTRIES.map(([, field]) => storage.readMeta(field.key)));
+  const values = await readMetaMany(storage, FIELD_ENTRIES.map(([, field]) => field.key));
   const settings: Record<string, unknown> = {};
   FIELD_ENTRIES.forEach(([name, field], index) => {
     settings[name] = field.parse(values[index], DEFAULT_SETTINGS[name]);

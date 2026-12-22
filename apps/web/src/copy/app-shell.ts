@@ -69,6 +69,11 @@ export const appShellCopy = {
     openLogsButton: '打开日志',
   },
 
+  lazyScreen: {
+    failed: '页面加载失败。请重试；仍失败请重新打开应用',
+    retryButton: '重试',
+  },
+
   restartBar: {
     pending: (count: number) => `${count} 项改动待重启`,
     restartButton: '立即重启',
