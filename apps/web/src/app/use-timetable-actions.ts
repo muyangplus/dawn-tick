@@ -11,7 +11,7 @@ import { lessonCellOf, type DetailState } from './lesson-cell.ts';
 import type { AppSession } from './use-app-session.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
-import { adjustmentEditTarget } from '../screens/timetable/lesson-adjustment.ts';
+import { adjustmentEditTarget, adjustTargetOf } from '../screens/timetable/lesson-adjustment.ts';
 
 /** 事件表单的种类：待办 / 考试 */
 export type EventFormKind = 'todo' | 'exam';
@@ -200,14 +200,7 @@ export function useTimetableActions(input: {
   const openAdjustForLesson = useCallback(
     (cell: LessonCell, date: string): void => {
       if (!guardWrite('调课')) return;
-      setAdjust({
-        scheduleId: cell.scheduleId,
-        courseId: cell.courseId,
-        courseName: data?.courses.find((course) => course.id === cell.courseId)?.name ?? cell.name,
-        date,
-        periodStart: cell.periodStart,
-        periodEnd: cell.periodEnd,
-      });
+      setAdjust(adjustTargetOf(cell, date, { reschedules: data?.reschedules ?? [], courses: data?.courses ?? [] }));
       setAdjustOpenState(true);
     },
     [guardWrite, data],
@@ -231,15 +224,14 @@ export function useTimetableActions(input: {
   /** 拖拽入口：落点是某天某个节次，预填进同一个调课弹窗，不再另开一个「调整课程时间」。 */
   const openAdjustForDrop = useCallback(
     (cell: LessonCell, date: string, period: number): void => {
-      setAdjust({
-        scheduleId: cell.scheduleId,
-        courseId: cell.courseId,
-        courseName: data?.courses.find((course) => course.id === cell.courseId)?.name ?? cell.name,
-        date: cell.date,
-        periodStart: cell.periodStart,
-        periodEnd: cell.periodEnd,
-        drop: { date, periodStart: period },
-      });
+      setAdjust(
+        adjustTargetOf(
+          cell,
+          cell.date,
+          { reschedules: data?.reschedules ?? [], courses: data?.courses ?? [] },
+          { date, periodStart: period },
+        ),
+      );
       setAdjustOpenState(true);
     },
     [data],
