@@ -5,3 +5,5 @@ export * from './actions.ts';
 export * from './assistant.ts';
 export * from './actions-query.ts';
 export * from './actions-timetable.ts';
+export * from './mcp.ts';
+export * from './external-tools.ts';

@@ -80,6 +80,8 @@ export interface AiByteReader {
 export interface AiFetchResponse {
   ok: boolean;
   status: number;
+  /** 响应头；AI 补全用不到，MCP 旧版会话从这里取会话编号 */
+  headers?: { get(name: string): string | null };
   /** 响应体流；没有时整段读 `text()` */
   body?: { getReader(): AiByteReader } | null;
   text(): Promise<string>;
