@@ -74,6 +74,22 @@ test('周末与工作日翻页', () => {
   assert.equal(previousWorkday('2026-10-18'), '2026-10-16');
 });
 
+test('工作日翻页：补课的周末不跳过', () => {
+  // 2026-10-10 周六、10-11 周日
+  const saturday = new Set(['2026-10-10']);
+  assert.equal(nextWorkday('2026-10-10', saturday), '2026-10-10');
+  assert.equal(nextWorkday('2026-10-11', saturday), '2026-10-12');
+  assert.equal(previousWorkday('2026-10-11', saturday), '2026-10-10');
+  // Map 也能直接传入；周六不补课时落到补课的周日
+  const sunday = new Map([['2026-10-11', 3]]);
+  assert.equal(nextWorkday('2026-10-10', sunday), '2026-10-11');
+  assert.equal(previousWorkday('2026-10-11', sunday), '2026-10-11');
+  assert.equal(previousWorkday('2026-10-10', sunday), '2026-10-09');
+  // 工作日原样返回，空集合与不传一样
+  assert.equal(nextWorkday('2026-10-09', saturday), '2026-10-09');
+  assert.equal(nextWorkday('2026-10-10', new Set()), '2026-10-12');
+});
+
 test('非法输入被拒绝', () => {
   assert.throws(() => dateWallClockToEpoch('2026/09/21', '08:00', 'Asia/Shanghai'));
   assert.throws(() => dateWallClockToEpoch('2026-09-21', '8:00', 'Asia/Shanghai'));

@@ -150,8 +150,8 @@ function weekGrid(data: AppData, monday: string, settings: AppSettings): WidgetG
     for (const lesson of lessons) {
       if (!lesson.inWeek || lesson.movedOut) continue;
       if (lesson.date < monday || lesson.date > sunday) continue;
-      // 「始终不显示周末」也作用于一周概览：周末课不进快照
-      if (settings.hideWeekends && lesson.dayOfWeek >= 6) continue;
+      // 「始终不显示周末」也作用于一周概览：周末课不进快照，补课日除外
+      if (settings.hideWeekends && lesson.dayOfWeek >= 6 && !data.makeupDays.has(lesson.date)) continue;
       grid.push({
         title: lesson.name,
         room: lesson.room,

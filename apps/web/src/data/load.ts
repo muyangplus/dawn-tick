@@ -51,6 +51,8 @@ function emptyAppData(input: { timeZone: string; today: string }): AppData {
     courses: [],
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     lessonsByDate: new Map(),
     todayLessons: [],
     todoSort: 'start',
@@ -124,8 +126,8 @@ export async function loadAppData(
   if (snapshot === undefined) return emptyAppData({ timeZone, today });
 
   const { semester, slots, courses, schedules, events: semesterEvents } = snapshot;
-  const context = loadSemesterContext({ semester, today, settings, options });
   const holidays = loadHolidays(semesterEvents);
+  const context = loadSemesterContext({ semester, today, settings, options, makeupDays: holidays.makeupDays });
   const { grid, labs } = buildGrid({
     semester,
     slots,
@@ -162,6 +164,8 @@ export async function loadAppData(
     courses: managedCoursesOf(courses, schedules),
     holidayLabels: holidays.holidayLabels,
     workdayDates: holidays.workdays,
+    makeupDays: holidays.makeupDays,
+    undecidedWorkdays: holidays.undecidedWorkdays,
     lessonsByDate: timeline.lessonsByDate,
     todayLessons: timeline.todayLessons,
     todoSort: settings.todoSort,

@@ -246,7 +246,7 @@ export function useAppSession(): AppSession {
   // 查看窗口变化后重载：windowStart=null 表示「用默认起点」，要拿默认起点跟已加载的窗口起点比
   useEffect(() => {
     if (storage === null || data === null || data.semester === null) return;
-    const wanted = clampWindowStart(windowStart ?? defaultWindowStart(data.today, settings), dayRangeOf(data.semester));
+    const wanted = clampWindowStart(windowStart ?? defaultWindowStart(data.today, settings, data.makeupDays), dayRangeOf(data.semester));
     if (wanted === data.windowStart) return;
     // 只是翻页：库没写过就复用上次读出的学期数据
     void reload(storage, settings, wanted, true);
@@ -372,8 +372,12 @@ export function useAppSession(): AppSession {
     (delta: -1 | 1) => {
       if (data === null || data.semester === null) return;
       const range = dayRangeOf(data.semester);
-      const current = clampDayDate(dayDate ?? defaultDayDate(data.today, settings.hideWeekends), range);
-      const next = stepDay(current, delta, { hideWeekends: settings.hideWeekends, range });
+      const current = clampDayDate(dayDate ?? defaultDayDate(data.today, settings.hideWeekends, data.makeupDays), range);
+      const next = stepDay(current, delta, {
+        hideWeekends: settings.hideWeekends,
+        range,
+        makeupDays: data.makeupDays,
+      });
       if (next !== null) setDayDate(next);
     },
     [data, dayDate, settings.hideWeekends],

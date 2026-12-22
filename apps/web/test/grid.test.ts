@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { semesterRow } from '@dawn-tick/core/testing';
+import { courseRow, scheduleRow, semesterRow, weekRange } from '@dawn-tick/core/testing';
 import type { EventRow, SemesterRow, TimeSlotRow } from '@dawn-tick/core';
 import { buildGrid } from '../src/data.ts';
 import { eventRowOf } from './kit/app-data.ts';
@@ -20,7 +20,7 @@ function cellOf(event: EventRow) {
     events: [event],
     windowDates: [DATE],
     weekOfDay: [6],
-    holidays: { holidayLabels: new Map(), holidayDates: new Set(), workdays: [] },
+    holidays: { holidayDates: new Set(), makeupDays: new Map() },
     timeZone: 'Asia/Shanghai',
   });
   return [...grid.values()].flat().find((cell) => cell.eventId === event.id);
@@ -48,4 +48,49 @@ test('C14 按节次上的实验占满节次格，不按存下来的 09:00 定位
 test('C14 填了自定义时间的实验仍按真实时间定位', () => {
   const cell = cellOf({ ...lab, start_time: '16:10', end_time: '18:00' });
   assert.deepEqual([cell?.customStart, cell?.customEnd], ['16:10', '18:00']);
+});
+
+/** 2026-10-05（第 5 周周一）起一周的主课：周四高数、周六选修、单周周四英语。 */
+function weekGridOf(makeupDays: ReadonlyMap<string, number>, holidayDates: readonly string[] = []) {
+  const windowDates = ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11'];
+  const { grid } = buildGrid({
+    semester: semesterRow() as unknown as SemesterRow,
+    slots: SLOTS,
+    courses: [courseRow('c-math', '高等数学'), courseRow('c-art', '艺术鉴赏'), courseRow('c-even', '大学英语')],
+    schedules: [
+      scheduleRow('s-math', 'c-math', weekRange(1, 20), { day_of_week: 4 }),
+      scheduleRow('s-art', 'c-art', weekRange(1, 20), { day_of_week: 6 }),
+      scheduleRow('s-even', 'c-even', weekRange(2, 20, 2), { day_of_week: 4, period_start: 3, period_end: 4 }),
+    ],
+    events: [],
+    windowDates,
+    weekOfDay: windowDates.map(() => 5),
+    holidays: { holidayDates: new Set(holidayDates), makeupDays: new Map(makeupDays) },
+    timeZone: 'Asia/Shanghai',
+  });
+  return [...grid.entries()]
+    .flatMap(([key, cells]) => cells.map((cell) => [key, cell.scheduleId, cell.dayOfWeek, cell.inWeek] as const))
+    .sort((left, right) => `${left[0]}${left[1]}`.localeCompare(`${right[0]}${right[1]}`));
+}
+
+test('补课日按顶替的星期排课：原本周六的课不出现，非本周的课也跟着顶替的星期', () => {
+  assert.deepEqual(weekGridOf(new Map()), [
+    ['2026-10-08:1', 's-math', 4, true],
+    ['2026-10-08:3', 's-even', 4, false],
+    ['2026-10-10:1', 's-art', 6, true],
+  ]);
+  // 格子记的是所在列的星期，不是顶替的星期
+  assert.deepEqual(weekGridOf(new Map([['2026-10-10', 4]])), [
+    ['2026-10-08:1', 's-math', 4, true],
+    ['2026-10-08:3', 's-even', 4, false],
+    ['2026-10-10:1', 's-math', 6, true],
+    ['2026-10-10:3', 's-even', 6, false],
+  ]);
+});
+
+test('补课日顶替的星期没有课时当天为空', () => {
+  assert.deepEqual(
+    weekGridOf(new Map([['2026-10-10', 2]])).filter(([key]) => key.startsWith('2026-10-10')),
+    [],
+  );
 });

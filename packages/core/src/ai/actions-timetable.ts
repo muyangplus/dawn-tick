@@ -127,28 +127,37 @@ interface SemesterInput {
   startDate: string;
   totalWeeks: number;
   active: boolean;
+  /** 沿用节次表的学期；null 用默认节次 */
+  slotsFrom: SemesterRow | null;
 }
 
 export const createSemesterAction = defineAction<AiCoreContext, SemesterInput>({
   name: 'create_semester',
-  description: '新建学期（带默认节次）',
+  description: '新建学期，可沿用已有学期的节次表',
   parameters: objectSchema(
     {
       name: schema.string('学期名称'),
       startDate: schema.date('开学日期（第 1 周的某天，通常是周一）'),
       totalWeeks: schema.integer('总周数，默认 20', 1, MAX_TOTAL_WEEKS),
       active: schema.boolean('是否设为当前学期，默认是'),
+      slotsFrom: schema.string('沿用哪个学期的节次表（学期 id），不填用默认节次'),
     },
     ['name', 'startDate'],
   ),
   risk: 'write',
-  parse: (args) => ({
-    name: reqString(args, 'name'),
-    startDate: reqDate(args, 'startDate'),
-    totalWeeks: optInt(args, 'totalWeeks', 1, MAX_TOTAL_WEEKS) ?? 20,
-    active: optBool(args, 'active') ?? true,
-  }),
-  preview: (input) => `新建学期「${input.name}」，${input.startDate} 开学，共 ${input.totalWeeks} 周${input.active ? '，设为当前学期' : ''}`,
+  async parse(args, context) {
+    const slotsFrom = optString(args, 'slotsFrom') ?? '';
+    return {
+      name: reqString(args, 'name'),
+      startDate: reqDate(args, 'startDate'),
+      totalWeeks: optInt(args, 'totalWeeks', 1, MAX_TOTAL_WEEKS) ?? 20,
+      active: optBool(args, 'active') ?? true,
+      slotsFrom: slotsFrom === '' ? null : await semesterById(context, slotsFrom),
+    };
+  },
+  preview: (input) =>
+    `新建学期「${input.name}」，${input.startDate} 开学，共 ${input.totalWeeks} 周` +
+    `${input.slotsFrom === null ? '' : `，沿用「${input.slotsFrom.name}」的节次`}${input.active ? '，设为当前学期' : ''}`,
   async run(input, context) {
     await createSemester(context.storage, {
       userId: context.userId,
@@ -156,6 +165,7 @@ export const createSemesterAction = defineAction<AiCoreContext, SemesterInput>({
       startDate: input.startDate,
       totalWeeks: input.totalWeeks,
       isActive: input.active,
+      ...(input.slotsFrom === null ? {} : { timeSlotsFrom: input.slotsFrom.id }),
     });
     return `已新建学期「${input.name}」`;
   },

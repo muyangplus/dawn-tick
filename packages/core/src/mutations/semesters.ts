@@ -42,6 +42,8 @@ export interface CreateSemesterInput {
   timeZone?: string;
   isActive?: boolean;
   withDefaultTimeSlots?: boolean;
+  /** 沿用这个学期的节次表；它没有节次时用默认节次 */
+  timeSlotsFrom?: string;
 }
 
 /** 默认节次模板：上午 4 节、下午 4 节、晚上 2 节。 */
@@ -264,12 +266,24 @@ export async function deleteTimeSlot(
   return { deleted: true, usedBy: 0 };
 }
 
+/** 某学期现有的节次表，形状与 `replaceTimeSlots` 的入参一致。 */
+async function periodsOf(storage: Storage, semesterId: string): Promise<PeriodInput[]> {
+  return (await aliveTimeSlots(storage, semesterId)).map((row) => ({
+    periodNo: Number(row['period_no']),
+    startTime: String(row['start_time']),
+    endTime: String(row['end_time']),
+    section: row['section'] as PeriodSection,
+    label: typeof row['label'] === 'string' ? row['label'] : null,
+  }));
+}
+
 export async function createSemester(
   storage: Storage,
   input: CreateSemesterInput,
   options: WriteOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
+  const periods = input.timeSlotsFrom === undefined ? [] : await periodsOf(storage, input.timeSlotsFrom);
   await ensureUser(storage, input.userId, '我', options);
   if (input.isActive !== false) {
     const rows = await storage.collection<Row>('semesters').getAll();
@@ -293,7 +307,9 @@ export async function createSemester(
     dirty: 1,
   });
 
-  if (input.withDefaultTimeSlots !== false) {
+  if (periods.length > 0) {
+    await replaceTimeSlots(storage, String(created['id']), periods, options);
+  } else if (input.withDefaultTimeSlots !== false) {
     await seedDefaultTimeSlots(storage, String(created['id']), options);
   }
   return created;
