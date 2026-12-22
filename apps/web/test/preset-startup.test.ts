@@ -161,7 +161,7 @@ test('缓存版本等于或低于内置：不套用，继续用内置', async ()
   assert.equal(findTimetable('cached-demo'), undefined);
 
   // 装回旧包后残留的更新缓存：禁止降级。
-  // 内置现在是 0.1.0，所以「更旧」要取 0.x 里比它小的版本（0.9.0 反而比内置新）。
+  // 内置现在是 0.2.0，所以「更旧」要取 0.x 里比它小的版本（0.9.0 反而比内置新）。
   const older = await applyCachedPreset(await storageWithCache('0.0.9'));
   assert.equal(older.applied, false);
   assert.equal(effectivePresetVersion(), BUILTIN_PRESET_VERSION);
