@@ -1,7 +1,7 @@
 /**
  * 课程取色板与语义标识色的唯一来源。
  *
- * 色值与 `docs/04-界面与文案规范.md` 的「青春活力」课程色板一致；
+ * 使用规则见 `docs/design/ui.md`；
  * 界面层（`apps/web/src/design/tokens.ts`）引用这里，core 不反向依赖界面。
  */
 

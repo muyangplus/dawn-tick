@@ -171,7 +171,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 ## 7. LanSync
 
-局域网同步（I-14）的 Android 服务端。插件只做监听、排队、取请求与回响应；
+局域网同步的 Android 服务端。插件只做监听、排队、取请求与回响应；
 配对码、长期令牌（只落哈希）、范围与数据导出导入全在 TS，协议见
 `apps/mobile/docs/lan-sync.contract.md`。socket **绑定通配地址**（`ServerSocket(0)` 不指定网卡），
 对外广播/展示的是选中网卡的局域网 IPv4；每个请求仍校验来源必须是局域网地址。
@@ -219,7 +219,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 
 ## 8. ReminderActions
 
-提醒动作（R-07）：课前/日程提醒的定时、投递与通知按钮。插件只接管提醒投递，`LocalNotifications` 的其它用途保持原样；动作语义（贪睡 10 分钟 / 完成 / 勿扰 1 小时）与纯函数在 TS `apps/web/src/lib/reminder-actions.ts`，Android 只负责排定、展示通知、回传动作，并在进程不在线时把动作排队。
+提醒动作：课前/日程提醒的定时、投递与通知按钮。插件只接管提醒投递，`LocalNotifications` 的其它用途保持原样；动作语义（贪睡 10 分钟 / 完成 / 勿扰 1 小时）与纯函数在 TS `apps/web/src/lib/reminder-actions.ts`，Android 只负责排定、展示通知、回传动作，并在进程不在线时把动作排队。
 
 | 项 | 内容 |
 |---|---|
