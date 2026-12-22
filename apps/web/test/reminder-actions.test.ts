@@ -51,6 +51,15 @@ test('四类日程提醒都有贪睡、完成与勿扰', () => {
   }
 });
 
+test('每晚预告没有动作', () => {
+  assert.equal(normalizeReminderKind('preview'), 'preview');
+  assert.deepEqual(reminderActionIds('preview'), []);
+  assert.deepEqual(actionsFor('preview'), []);
+  for (const action of ['snooze', 'done', 'mute'] as const) {
+    assert.equal(planReminderAction(target('preview'), action, NOW, TZ), null, action);
+  }
+});
+
 test('提醒类别由来源与日程类型推出', () => {
   assert.equal(reminderKindOf('course'), 'class');
   assert.equal(reminderKindOf('schedule'), 'class');

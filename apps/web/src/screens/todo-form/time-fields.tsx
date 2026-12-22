@@ -1,16 +1,17 @@
-import { plusMinutesText } from '@dawn-tick/core';
+import { plusMinutesText, REMINDER_LIMIT } from '@dawn-tick/core';
 import { Field, Input } from '../../components/ui/input.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
-import { advanceChoices, repeatsWeekly } from '../todo-form-model.ts';
+import { Button } from '../../components/ui/button.tsx';
+import { SwitchField } from '../../components/ui/controls.tsx';
+import { advanceChoices, repeatsWeekly, toggleAdvance } from '../todo-form-model.ts';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
 /** 日期、时间（或自定义起止时间）、提前提醒，以及「自定义时间」开关。 */
 export function TodoTimeFields({ form, update }: TodoSectionProps) {
-  const { kind: current, dueDate, dueTime, advance, customTime, startTime, endTime } = form;
+  const { kind: current, dueDate, dueTime, advances, customTime, startTime, endTime } = form;
   const isExam = current === 'exam';
   const isLab = current === 'lab';
-  const choices = advanceChoices(advance);
+  const full = advances.length >= REMINDER_LIMIT;
   return (
     <>
       <div className="flex flex-wrap gap-3">
@@ -57,21 +58,31 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
             </Field>
           </>
         )}
-        <Field label={todoFormCopy.advanceLabel}>
-          <Select value={advance} onValueChange={(value) => update({ advance: value, advanceTouched: true })}>
-            <SelectTrigger aria-label={isExam ? todoFormCopy.advanceAriaExam : todoFormCopy.advanceAria}>
-              {choices.find((item) => item.id === advance)?.label ?? todoFormCopy.advance.day}
-            </SelectTrigger>
-            <SelectContent>
-              {choices.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
       </div>
+      <Field label={todoFormCopy.advanceLabel} hint={form.advanceLoading ? todoFormCopy.advanceLoading : todoFormCopy.advanceHint(advances.length)}>
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label={isExam ? todoFormCopy.advanceAriaExam : todoFormCopy.advanceAria}
+          data-role="todo-advances"
+        >
+          {advanceChoices(advances).map(({ label, minutes }) => {
+            const on = advances.includes(minutes);
+            return (
+              <Button
+                key={minutes}
+                size="sm"
+                variant={on ? 'primary' : 'secondary'}
+                aria-pressed={on}
+                disabled={form.advanceLoading || (!on && full)}
+                onClick={() => update({ advances: toggleAdvance(advances, minutes), advanceTouched: true })}
+              >
+                {label}
+              </Button>
+            );
+          })}
+        </div>
+      </Field>
       <SwitchField
         label={todoFormCopy.customTimeLabel}
         description={todoFormCopy.customTimeDescription}

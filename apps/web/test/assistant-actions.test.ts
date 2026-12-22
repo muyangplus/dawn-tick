@@ -23,7 +23,7 @@ import { createStorage } from '@dawn-tick/core/testing';
 import { AI_EVENT_ACTIONS, eventColumnsOf, type EventDraftFields } from '../src/assistant/actions-events.ts';
 import { AI_ADJUST_ACTIONS } from '../src/assistant/actions-adjust.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
-import { loadEventAdvance } from '../src/screens/todo-form-model.ts';
+import { loadEventAdvances } from '../src/screens/todo-form-model.ts';
 
 const USER_ID = 'u1';
 const TIME_ZONE = 'Asia/Shanghai';
@@ -283,7 +283,7 @@ test('create_event：默认待办写成 temp、09:00、提前 30 分钟提醒', 
   assert.equal(row.countdown, 0);
   assert.equal(row.manual_done, 0);
   assert.equal(row.show_in_timetable, 0);
-  assert.equal(await loadEventAdvance(seeded.storage, row.id), 30);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, row.id), [30]);
 });
 
 test('create_event：关联课程的待办为 todo，带截止与课程名', async () => {
@@ -453,11 +453,28 @@ test('create_event：advanceMinutes 为 -1 不提醒，0 为准时提醒', async
   });
   assert.match(preview, /，不提醒$/);
   const silent = await onlyEvent(seeded.storage);
-  assert.equal(await loadEventAdvance(seeded.storage, silent.id), null);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, silent.id), []);
   assert.equal((await seeded.storage.collection('reminders').getAll()).length, 0);
 
   const onTime = await createOne(seeded, { kind: 'todo', title: '准时', date: '2026-03-10', advanceMinutes: 0 });
-  assert.equal(await loadEventAdvance(seeded.storage, onTime.id), 0);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, onTime.id), [0]);
+});
+
+test('create_event：advances 设多次提醒，优先于 advanceMinutes，空数组不提醒', async () => {
+  const seeded = await seed();
+  const base = { kind: 'exam', date: '2026-03-20' };
+  const { preview } = await call(seeded.context, 'create_event', {
+    ...base,
+    title: '期中',
+    advances: [1440, 0, 30, 30],
+    advanceMinutes: -1,
+  });
+  assert.match(preview, /，准时提醒、提前 30 分钟提醒、提前 1440 分钟提醒$/);
+  const exam = await onlyEvent(seeded.storage);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, exam.id), [0, 30, 1440]);
+
+  const silent = await createOne(seeded, { ...base, title: '不提醒', advances: [], advanceMinutes: 30 });
+  assert.deepEqual(await loadEventAdvances(seeded.storage, silent.id), []);
 });
 
 test('create_event：可指定其他学期', async () => {
@@ -494,6 +511,8 @@ test('create_event：不合法的参数抛 AiArgError', async () => {
   await rejectsArg(context, 'create_event', { ...base, startTime: '14:00', endTime: '13:00' }, 'endTime 应晚于 startTime');
   await rejectsArg(context, 'create_event', { ...base, courseId: 'c-missing' }, /没有课程 c-missing/);
   await rejectsArg(context, 'create_event', { ...base, advanceMinutes: -2 }, /advanceMinutes 不能小于 -1/);
+  await rejectsArg(context, 'create_event', { ...base, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  await rejectsArg(context, 'create_event', { ...base, advances: [-1] }, '参数 advances 里的值应为 0-10080 的整数');
   assert.equal((await liveEvents(context.storage)).length, 0);
 });
 
@@ -536,7 +555,7 @@ test('update_event：只改传了的字段，其余列与提醒不动', async ()
   ] as const) {
     assert.equal(after[key], before[key], `${key} 不应变化`);
   }
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 60);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [60]);
 });
 
 test('update_event：改日期时沿用原时刻', async () => {
@@ -704,14 +723,30 @@ test('update_event：不传 advanceMinutes 不动提醒，-1 删除，其他值�
   const seeded = await seed();
   const before = await seededTodo(seeded);
   await call(seeded.context, 'update_event', { id: before.id, note: '改备注' });
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 60);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [60]);
 
   await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: 1440 });
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 1440);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [1440]);
 
   const { preview } = await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: -1 });
   assert.equal(preview, '修改待办「交报告」：提醒 提前 1440 分钟提醒 → 不提醒');
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), null);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), []);
+});
+
+test('update_event：advances 整体改写提醒，优先于 advanceMinutes，空数组删除', async () => {
+  const seeded = await seed();
+  const { id } = await seededTodo(seeded);
+  const first = await call(seeded.context, 'update_event', { id, advances: [1440, 60], advanceMinutes: 5 });
+  assert.equal(first.preview, '修改待办「交报告」：提醒 提前 60 分钟提醒 → 提前 60 分钟提醒、提前 1440 分钟提醒');
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), [60, 1440]);
+
+  await call(seeded.context, 'update_event', { id, note: '改备注' });
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), [60, 1440], '没给提醒参数时不动');
+
+  await rejectsArg(seeded.context, 'update_event', { id, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  const last = await call(seeded.context, 'update_event', { id, advances: [] });
+  assert.equal(last.preview, '修改待办「交报告」：提醒 提前 60 分钟提醒、提前 1440 分钟提醒 → 不提醒');
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), []);
 });
 
 test('update_event：拒绝未知 id、调整记录、已删除条目与空标题', async () => {

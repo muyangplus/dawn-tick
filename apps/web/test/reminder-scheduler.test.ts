@@ -133,7 +133,11 @@ async function seed(): Promise<{ storage: Storage; semesterId: string }> {
   return { storage, semesterId: String(semester['id']) };
 }
 
-async function scheduler(start: number, native: Map<number, number> | null = null) {
+async function scheduler(
+  start: number,
+  native: Map<number, number> | null = null,
+  extra: { nightlyPreviewTime?: string; syncTray?: ReminderBridgeLike['syncTray'] } = {},
+) {
   const { storage, semesterId } = await seed();
   const clock = new ManualClock(start);
   const delivered: DeliveryItem[] = [];
@@ -143,13 +147,17 @@ async function scheduler(start: number, native: Map<number, number> | null = nul
     storage,
     semesterId,
     timeZone: TIME_ZONE,
-    defaults: { enabled: true, minutes: 15 },
+    defaults: {
+      enabled: true,
+      minutes: 15,
+      ...(extra.nightlyPreviewTime === undefined ? {} : { nightlyPreviewTime: extra.nightlyPreviewTime }),
+    },
     onUpcoming: (items) => upcoming.splice(0, upcoming.length, ...items.map((item) => item.triggerAt)),
     onPermission: () => {},
     clock,
-    bridge: stubBridge(delivered, native, log),
+    bridge: { ...stubBridge(delivered, native, log), ...(extra.syncTray === undefined ? {} : { syncTray: extra.syncTray }) },
   });
-  return { instance, clock, delivered, upcoming, log };
+  return { instance, clock, delivered, upcoming, log, storage, semesterId };
 }
 
 test('A1 到点前一个扫描间隔内设精确定时，到点即投递一次', async () => {
@@ -417,6 +425,59 @@ test('B8 Android 原生标为贪睡的排定不撤销也不改时刻', async (t)
   assert.deepEqual(log.cancelled, []);
   assert.ok(log.scheduled.every((item) => item.notificationId !== id));
   assert.deepEqual(native.get(id), { at: at(7, 56), snoozed: true });
+});
+
+/** 前一天（周一）某时刻；第二天就是有课的 DAY。 */
+const eve = (hh: number, mm: number, ss = 0): number => at(hh, mm, ss) - 24 * 60 * 60 * 1000;
+
+test('每晚预告到点投递一次，不进待提醒列表与 Windows 托盘', async (t) => {
+  t.after(installDesktopPlatform());
+  const tray: string[][] = [];
+  const { instance, clock, delivered, upcoming } = await scheduler(eve(20, 59, 50), null, {
+    nightlyPreviewTime: '21:00',
+    syncTray: async (items) => {
+      tray.push(items.map((item) => item.kind));
+    },
+  });
+  await instance.scanNow();
+  assert.ok(upcoming.includes(TRIGGER));
+  assert.equal(upcoming.includes(eve(21, 0)), false);
+  await clock.advanceTo(eve(21, 0));
+  clock.current = eve(21, 0, 20);
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => [item.kind, item.triggerAt]), [['preview', eve(21, 0)]]);
+  assert.ok(tray.length > 0);
+  assert.ok(tray.flat().every((kind) => kind === 'class'), JSON.stringify(tray));
+  instance.stop();
+});
+
+test('每晚预告设在 23:59，过了零点由下一轮补投', async () => {
+  const { instance, clock, delivered } = await scheduler(eve(23, 58, 0), null, { nightlyPreviewTime: '23:59' });
+  await instance.scanNow();
+  clock.current = at(0, 0, 10);
+  await instance.scanNow();
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => [item.kind, item.triggerAt]), [['preview', eve(23, 59)]]);
+  instance.stop();
+});
+
+test('Android 对账：课表变了，撤掉旧预告排上新的', async (t) => {
+  t.after(installCapacitorPlatform());
+  const native = new Map<number, number>();
+  const { instance, log, storage, semesterId } = await scheduler(eve(12, 0), native, { nightlyPreviewTime: '21:00' });
+  const tonight = () => log.scheduled.filter((item) => item.kind === 'preview' && item.triggerAt === eve(21, 0));
+  await instance.scanNow();
+  const [before] = tonight();
+  assert.ok(before !== undefined);
+  assert.ok(native.has(before.notificationId));
+
+  await createEvent(storage, { userId: 'u1', semesterId, type: 'exam', title: '期中', onDate: DAY, startAt: at(14, 0) });
+  await instance.scanNow();
+  assert.deepEqual(log.cancelled, [before.notificationId]);
+  const after = tonight().at(-1);
+  assert.match(after?.detail ?? '', /期中/);
+  assert.equal(native.get(after?.notificationId ?? -1), eve(21, 0));
+  instance.stop();
 });
 
 /** 学期第 1 周从 2026-10-12 起；一条每周重复的作业，给出第一次的日期、周次与提前量。 */

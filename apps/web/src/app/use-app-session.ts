@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
+import { supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
@@ -152,6 +153,7 @@ export function useAppSession(): AppSession {
     enabled: settings.classReminderEnabled,
     minutes: settings.classReminderMinutes,
     quietHours: settings.quietHours,
+    ...(settings.nightlyPreview && supportsNightlyPreview() ? { nightlyPreviewTime: settings.nightlyPreviewTime } : {}),
   });
 
   /** 每次载入的序号：连点翻页、改设置与窗口 effect 交错时，只采用最后一次发起的结果 */

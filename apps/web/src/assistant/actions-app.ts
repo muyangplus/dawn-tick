@@ -71,6 +71,10 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
     description: '勿扰时段：{enabled, mode: defer 顺延 | skip 跳过, rules: [{days: [1-7], start: "HH:MM", end: "HH:MM"}]}，整体替换',
     schema: { type: 'object' },
   },
+  nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
+  nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
+  classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
+  classProgress: bool('上课时显示进度通知（安卓）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
   semesterCountdown: bool('显示开学倒计时'),
   holidayCountdown: bool('显示下一个假期倒计时'),
@@ -146,6 +150,7 @@ function settingValue(key: SettingKey, raw: unknown, current: AppSettings): unkn
     throw new AiArgError(`${key} 应在 ${min}-${max} 之间`);
   }
   if (key === 'timeZone' && !isValidTimeZone(raw as string)) throw new AiArgError(`无效的时区 ${String(raw)}`);
+  if (key === 'nightlyPreviewTime' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw as string)) throw new AiArgError('nightlyPreviewTime 应为 HH:MM');
   return raw;
 }
 

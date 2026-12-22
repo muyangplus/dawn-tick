@@ -2,13 +2,13 @@ import {
   createEvent,
   dayOfWeek,
   deleteEvent,
-  deleteReminder,
   formatDate,
   formatTime,
   maskToWeeks,
   MAX_WEEKS,
+  REMINDER_LIMIT,
+  setReminders,
   saveEventSteps,
-  setReminder,
   uuidv7,
   weekOfDate,
   type EventRow,
@@ -21,14 +21,17 @@ import { todoFormCopy } from '../copy/todo-form.ts';
 
 export type EventFormKind = 'todo' | 'homework' | 'exam' | 'lab';
 
-export const ADVANCE_OPTIONS: ReadonlyArray<{ id: string; label: string; minutes: number }> = [
-  { id: 'none', label: todoFormCopy.advance.none, minutes: -1 },
-  { id: 'same', label: todoFormCopy.advance.same, minutes: 0 },
-  { id: 'half', label: todoFormCopy.advance.half, minutes: 30 },
-  { id: 'day', label: todoFormCopy.advance.day, minutes: 24 * 60 },
-  { id: 'three', label: todoFormCopy.advance.three, minutes: 3 * 24 * 60 },
-  { id: 'week', label: todoFormCopy.advance.week, minutes: 7 * 24 * 60 },
+/** 表单里可直接点选的提前量，按开始前的远近排列。 */
+export const ADVANCE_OPTIONS: ReadonlyArray<{ label: string; minutes: number }> = [
+  { label: todoFormCopy.advance.same, minutes: 0 },
+  { label: todoFormCopy.advance.half, minutes: 30 },
+  { label: todoFormCopy.advance.day, minutes: 24 * 60 },
+  { label: todoFormCopy.advance.three, minutes: 3 * 24 * 60 },
+  { label: todoFormCopy.advance.week, minutes: 7 * 24 * 60 },
 ];
+
+/** 新建条目默认提前 30 分钟提醒一次 */
+export const DEFAULT_ADVANCES: readonly number[] = [30];
 
 /** 表单类型 + 是否关联课程 → 写入的条目类型；新建与编辑共用，避免两处各算一遍。 */
 export function eventTypeFor(kind: EventFormKind, linked: boolean): EventRow['type'] {
@@ -38,59 +41,46 @@ export function eventTypeFor(kind: EventFormKind, linked: boolean): EventRow['ty
   return linked ? 'todo' : 'temp';
 }
 
-/** 不在下拉选项里的提前量：id 带上分钟数，原样显示、原样写回 */
-const CUSTOM_ADVANCE = 'custom:';
-
-/** 条目已有提醒的提前分钟 → 下拉选项；没有提醒为「不提醒」，不在选项里的单独成一项。 */
-export function advanceIdFor(minutes: number | null): string {
-  if (minutes === null || minutes < 0) return 'none';
-  return ADVANCE_OPTIONS.find((option) => option.minutes === minutes)?.id ?? `${CUSTOM_ADVANCE}${minutes}`;
+/** 可点选的提前量：已选的不在固定选项里时（助手或导入写入的）按远近插进来。 */
+export function advanceChoices(selected: readonly number[]): ReadonlyArray<{ label: string; minutes: number }> {
+  const extra = selected
+    .filter((minutes) => !ADVANCE_OPTIONS.some((option) => option.minutes === minutes))
+    .map((minutes) => ({ label: todoFormCopy.advanceCustom(minutes), minutes }));
+  return [...ADVANCE_OPTIONS, ...extra].sort((left, right) => left.minutes - right.minutes);
 }
 
-export function advanceMinutesOf(id: string): number {
-  if (id.startsWith(CUSTOM_ADVANCE)) return Number(id.slice(CUSTOM_ADVANCE.length));
-  return ADVANCE_OPTIONS.find((item) => item.id === id)?.minutes ?? -1;
+/** 点一下选中，再点取消；已选满时不再增加。 */
+export function toggleAdvance(selected: readonly number[], minutes: number): number[] {
+  if (selected.includes(minutes)) return selected.filter((item) => item !== minutes);
+  if (selected.length >= REMINDER_LIMIT) return [...selected];
+  return [...selected, minutes].sort((left, right) => left - right);
 }
 
-/** 下拉里列出的提前量：当前值不在固定选项里时追加一项。 */
-export function advanceChoices(id: string): ReadonlyArray<{ id: string; label: string }> {
-  if (!id.startsWith(CUSTOM_ADVANCE)) return ADVANCE_OPTIONS;
-  return [...ADVANCE_OPTIONS, { id, label: todoFormCopy.advanceCustom(advanceMinutesOf(id)) }];
-}
-
-/** 条目当前生效的提醒提前分钟；没有提醒返回 null。 */
-export async function loadEventAdvance(storage: Storage, eventId: string): Promise<number | null> {
-  const rows = await storage.collection<Record<string, unknown>>('reminders').getAll();
-  const rule = rows.find(
-    (row) =>
-      row['deleted_at'] === null &&
-      row['enabled'] === 1 &&
-      row['target_type'] === 'event' &&
-      row['target_id'] === eventId,
+async function eventReminders(storage: Storage, eventId: string): Promise<ReminderRow[]> {
+  return (await storage.collection<ReminderRow>('reminders').getAll()).filter(
+    (row) => row.deleted_at === null && row.target_type === 'event' && row.target_id === eventId,
   );
-  return rule === undefined ? null : Number(rule['advance_minutes']);
 }
 
-/** 按所选提前量写入或删除条目的提醒：编辑与新建共用。 */
-export async function syncEventReminder(
+/** 条目当前生效的各次提醒的提前分钟，由近到远；没有提醒为空数组。 */
+export async function loadEventAdvances(storage: Storage, eventId: string): Promise<number[]> {
+  const rows = (await eventReminders(storage, eventId)).filter((row) => row.enabled === 1);
+  return [...new Set(rows.map((row) => row.advance_minutes))].sort((left, right) => left - right);
+}
+
+/** 把条目的提醒改成所选的几次，空数组删除：编辑与新建共用。 */
+export async function syncEventReminders(
   storage: Storage,
   userId: string,
   eventId: string,
-  minutes: number,
+  advances: readonly number[],
 ): Promise<void> {
-  const rows = (await storage.collection<ReminderRow>('reminders').getAll()).filter(
-    (row) => row.deleted_at === null && row.target_type === 'event' && row.target_id === eventId,
-  );
-  if (minutes < 0) {
-    for (const row of rows) await deleteReminder(storage, row.id);
-    return;
-  }
-  const current = rows[0];
-  await setReminder(storage, {
+  const current = (await eventReminders(storage, eventId))[0];
+  await setReminders(storage, {
     userId,
     targetType: 'event',
     targetId: eventId,
-    advanceMinutes: minutes,
+    advances,
     // 这里只改提前量：跳过假日、响铃等沿用原提醒
     ...(current === undefined
       ? { skipHolidays: true }
@@ -108,12 +98,12 @@ export async function syncEventReminder(
 export async function createEventWithReminder(
   storage: Storage,
   input: Parameters<typeof createEvent>[1],
-  minutes: number,
+  advances: readonly number[],
 ): Promise<string> {
   const id = String((await createEvent(storage, input))['id']);
-  if (minutes < 0) return id;
+  if (advances.length === 0) return id;
   try {
-    await syncEventReminder(storage, input.userId, id, minutes);
+    await syncEventReminders(storage, input.userId, id, advances);
   } catch (cause: unknown) {
     // 撤销失败也只抛原来的错误：用户要看的是保存为什么没成
     await deleteEvent(storage, id).catch(() => undefined);
@@ -172,7 +162,10 @@ export interface TodoFormState {
   courseId: string;
   dueDate: string;
   dueTime: string;
-  advance: string;
+  /** 各次提醒的提前分钟，空为不提醒 */
+  advances: number[];
+  /** 编辑时正在读原提醒：读完前不能点选，免得盖掉原来的几次 */
+  advanceLoading: boolean;
   /** 用户改过提前量：编辑时没改就不动原提醒 */
   advanceTouched: boolean;
   location: string;
@@ -222,7 +215,8 @@ export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: nu
     courseId: '',
     dueDate: today,
     dueTime: '09:00',
-    advance: 'half',
+    advances: [...DEFAULT_ADVANCES],
+    advanceLoading: false,
     advanceTouched: false,
     location: '',
     seatNo: '',
@@ -245,7 +239,8 @@ export function todoFormForCreate(kind: EventFormKind): Partial<TodoFormState> {
   return {
     ...kindDefaults(kind),
     dueTime: '09:00',
-    advance: 'half',
+    advances: [...DEFAULT_ADVANCES],
+    advanceLoading: false,
     advanceTouched: false,
     customTime: false,
     showInTimetable: kind === 'lab',
@@ -301,7 +296,7 @@ export function kindOfEvent(row: EventRow): EventFormKind {
 }
 
 /**
- * 编辑时按该条回填全部字段。提前量先给 none，真实值由调用方异步读提醒后补上。
+ * 编辑时按该条回填全部字段。提醒先给空，真实值由调用方异步读提醒后补上。
  * 时刻回填原值：否则只改标题保存也会把时间写成默认的 09:00。
  */
 export function todoFormFromEvent(
@@ -317,7 +312,8 @@ export function todoFormFromEvent(
     courseId: row.subject ?? '',
     dueDate: row.on_date ?? formatDate(anchor ?? context.now, context.timeZone),
     dueTime: anchor === null ? '09:00' : formatTime(anchor, context.timeZone),
-    advance: 'none',
+    advances: [],
+    advanceLoading: true,
     advanceTouched: false,
     location: row.location ?? '',
     seatNo: row.seat_no ?? '',

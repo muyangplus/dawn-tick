@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { systemCalendarCopy } from '../src/copy/system-calendar.ts';
-import { PLUGIN_METHODS, PLUGIN_NAMES } from '../src/lib/plugins.ts';
+import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload } from '../src/lib/plugins.ts';
 
 /**
  * Capacitor 插件是跨语言手写同构：TS 侧改名或 Android 侧改名都不会编译报错，
@@ -12,6 +12,7 @@ import { PLUGIN_METHODS, PLUGIN_NAMES } from '../src/lib/plugins.ts';
 const ANDROID_ROOT = new URL('../../mobile/android/app/src/main/java/com/dawntick/app/', import.meta.url);
 const CONTRACT_DOC = new URL('../../mobile/docs/plugins.contract.md', import.meta.url);
 const STRINGS_XML = new URL('../../mobile/android/app/src/main/res/values/strings.xml', import.meta.url);
+const MANIFEST_XML = new URL('../../mobile/android/app/src/main/AndroidManifest.xml', import.meta.url);
 
 const SOURCES = [
   { name: PLUGIN_NAMES.systemActions, file: 'system/SystemActionsPlugin.java' },
@@ -25,6 +26,7 @@ const SOURCES = [
   { name: PLUGIN_NAMES.secretStore, file: 'secret/SecretStorePlugin.kt' },
   { name: PLUGIN_NAMES.aiStream, file: 'ai/AiStreamPlugin.kt' },
   { name: PLUGIN_NAMES.quickActions, file: 'quick/QuickActionsPlugin.kt' },
+  { name: PLUGIN_NAMES.classSession, file: 'session/ClassSessionPlugin.kt' },
   { name: PLUGIN_NAMES.shareTarget, file: 'share/ShareTargetPlugin.kt' },
   { name: PLUGIN_NAMES.systemCalendar, file: 'calendar/SystemCalendarPlugin.kt' },
 ] as const;
@@ -63,6 +65,7 @@ test('插件名与加载入口集中在 lib/plugins.ts', () => {
   assert.deepEqual(Object.values(PLUGIN_NAMES).toSorted(), [
     'AiStream',
     'ApkInstaller',
+    'ClassSession',
     'DawnTickWidget',
     'FileShare',
     'LanSync',
@@ -147,4 +150,26 @@ test('小组件读取状态区分「无数据」与「读失败」', () => {
   const renderer = readAndroid('widget/WidgetRenderer.kt');
   assert.match(renderer, /R\.string\.widget_read_error/);
   assert.match(renderer, /R\.string\.widget_no_data/);
+});
+
+test('ClassSession 的字段名、注册与广播和原生侧一致', () => {
+  const store = readAndroid('session/ClassSessionStore.kt');
+  const doc = readFileSync(fileURLToPath(CONTRACT_DOC), 'utf8');
+  const payload: ClassSessionPayload = { start: 1, end: 2, title: '', body: '', mute: true, notify: true };
+  for (const key of Object.keys(payload)) {
+    assert.match(store, new RegExp(`json\\.opt\\w+\\("${key}"`), `ClassSessionStore 没有读取 ${key}`);
+    assert.match(doc, new RegExp(`sessions: \\{[^}]*\\b${key}: `), `契约文档缺少字段 ${key}`);
+  }
+  const plugin = readAndroid('session/ClassSessionPlugin.kt');
+  for (const key of ['granted', 'opened']) assert.ok(plugin.includes(`put("${key}"`), key);
+  assert.match(readAndroid('MainActivity.java'), /registerPlugin\(ClassSessionPlugin\.class\)/);
+
+  const manifest = readFileSync(fileURLToPath(MANIFEST_XML), 'utf8');
+  const receiver = /android:name="\.session\.ClassSessionReceiver"[\s\S]*?<\/receiver>/.exec(manifest)?.[0] ?? '';
+  for (const action of ['BOOT_COMPLETED', 'MY_PACKAGE_REPLACED', 'TIME_SET']) {
+    assert.ok(receiver.includes(`android.intent.action.${action}"`), action);
+  }
+  for (const permission of ['ACCESS_NOTIFICATION_POLICY', 'POST_PROMOTED_NOTIFICATIONS']) {
+    assert.ok(manifest.includes(`android.permission.${permission}"`), permission);
+  }
 });
