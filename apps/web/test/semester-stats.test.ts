@@ -85,7 +85,7 @@ function makeData(input: DataInput = {}): AppData {
     holidayLabels: new Map(input.holidays ?? []), workdayDates: [], makeupDays: new Map(), undecidedWorkdays: [],
     semester: input.semester === undefined ? sem() : input.semester, semesters: [], slots: [], grid: new Map(),
     todayLessons: [], todoSort: 'start', showCancelled: false, tomorrowLessons: [], currentLesson: undefined, nextLesson: undefined,
-    exams: input.exams ?? [], todos: input.todos ?? [], labs: [], countdowns: [], steps: new Map(), reschedules: input.reschedules ?? [],
+    exams: input.exams ?? [], todos: input.todos ?? [], labs: [], countdowns: [], steps: new Map(), repeats: new Map(), reschedules: input.reschedules ?? [],
   };
 }
 

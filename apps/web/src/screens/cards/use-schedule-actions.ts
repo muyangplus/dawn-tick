@@ -4,6 +4,7 @@ import {
   addDays,
   dateRange,
   deleteEvent,
+  setEventDone,
   updateEvent,
   type EventRow,
   type Storage,
@@ -34,7 +35,7 @@ export interface ScheduleActions {
   cancelDayLessons(date: string): Promise<boolean>;
   /** 把某天的课顺延到次日同节次 */
   moveDayLessons(date: string): Promise<boolean>;
-  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用） */
+  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用）；重复条目只改 event 所在那一周 */
   setDone(event: EventRow, done: boolean): Promise<void>;
   /** 软删除一条调课/调休记录 */
   deleteAdjust(event: EventRow): Promise<void>;
@@ -188,7 +189,7 @@ export function useScheduleActions(input: {
 
       async setDone(event, done) {
         await write(done ? scheduleCopy.markDone : scheduleCopy.unmarkDone, async () => {
-          await updateEvent(storage, event.id, { done: done ? 1 : 0 });
+          await setEventDone(storage, event.id, done, event.on_date);
           logInfo('timetable', '条目完成状态已更新', { id: event.id, done });
         });
       },

@@ -100,6 +100,8 @@ export interface AppData {
   countdowns: EventRow[];
   /** 条目 id → 它的步骤，按添加先后 */
   steps: Map<string, EventRow[]>;
+  /** 每周重复的条目 id → 库里的原行；todos 与 countdowns 里是逐周展开的行 */
+  repeats: Map<string, EventRow>;
   reschedules: EventRow[];
 }
 

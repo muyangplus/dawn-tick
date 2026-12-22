@@ -1,5 +1,6 @@
 import {
   createEvent,
+  dayOfWeek,
   deleteEvent,
   formatDate,
   formatTime,
@@ -9,8 +10,10 @@ import {
   setReminders,
   saveEventSteps,
   uuidv7,
+  weekOfDate,
   type EventRow,
   type ReminderRow,
+  type SemesterRow,
   type StepInput,
   type Storage,
 } from '@dawn-tick/core';
@@ -129,9 +132,27 @@ export async function addStepsOrUndo(
   }
 }
 
-/** 作业可以拆步骤；改成别的类型后，已有的步骤仍能查看和删除。 */
-export function showsSteps(form: Pick<TodoFormState, 'kind' | 'steps'>): boolean {
-  return form.kind === 'homework' || form.steps.length > 0;
+/** 不重复的作业可以拆步骤；改成别的类型或改成重复后，已有的步骤仍能查看和删除。 */
+export function showsSteps(form: Pick<TodoFormState, 'kind' | 'steps' | 'labRepeat'>): boolean {
+  return (form.kind === 'homework' && !form.labRepeat) || form.steps.length > 0;
+}
+
+/** 当前表单是否按周重复；只有实验与作业可以重复。 */
+export function repeatsWeekly(form: Pick<TodoFormState, 'kind' | 'labRepeat'>): boolean {
+  return form.labRepeat && (form.kind === 'lab' || form.kind === 'homework');
+}
+
+/** 开关每周重复：作业打开时按已填的日期定星期，周次从那一周到学期末。 */
+export function repeatPatch(
+  form: Pick<TodoFormState, 'kind' | 'dueDate'>,
+  repeat: boolean,
+  semester: Pick<SemesterRow, 'start_date' | 'total_weeks'> | null,
+): Partial<TodoFormState> {
+  if (!repeat || form.kind !== 'homework' || form.dueDate === '') return { labRepeat: repeat };
+  const labWeekday = dayOfWeek(form.dueDate);
+  if (semester === null) return { labRepeat: true, labWeekday };
+  const first = Math.min(semester.total_weeks, Math.max(1, weekOfDate(form.dueDate, semester.start_date)));
+  return { labRepeat: true, labWeekday, labWeeks: allWeeks(semester.total_weeks).filter((week) => week >= first) };
 }
 
 /** 待办表单的全部输入。 */
@@ -153,7 +174,7 @@ export interface TodoFormState {
   steps: StepInput[];
   countdown: boolean;
   manualDone: boolean;
-  // 实验：只这一次 / 每周重复
+  // 实验与作业：只这一次 / 每周重复
   labRepeat: boolean;
   labWeekday: number;
   labPeriodStart: string;
@@ -249,8 +270,12 @@ export function todoFormOnCreate(
     ...previous,
     ...todoFormForCreate(kind),
     dueDate: previous.dueDate === context.defaultDate ? today : previous.dueDate,
-    labWeeks: clampWeeks(previous.labWeeks, totalWeeks),
+    ...(previous.kind === 'homework'
+      ? { labWeekday: 1, labWeeks: defaultLabWeeks(totalWeeks) }
+      : { labWeeks: clampWeeks(previous.labWeeks, totalWeeks) }),
     steps: kind === 'homework' ? previous.steps : [],
+    // 重复设置只在连续新建实验时沿用
+    labRepeat: kind === 'lab' && previous.kind === 'lab' && previous.labRepeat,
     ...linked,
   };
 }

@@ -125,12 +125,12 @@ test('勿扰 1 小时：只跳过同一目标窗口内的提醒', () => {
   );
 });
 
-test('完成：写回 events.done 且当天剩余提醒被抑制', () => {
+test('完成：标记条目完成且当天剩余提醒被抑制', () => {
   const plan = planReminderAction(target('homework', NOW, 'event-9'), 'done', NOW, TZ);
   assert.ok(plan !== null);
   assert.equal(plan.action, 'done');
   if (plan.action !== 'done') return;
-  assert.deepEqual(plan.write, { eventId: 'event-9', fields: { done: 1 } });
+  assert.deepEqual(plan.write, { eventId: 'event-9', startsAt: null });
   assert.equal(plan.suppressUntil, Date.parse('2026-10-22T00:00:00+08:00'));
 
   const suppression = { mutes: [], done: [{ targetId: plan.targetId, until: plan.suppressUntil }] };
@@ -146,6 +146,22 @@ test('完成：写回 events.done 且当天剩余提醒被抑制', () => {
     isReminderSuppressed({ targetId: 'event-10', triggerAt: NOW + 60 * MINUTE }, suppression),
     false,
   );
+});
+
+test('完成：带上这一次的开始时刻，只抑制同一次，其余周次照常', () => {
+  const startsAt = NOW + 30 * MINUTE;
+  const plan = planReminderAction({ ...target('homework', NOW, 'event-9'), startsAt }, 'done', NOW, TZ);
+  assert.ok(plan?.action === 'done');
+  assert.deepEqual(plan.write, { eventId: 'event-9', startsAt });
+  const suppression = { mutes: [], done: [{ targetId: 'event-9', until: plan.suppressUntil, startsAt }] };
+  const hit = (occurrence: number | undefined): boolean =>
+    isReminderSuppressed(
+      { targetId: 'event-9', triggerAt: NOW + MINUTE, ...(occurrence === undefined ? {} : { startsAt: occurrence }) },
+      suppression,
+    );
+  assert.equal(hit(startsAt), true);
+  assert.equal(hit(startsAt + 7 * 24 * 60 * MINUTE), false, '提前 7 天的下一周提醒同一天触发');
+  assert.equal(hit(undefined), true, '不知道是哪一次时按条目抑制');
 });
 
 test('完成动作对课前提醒不可用', () => {

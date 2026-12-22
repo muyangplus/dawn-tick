@@ -12,6 +12,7 @@ MIGRATION_004_PATH = SCHEMA_DIR / "004_timetable_entries.sql"
 MIGRATION_005_PATH = SCHEMA_DIR / "005_due_at_any.sql"
 MIGRATION_006_PATH = SCHEMA_DIR / "006_schema_version.sql"
 MIGRATION_007_PATH = SCHEMA_DIR / "007_reminder_advance.sql"
+MIGRATION_008_PATH = SCHEMA_DIR / "008_weekly_done.sql"
 
 
 def apply_migrations(con, include_event_kinds=True):
@@ -24,6 +25,7 @@ def apply_migrations(con, include_event_kinds=True):
     con.executescript(MIGRATION_005_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_006_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_007_PATH.read_text(encoding="utf-8"))
+    con.executescript(MIGRATION_008_PATH.read_text(encoding="utf-8"))
 
 
 NOW = 1759900000000
@@ -249,6 +251,8 @@ expect_reject("实验缺日期", lambda: event("b9", type="lab", period_start=1)
 expect_reject("倒计时开关越界", lambda: event("b10", type="todo", countdown=2))
 expect_reject("性质取值非法", lambda: event("b11", type="todo", nature="exam"))
 expect_reject("假期带周次位图", lambda: event("b12", type="holiday", on_date="2026-10-03", weeks_mask=3))
+expect_reject("待办带周次位图", lambda: event("b13", type="todo", on_date="2026-10-12", weeks_mask=3))
+expect_reject("完成周次为负", lambda: event("b14", type="homework", weeks_mask=3, done_mask=-1))
 expect_reject("放假缺 on_date", lambda: event("b3", type="holiday"))
 expect_reject("调休缺 as_day_of_week", lambda: event("b4", type="makeup", on_date="2026-10-11"))
 expect_reject("调课缺 ref_schedule_id", lambda: event("b5", type="reschedule", action="cancel"))
@@ -303,7 +307,7 @@ else:
 
 # 迁移版本写进 app_meta（Windows 侧由原生插件执行迁移，版本靠迁移自己写）
 version_row = con.execute("SELECT value FROM app_meta WHERE key = 'schema_version'").fetchone()
-if version_row is not None and version_row[0] == "007_reminder_advance":
+if version_row is not None and version_row[0] == "008_weekly_done":
     ok("迁移记录 schema_version", f"app_meta.schema_version={version_row[0]}")
 else:
     fail("未记录最新 schema_version", str(version_row))
@@ -338,6 +342,94 @@ con7.execute(INSERT_REMINDER, ("r-week", U, 10080, NOW, NOW))
 ok("007 迁移后可提前 7 天", "advance_minutes=10080")
 expect_reject("提前量超过 7 天", lambda: con7.execute(INSERT_REMINDER, ("r-over", U, 10081, NOW, NOW)))
 con7.close()
+
+# 008：作业也能每周重复；重建事件表时旧行、步骤、调课、提醒与索引保留
+con8 = sqlite3.connect(":memory:")
+con8.execute("PRAGMA foreign_keys=ON")
+for path in (DDL_PATH, MIGRATION_002_PATH, MIGRATION_003_PATH, MIGRATION_004_PATH, MIGRATION_005_PATH, MIGRATION_006_PATH, MIGRATION_007_PATH):
+    con8.executescript(path.read_text(encoding="utf-8"))
+con8.execute("INSERT INTO users (id,nickname,created_at,updated_at) VALUES (?,?,?,?)", (U, "我", NOW, NOW))
+con8.execute(
+    "INSERT INTO semesters (id,user_id,name,start_date,total_weeks,time_zone,is_active,created_at,updated_at)"
+    " VALUES (?,?,?,?,?,?,?,?,?)",
+    (S1, U, "旧学期", "2026-09-07", 20, "Asia/Shanghai", 1, NOW, NOW),
+)
+con8.execute("INSERT INTO courses (id,semester_id,name,color,created_at,updated_at) VALUES ('c-1',?,'高数','#4F8DFD',1,1)", (S1,))
+con8.execute(
+    "INSERT INTO course_schedules (id,course_id,day_of_week,period_start,period_end,weeks_mask,created_at,updated_at)"
+    " VALUES ('s-1','c-1',1,1,2,3,1,1)"
+)
+INSERT_WEEKLY = (
+    "INSERT INTO events (id,user_id,semester_id,type,title,on_date,weeks_mask,as_day_of_week,created_at,updated_at)"
+    " VALUES (?,?,?,?,'周报','2026-09-10',7,4,1,1)"
+)
+con8.execute(
+    "INSERT INTO events (id,user_id,semester_id,type,title,on_date,due_at,created_at,updated_at)"
+    " VALUES ('hw',?,?,'homework','论文','2026-09-10',?,1,1)",
+    (U, S1, STAMP),
+)
+con8.execute(
+    "INSERT INTO events (id,user_id,semester_id,parent_id,type,title,done,created_at,updated_at)"
+    " VALUES ('step',?,?,'hw','todo','查资料',1,1,1)",
+    (U, S1),
+)
+con8.execute(
+    "INSERT INTO events (id,user_id,semester_id,type,title,on_date,period_start,period_end,weeks_mask,as_day_of_week,done,created_at,updated_at)"
+    " VALUES ('lab',?,?,'lab','实验','2026-09-11',3,4,7,5,1,1,1)",
+    (U, S1),
+)
+con8.execute(
+    "INSERT INTO events (id,user_id,semester_id,type,title,on_date,ref_schedule_id,action,created_at,updated_at)"
+    " VALUES ('cancel',?,?,'reschedule','停课','2026-09-14','s-1','cancel',1,1)",
+    (U, S1),
+)
+con8.execute(INSERT_REMINDER, ("r-1", U, 30, NOW, NOW))
+expect_reject("008 迁移前作业不能带周次", lambda: con8.execute(INSERT_WEEKLY, ("early", U, S1, "homework")))
+con8.commit()
+
+
+def event_rows(db):
+    """全部事件行：列名 -> 值，按 id 排序。"""
+    cursor = db.execute("SELECT * FROM events ORDER BY id")
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def event_indexes(db):
+    """事件表上自建的索引名。"""
+    return [
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='events' AND sql IS NOT NULL ORDER BY name"
+        ).fetchall()
+    ]
+
+
+old_rows, old_indexes = event_rows(con8), event_indexes(con8)
+con8.executescript(MIGRATION_008_PATH.read_text(encoding="utf-8"))
+if event_rows(con8) == [{**row, "done_mask": 0} for row in old_rows] and len(old_rows) == 4:
+    ok("008 迁移保留旧条目", f"{len(old_rows)} 行逐列一致，done_mask 补 0")
+else:
+    fail("008 迁移改动了旧条目", str(event_rows(con8)))
+reminder_kept = con8.execute("SELECT id, target_id FROM reminders").fetchall()
+broken_keys = con8.execute("PRAGMA foreign_key_check").fetchall()
+if event_indexes(con8) == old_indexes and len(old_indexes) == 5 and reminder_kept == [("r-1", "e-1")] and broken_keys == []:
+    ok("008 迁移保留索引、提醒与外键", f"索引 {len(old_indexes)} 个")
+else:
+    fail("008 迁移丢失索引、提醒或外键", f"{event_indexes(con8)} {reminder_kept} {broken_keys}")
+con8.execute(INSERT_WEEKLY, ("weekly", U, S1, "homework"))
+con8.execute("UPDATE events SET done_mask=2 WHERE id='weekly'")
+ok("008 迁移后作业可每周重复", "weeks_mask=7, done_mask=2")
+expect_reject("008 迁移后考试仍不能带周次", lambda: con8.execute(INSERT_WEEKLY, ("exam", U, S1, "exam")))
+expect_reject("008 迁移后完成周次不能为负", lambda: con8.execute("UPDATE events SET done_mask=-1 WHERE id='weekly'"))
+con8.execute("DELETE FROM events WHERE id='hw'")
+con8.execute("DELETE FROM course_schedules WHERE id='s-1'")
+left = [row["id"] for row in event_rows(con8)]
+if left == ["lab", "weekly"]:
+    ok("008 迁移后级联删除仍生效", "删作业带走步骤，删排课带走停课")
+else:
+    fail("008 迁移后级联删除失效", str(left))
+con8.close()
 
 # —— 002 迁移：旧结构的库（001 之后、002 之前）重建事件表后数据保留、新类型与开关可用 ——
 con2 = sqlite3.connect(":memory:")

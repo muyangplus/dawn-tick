@@ -22,7 +22,7 @@
 | `type` | 含义 | 特有字段 |
 |---|---|---|
 | `temp` | 日程 | `start_at`、`end_at`、`all_day` |
-| `homework` | 作业 | `due_at`、`subject` |
+| `homework` | 作业 | `due_at`、`subject`、`weeks_mask` |
 | `exam` | 考试 | `subject`、`seat_no`、`location`、`start_at` |
 | `lab` | 实验 | `period_start`、`period_end`、`weeks_mask`、`nature` |
 | `todo` | 待办 | `priority`、`due_at`、`done`、`parent_id` |
@@ -31,6 +31,7 @@
 | `makeup` | 调休补课 | `on_date`、`as_day_of_week`、`source` |
 | `workday` | 上课日 | `on_date`、`source` |
 
+- 作业与实验带 `weeks_mask` 时每周重复，星期取 `as_day_of_week`。`done_mask` 记已完成的周次；`done` 为 1 表示全部周次已完成。读取某一次用 `isDoneOn`，写入用 `setEventDone`。
 - 作业的步骤是 `parent_id` 指向该作业的 `todo` 行，只用 `title` 与 `done`。读取条目时用 `isStepRow` 排除。
 - 调课动作写入时只使用 `move` 与 `cancel`；`move` 必须有 `new_date`。
 - 假期来源的优先级为 `manual`、`from_school`、`builtin`。
@@ -96,6 +97,7 @@
 | `005_due_at_any` | 所有条目类型都能设置截止时刻，重建条目表 |
 | `006_schema_version` | 统一三端的版本记录 |
 | `007_reminder_advance` | 提醒提前量上限从 1 天放宽到 7 天，重建提醒表 |
+| `008_weekly_done` | 作业也能每周重复，重复条目按周记完成，重建条目表 |
 
 - Windows 由 `tauri-plugin-sql` 执行迁移；Web 与 Android 每次启动时调用 `migrate`。
 - 已执行到的迁移记录在 `app_meta.schema_version`。

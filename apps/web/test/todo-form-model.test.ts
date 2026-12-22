@@ -10,6 +10,8 @@ import {
   eventTypeFor,
   kindDefaults,
   newStep,
+  repeatPatch,
+  repeatsWeekly,
   showsSteps,
   todoFormForCreate,
   todoFormFromEvent,
@@ -250,10 +252,44 @@ test('从课程详情新建：预选这门课，编辑过别的条目后也一�
   assert.equal(todoFormOnCreate(draft, { ...context, afterEdit: true, courseId: null }).courseId, '');
 });
 
-test('步骤：作业总是显示，其他类型只在已有步骤时显示', () => {
-  assert.equal(showsSteps({ kind: 'homework', steps: [] }), true);
-  assert.equal(showsSteps({ kind: 'exam', steps: [] }), false);
-  assert.equal(showsSteps({ kind: 'todo', steps: [newStep('查资料')] }), true);
+test('步骤：不重复的作业总是显示，重复作业与其他类型只在已有步骤时显示', () => {
+  const steps = [newStep('查资料')];
+  assert.equal(showsSteps({ kind: 'homework', steps: [], labRepeat: false }), true);
+  assert.equal(showsSteps({ kind: 'homework', steps: [], labRepeat: true }), false);
+  assert.equal(showsSteps({ kind: 'homework', steps, labRepeat: true }), true);
+  assert.equal(showsSteps({ kind: 'exam', steps: [], labRepeat: false }), false);
+  assert.equal(showsSteps({ kind: 'todo', steps, labRepeat: false }), true);
+});
+
+test('按周重复只对实验与作业生效', () => {
+  const on = (['lab', 'homework', 'exam', 'todo'] as const).filter((kind) => repeatsWeekly({ kind, labRepeat: true }));
+  assert.deepEqual(on, ['lab', 'homework']);
+  assert.equal(repeatsWeekly({ kind: 'homework', labRepeat: false }), false);
+});
+
+test('打开作业重复：星期取已填日期，周次从那一周到学期末', () => {
+  const semester = { start_date: '2026-09-07', total_weeks: 6 };
+  const of = (dueDate: string, kind: 'homework' | 'lab' = 'homework') => repeatPatch({ kind, dueDate }, true, semester);
+  assert.deepEqual(of('2026-09-24'), { labRepeat: true, labWeekday: 4, labWeeks: [3, 4, 5, 6] });
+  assert.deepEqual(of('2026-08-30'), { labRepeat: true, labWeekday: 7, labWeeks: [1, 2, 3, 4, 5, 6] }, '开学前从第 1 周');
+  assert.deepEqual(of('2027-01-01'), { labRepeat: true, labWeekday: 5, labWeeks: [6] }, '学期后只剩最后一周');
+  assert.deepEqual(of(''), { labRepeat: true });
+  assert.deepEqual(of('2026-09-24', 'lab'), { labRepeat: true }, '实验的星期与周次由用户选');
+  assert.deepEqual(repeatPatch({ kind: 'homework', dueDate: '2026-09-24' }, true, null), { labRepeat: true, labWeekday: 4 });
+  assert.deepEqual(repeatPatch({ kind: 'homework', dueDate: '2026-09-24' }, false, semester), { labRepeat: false });
+});
+
+test('再次新建作业不沿用上次的重复，实验沿用', () => {
+  const context = { today: '2026-09-10', defaultDate: '2026-09-10', afterEdit: false, totalWeeks: 16 };
+  const draft = (kind: 'homework' | 'lab') => ({ ...blankTodoForm(kind, '2026-09-10', 16), labRepeat: true });
+  assert.equal(todoFormOnCreate(draft('homework'), { ...context, kind: 'homework' }).labRepeat, false);
+  assert.equal(todoFormOnCreate(draft('lab'), { ...context, kind: 'lab' }).labRepeat, true);
+});
+
+test('编辑重复作业：回填开关、星期与周次', () => {
+  const row = eventRowOf({ type: 'homework', on_date: '2026-09-24', weeks_mask: weeksToMask([3, 5]), as_day_of_week: 4 });
+  const form = todoFormFromEvent(row, { timeZone: 'Asia/Shanghai', totalWeeks: 16, now: 0 });
+  assert.deepEqual([form.kind, form.labRepeat, form.labWeekday, form.labWeeks], ['homework', true, 4, [3, 5]]);
 });
 
 test('步骤草稿：再次新建作业时保留，换成别的类型时清掉', () => {

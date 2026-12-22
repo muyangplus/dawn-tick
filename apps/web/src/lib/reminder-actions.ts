@@ -104,6 +104,8 @@ export interface ReminderActionTarget {
   targetId: string;
   /** 本次提醒原定触发时刻 */
   triggerAt: number;
+  /** 条目这一次的开始时刻；重复条目据此认出是哪一周 */
+  startsAt?: number;
 }
 
 export interface SnoozePlan {
@@ -131,8 +133,8 @@ export interface DonePlan {
   id: string;
   kind: ReminderKind;
   targetId: string;
-  /** 要写回 `events` 的字段：复用既有条目完成逻辑 */
-  write: { eventId: string; fields: { done: 1 } };
+  /** 要标为完成的条目与那一次的开始时刻；认不出是哪一次时为 null */
+  write: { eventId: string; startsAt: number | null };
   /** 当天结束时刻：此时刻前同一目标不再提醒 */
   suppressUntil: number;
 }
@@ -184,7 +186,7 @@ export function planReminderAction(
     id: target.id,
     kind: target.kind,
     targetId: target.targetId,
-    write: { eventId: target.targetId, fields: { done: 1 } },
+    write: { eventId: target.targetId, startsAt: target.startsAt ?? null },
     suppressUntil: endOfLocalDay(now, timeZone),
   };
 }
@@ -195,10 +197,11 @@ export interface MuteRecord {
   until: number;
 }
 
-/** 一次「完成」记录：条目当天剩余的提醒跳过。 */
+/** 一次「完成」记录：条目当天剩余的提醒跳过；有 startsAt 时只管那一次。 */
 export interface DoneRecord {
   targetId: string;
   until: number;
+  startsAt?: number | null;
 }
 
 export interface Suppression {
@@ -212,12 +215,14 @@ export interface Suppression {
  * 其它条目与窗口外的提醒照常投递。
  */
 export function isReminderSuppressed(
-  target: Pick<ReminderActionTarget, 'targetId' | 'triggerAt'>,
+  target: Pick<ReminderActionTarget, 'targetId' | 'triggerAt' | 'startsAt'>,
   suppression: Suppression,
 ): boolean {
   const hit = (record: MuteRecord | DoneRecord): boolean =>
     record.targetId === target.targetId && target.triggerAt < record.until;
-  return suppression.mutes.some(hit) || suppression.done.some(hit);
+  const sameTime = (record: DoneRecord): boolean =>
+    typeof record.startsAt !== 'number' || target.startsAt === undefined || record.startsAt === target.startsAt;
+  return suppression.mutes.some(hit) || suppression.done.some((record) => hit(record) && sameTime(record));
 }
 
 /** 丢掉已经过期的抑制记录，避免窗口越积越长。 */

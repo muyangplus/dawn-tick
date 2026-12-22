@@ -151,3 +151,42 @@ test('只有日期没有时刻的考试也列出', async () => {
   const exam = eventRow('e-exam', 'exam', { title: '体测', on_date: TUESDAY, location: '操场' });
   assert.equal((await previewOf(TUESDAY, { events: [exam] }))?.body, '考试 1 场：体测 · 操场');
 });
+
+const repeatedHomework = (patch: Partial<EventRow> = {}): EventRow =>
+  eventRow('e-hw', 'homework', {
+    title: '习题',
+    on_date: TUESDAY,
+    due_at: at(TUESDAY, '23:00'),
+    weeks_mask: weeksToMask([3, 4, 7]),
+    ...patch,
+  });
+/** 第 3、4、5、7 周的周二。 */
+const TUESDAYS = [TUESDAY, '2026-09-29', '2026-10-06', '2026-10-20'];
+const bodiesOf = async (row: EventRow): Promise<(string | undefined)[]> => {
+  const input = await inputOf(TUESDAY, { events: [row] });
+  return TUESDAYS.map((date) => buildNightlyPreview({ ...input, occurrences: [], date })?.body);
+};
+
+test('每周重复的作业在各重复周的截止日列出', async () => {
+  const body = '作业 1 项：23:00 习题';
+  assert.deepEqual(await bodiesOf(repeatedHomework()), [body, body, undefined, body]);
+  const dateOnly = '作业 1 项：习题';
+  assert.deepEqual(await bodiesOf(repeatedHomework({ due_at: null })), [dateOnly, dateOnly, undefined, dateOnly], '只有日期');
+});
+
+test('重复的作业与实验按周完成：完成的那周不列，done = 1 全不列', async () => {
+  const homework = '作业 1 项：23:00 习题';
+  const done_mask = weeksToMask([4]);
+  assert.deepEqual(await bodiesOf(repeatedHomework({ done_mask })), [homework, undefined, undefined, homework]);
+  assert.deepEqual(await bodiesOf(repeatedHomework({ done: 1 })), TUESDAYS.map(() => undefined));
+  const lab = eventRow('e-lab', 'lab', {
+    title: '电路实验',
+    on_date: TUESDAY,
+    period_start: 5,
+    period_end: 6,
+    weeks_mask: weeksToMask([3, 4, 7]),
+  });
+  const body = '实验 1 个：14:00 电路实验';
+  assert.deepEqual(await bodiesOf({ ...lab, done_mask }), [body, undefined, undefined, body]);
+  assert.deepEqual(await bodiesOf({ ...lab, done: 1 }), TUESDAYS.map(() => undefined));
+});

@@ -1,3 +1,5 @@
+import { expandEventDates } from './event-dates.ts';
+import { expandRepeats, isDoneOn } from './event-repeats.ts';
 import type { Occurrence } from './expand.ts';
 import { eventAnchors, type ReminderInput } from './reminders.ts';
 import { DEFAULT_TIME_ZONE, WEEKDAY_LABELS, dayOfWeek, formatDate, formatTime } from './time.ts';
@@ -24,14 +26,21 @@ interface DayEvent {
   event: EventRow;
 }
 
+/** 作业的各次截止时刻，每周重复的逐周展开。 */
+function dueTimes(event: EventRow, input: NightlyPreviewInput, timeZone: string): number[] {
+  const rows = input.semester === undefined ? [event] : expandRepeats([event], input.semester, timeZone);
+  return rows.flatMap((row) => row.due_at ?? []);
+}
+
 /** 该类型当天的未完成条目，按时刻排序。作业看截止时刻，其余看开始时刻；放假当天没有实验。 */
 function dayEvents(input: NightlyPreviewInput, type: EventRow['type'], timeZone: string): DayEvent[] {
   const out: DayEvent[] = [];
   if (type === 'lab' && input.dayKinds?.some((day) => day.type === 'holiday' && day.on_date === input.date) === true) return out;
   for (const event of input.events) {
-    if (event.deleted_at !== null || event.type !== type || event.done === 1) continue;
-    const anchors = type === 'homework' && event.due_at !== null ? [event.due_at] : eventAnchors(event, input, timeZone);
-    if (anchors.length === 0 && event.on_date === input.date) out.push({ at: null, event });
+    if (event.deleted_at !== null || event.type !== type || isDoneOn(event, input.date, input.semester)) continue;
+    const due = type === 'homework' ? dueTimes(event, input, timeZone) : [];
+    const anchors = due.length > 0 ? due : eventAnchors(event, input, timeZone);
+    if (anchors.length === 0 && expandEventDates(event, input.semester).includes(input.date)) out.push({ at: null, event });
     for (const at of anchors) if (formatDate(at, timeZone) === input.date) out.push({ at, event });
   }
   return out.sort((left, right) => (left.at ?? 0) - (right.at ?? 0));

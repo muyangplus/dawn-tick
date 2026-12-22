@@ -11,6 +11,7 @@ export * from './sqlite-storage.ts';
 export * from './types.ts';
 export * from './expand.ts';
 export * from './event-dates.ts';
+export * from './event-repeats.ts';
 export * from './event-steps.ts';
 export * from './review-plan.ts';
 export * from './repository.ts';

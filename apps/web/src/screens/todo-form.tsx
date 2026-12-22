@@ -3,7 +3,9 @@ import {
   createEvent,
   dateWallClockToEpoch,
   deleteEvent,
+  firstRepeatDate,
   formatDate,
+  isRepeating,
   MAX_PERIODS,
   MAX_WEEKS,
   periodsForClockRange,
@@ -33,6 +35,7 @@ import {
   kindDefaults,
   loadEventAdvances,
   newStep,
+  repeatsWeekly,
   showsSteps,
   syncEventReminders,
   sharedTextFields,
@@ -45,6 +48,7 @@ import { KIND_LABEL } from './todo-form/section-props.ts';
 import { TodoBasicFields } from './todo-form/basic-fields.tsx';
 import { TodoTimeFields } from './todo-form/time-fields.tsx';
 import { TodoLabFields } from './todo-form/lab-fields.tsx';
+import { TodoRepeatFields } from './todo-form/repeat-fields.tsx';
 import { TodoStepsFields } from './todo-form/steps-fields.tsx';
 import { TodoDetailFields } from './todo-form/detail-fields.tsx';
 import { TodoFooter } from './todo-form/footer.tsx';
@@ -134,7 +138,6 @@ export function TodoForm({
     location,
     seatNo,
     note,
-    labRepeat,
     labWeekday,
     labPeriodStart,
     labPeriodEnd,
@@ -225,14 +228,18 @@ export function TodoForm({
         : periodStart === null
           ? null
           : periodClockOf(slots, periodStart, periodEnd ?? periodStart);
-      const at = dateWallClockToEpoch(dueDate, clock?.startTime ?? dueTime, timeZone);
-      const endAt = clock === null ? null : dateWallClockToEpoch(dueDate, clock.endTime, timeZone);
-      const weeks = isLab && labRepeat ? clampWeeks(labWeeks, totalWeeks) : [];
+      const weeks = repeatsWeekly(form) ? clampWeeks(labWeeks, totalWeeks) : [];
       const weeksMask = weeks.length > 0 ? weeksToMask(weeks) : null;
+      // 重复的作业没有「首次日期」输入，取第一个所选周次的那一天
+      const firstDate =
+        isHomework && weeksMask !== null && semester !== null ? firstRepeatDate(weeksMask, labWeekday, semester) : null;
+      const onDate = firstDate ?? dueDate;
+      const at = dateWallClockToEpoch(onDate, clock?.startTime ?? dueTime, timeZone);
+      const endAt = clock === null ? null : dateWallClockToEpoch(onDate, clock.endTime, timeZone);
       logDebug('todo', '开始保存待办', {
         editing: editing?.id ?? null,
         type: current,
-        date: dueDate,
+        date: onDate,
         time: customTime ? `${startTime}-${endTime}` : dueTime,
         customTime,
         linked,
@@ -248,7 +255,7 @@ export function TodoForm({
           type: eventTypeFor(current, linked),
           title: title.trim(),
           semester_id: semesterId,
-          on_date: dueDate,
+          on_date: onDate,
           start_at: at,
           end_at: endAt,
           due_at: isHomework || (linked && !isExam) ? (customTime ? endAt ?? at : at) : null,
@@ -282,7 +289,7 @@ export function TodoForm({
           type: 'lab',
           title: title.trim(),
           semesterId,
-          onDate: dueDate,
+          onDate,
           startAt: at,
           endAt,
           nature: 'lab',
@@ -305,7 +312,7 @@ export function TodoForm({
           type: eventTypeFor(current, linked),
           title: title.trim(),
           semesterId,
-          onDate: dueDate,
+          onDate,
           startAt: at,
           endAt,
           dueAt: isHomework || (linked && !isExam) ? (customTime ? endAt ?? at : at) : null,
@@ -317,6 +324,8 @@ export function TodoForm({
           manualDone: switches.manualDone,
           startTime: customTime ? startTime : null,
           endTime: customTime ? endTime : null,
+          weeksMask,
+          asDayOfWeek: weeksMask === null ? null : labWeekday,
           showInTimetable: timetable,
         }, advances);
       }
@@ -341,7 +350,7 @@ export function TodoForm({
     const name = target.title;
     const ok = await confirmAction({
       title: todoFormCopy.deleteTitle,
-      description: todoFormCopy.deleteDescription(name),
+      description: todoFormCopy.deleteDescription(name, isRepeating(target)),
       confirmLabel: todoFormCopy.deleteConfirmButton,
     });
     if (!ok) return;
@@ -447,11 +456,21 @@ export function TodoForm({
       )}
       <TodoBasicFields form={form} update={update} courses={courses} onChangeKind={changeKind} />
       <TodoTimeFields form={form} update={update} />
+      {isHomework && (
+        <TodoRepeatFields
+          kind="homework"
+          form={form}
+          update={update}
+          totalWeeks={totalWeeks ?? MAX_WEEKS}
+          semester={semester}
+        />
+      )}
       {isLab && (
         <TodoLabFields
           form={form}
           update={update}
           totalWeeks={totalWeeks ?? MAX_WEEKS}
+          semester={semester}
           clockPeriods={clockPeriods}
         />
       )}

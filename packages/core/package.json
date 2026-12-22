@@ -14,7 +14,8 @@
     "./schema/004_timetable_entries.sql": "./src/schema/004_timetable_entries.sql",
     "./schema/005_due_at_any.sql": "./src/schema/005_due_at_any.sql",
     "./schema/006_schema_version.sql": "./src/schema/006_schema_version.sql",
-    "./schema/007_reminder_advance.sql": "./src/schema/007_reminder_advance.sql"
+    "./schema/007_reminder_advance.sql": "./src/schema/007_reminder_advance.sql",
+    "./schema/008_weekly_done.sql": "./src/schema/008_weekly_done.sql"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

@@ -2,7 +2,7 @@ import { plusMinutesText, REMINDER_LIMIT } from '@dawn-tick/core';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
-import { advanceChoices, toggleAdvance } from '../todo-form-model.ts';
+import { advanceChoices, repeatsWeekly, toggleAdvance } from '../todo-form-model.ts';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
@@ -15,14 +15,16 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
   return (
     <>
       <div className="flex flex-wrap gap-3">
-        <Field label={todoFormCopy.dateLabel[current]}>
-          <Input
-            type="date"
-            value={dueDate}
-            aria-label={todoFormCopy.dateLabel[current]}
-            onChange={(event) => update({ dueDate: event.target.value })}
-          />
-        </Field>
+        {!(current === 'homework' && repeatsWeekly(form)) && (
+          <Field label={todoFormCopy.dateLabel[current]}>
+            <Input
+              type="date"
+              value={dueDate}
+              aria-label={todoFormCopy.dateLabel[current]}
+              onChange={(event) => update({ dueDate: event.target.value })}
+            />
+          </Field>
+        )}
         {!isLab && !customTime && (
           <Field label={isExam ? todoFormCopy.examTimeLabel : todoFormCopy.timeLabel}>
             <Input

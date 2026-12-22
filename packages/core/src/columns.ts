@@ -103,6 +103,7 @@ export const TABLE_COLUMNS: Record<StoreName, readonly string[]> = {
     'start_time',
     'end_time',
     'show_in_timetable',
+    'done_mask',
     'ref_schedule_id',
     'action',
     'new_date',

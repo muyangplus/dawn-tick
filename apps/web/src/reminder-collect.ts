@@ -5,6 +5,7 @@ import {
   computeReminders,
   dateWallClockToEpoch,
   formatDate,
+  isDoneOn,
   loadReminderData,
   type QuietHours,
   type ReminderData,
@@ -149,7 +150,7 @@ function nightlyPreviews(
   return items;
 }
 
-/** 扫描未来 14 天要投递的提醒；已完成条目（events.done = 1）直接过滤掉。 */
+/** 扫描未来 14 天要投递的提醒；已完成的条目直接过滤掉，重复条目按周判断。 */
 export async function collect(
   storage: Storage,
   semesterId: string,
@@ -181,9 +182,10 @@ export async function collect(
     horizonMs,
   })
     .filter((item) => {
-      // 已完成条目当天（以及之后）都不再提醒；写回 events.done 后重启仍生效
+      // 完成状态在库里，重启后仍不再提醒
       if (item.source !== 'event') return true;
-      return events.get(item.targetId)?.done !== 1;
+      const event = events.get(item.targetId);
+      return event === undefined || !isDoneOn(event, formatDate(item.startsAt, data.timeZone), data.semester);
     })
     .map((item) => deliveryOf(item, eventTypes));
   if (defaults.nightlyPreviewTime === undefined) return reminders;
