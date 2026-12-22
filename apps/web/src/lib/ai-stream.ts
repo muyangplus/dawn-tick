@@ -107,7 +107,7 @@ export function pluginStreamFetch(plugin: AiStreamPlugin, idOf: () => string = n
             if (settled) return;
             settled = true;
             const status = event.status ?? 0;
-            resolve(responseOf(status, body));
+            resolve(responseOf(status, event.headers ?? {}, body));
             return;
           }
           case 'chunk':
@@ -148,7 +148,7 @@ export function pluginStreamFetch(plugin: AiStreamPlugin, idOf: () => string = n
   };
 }
 
-function responseOf(status: number, body: StreamBody): AiFetchResponse {
+function responseOf(status: number, headers: Record<string, string>, body: StreamBody): AiFetchResponse {
   let consumed = false;
   const claim = (): void => {
     if (consumed) throw new TypeError('body already used');
@@ -157,6 +157,7 @@ function responseOf(status: number, body: StreamBody): AiFetchResponse {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: (name) => headers[name.toLowerCase()] ?? null },
     body: {
       getReader(): AiByteReader {
         claim();

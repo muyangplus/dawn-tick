@@ -10,12 +10,13 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * AI 流式请求插件：CapacitorHttp 会把响应整段缓冲，SSE 逐字输出走这条原生通道。
+ * AI 流式请求插件：CapacitorHttp 会把响应整段缓冲，SSE 逐字输出走这条原生通道；外部服务（MCP）的请求共用。
  *
  * `start` 立即 resolve，之后按请求 id 通过 `aiStream` 事件依次推送 `status` → 若干 `chunk` → `end` 或 `error`。
  * 契约见 apps/web/src/lib/plugins.ts 与 apps/mobile/docs/plugins.contract.md；请求头带 API Key，不进日志。
@@ -100,7 +101,8 @@ class AiStreamPlugin : Plugin() {
             for ((key, value) in headers) connection.setRequestProperty(key, value)
             connection.outputStream.use { it.write(bytes) }
             val status = connection.responseCode
-            emit(id, "status") { it.put("status", status) }
+            val responseHeaders = headersOf(connection)
+            emit(id, "status") { it.put("status", status).put("headers", responseHeaders) }
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
             if (stream != null) {
                 InputStreamReader(stream, Charsets.UTF_8).use { reader ->
@@ -124,6 +126,16 @@ class AiStreamPlugin : Plugin() {
             connection?.disconnect()
             cancelled.remove(id)
         }
+    }
+
+    /** 响应头转成小写键的对象；状态行没有键名，Cookie 不交给页面。 */
+    private fun headersOf(connection: HttpURLConnection): JSObject {
+        val out = JSObject()
+        for ((name, values) in connection.headerFields) {
+            if (name == null || name.equals("Set-Cookie", ignoreCase = true)) continue
+            out.put(name.lowercase(Locale.ROOT), values.joinToString(", "))
+        }
+        return out
     }
 
     private companion object {
