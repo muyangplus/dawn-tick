@@ -370,3 +370,23 @@ test('花括号里的周次', () => {
   assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周}<br>张三').schedules[0]?.weeks, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(firstPeriodCell('高等数学<br>周一第1,2节{第1-8周|双周}<br>张三').schedules[0]?.weeks, [2, 4, 6, 8]);
 });
+
+test('网页格内同一门课分段换节次、周次写在课程名行', () => {
+  const split = firstPeriodCell('物理<br>1-8周(3-4节)<br>9-16周(5-6节)<br>张三').schedules;
+  assert.deepEqual(
+    split.map((item) => [item.courseName, item.periodStart, item.periodEnd, item.weeks[0], item.weeks.at(-1), item.teacher]),
+    [['物理', 3, 4, 1, 8, '张三'], ['物理', 5, 6, 9, 16, '张三']],
+  );
+  const inline = firstPeriodCell('高等数学(1-8周)<br>张三<br>教A101').schedules;
+  assert.deepEqual(inline.map((item) => [item.courseName, item.weeks, item.room]), [['高等数学', [1, 2, 3, 4, 5, 6, 7, 8], '教A101']]);
+});
+
+test('网页一格多门课行数对不上时提示核对', () => {
+  const generic = firstPeriodCell('高数<br>1-16周<br>张三<br>体育<br>操场<br>1-8周').warnings;
+  assert.ok(generic.some((item) => item.includes('核对')), generic.join('；'));
+  const grid = extractTimetableFromHtml(
+    '<table id="kbgrid_table_0"><tr><td id="1-1">高数<br>1-16周<br>张三<br>体育<br>操场<br>1-8周</td></tr></table>',
+    { totalWeeks: 20 },
+  ).warnings;
+  assert.ok(grid.some((item) => item.includes('核对')), grid.join('；'));
+});
