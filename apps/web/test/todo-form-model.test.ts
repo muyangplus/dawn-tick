@@ -14,6 +14,7 @@ import {
   todoFormFromEvent,
   todoFormOnCreate,
   loadEventAdvance,
+  sharedTextFields,
   syncEventReminder,
 } from '../src/screens/todo-form-model.ts';
 import { eventRowOf } from './kit/app-data.ts';
@@ -194,4 +195,25 @@ test('C11 学期只有 10 周时，周次不超过第 10 周', () => {
   assert.equal(Math.max(...todoFormFromEvent(once, context).labWeeks), 10);
   const weekly = { ...once, weeks_mask: weeksToMask([9, 10, 11, 12]), as_day_of_week: 2 };
   assert.deepEqual(todoFormFromEvent(weekly, context).labWeeks, [9, 10]);
+});
+
+test('分享文字：一行放得下只填标题，多行时全文留在备注', () => {
+  assert.deepEqual(sharedTextFields('  周五交作业 \n'), { title: '周五交作业', note: '' });
+  assert.deepEqual(sharedTextFields('\r\n讲座\r\n周三 19:00\r\n'), { title: '讲座', note: '讲座\r\n周三 19:00' });
+  assert.deepEqual(sharedTextFields('讲座  \n\n报告厅'), { title: '讲座', note: '讲座  \n\n报告厅' });
+  assert.deepEqual(sharedTextFields(' \n '), { title: '', note: '' });
+});
+
+test('分享文字：首行超过 60 字时截断标题，备注留全文；表情不截成半个字符', () => {
+  const exact = '课'.repeat(60);
+  assert.deepEqual(sharedTextFields(exact), { title: exact, note: '' });
+  assert.deepEqual(sharedTextFields(`${exact}表`), { title: exact, note: `${exact}表` });
+
+  const emoji = '📚'.repeat(60);
+  assert.deepEqual(sharedTextFields(emoji), { title: emoji, note: '' });
+  const long = `${'a'.repeat(59)}📚📚`;
+  const fields = sharedTextFields(long);
+  assert.equal(fields.title, `${'a'.repeat(59)}📚`);
+  assert.doesNotMatch(fields.title, /\p{Surrogate}/u);
+  assert.equal(fields.note, long);
 });

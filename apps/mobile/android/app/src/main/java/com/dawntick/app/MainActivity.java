@@ -14,6 +14,8 @@ import com.dawntick.app.reminder.ReminderActionsPlugin;
 import com.dawntick.app.school.SchoolWindowPlugin;
 import com.dawntick.app.secret.SecretStorePlugin;
 import com.dawntick.app.share.FileSharePlugin;
+import com.dawntick.app.share.ShareIntent;
+import com.dawntick.app.share.ShareTargetPlugin;
 import com.dawntick.app.system.SystemActionsPlugin;
 import com.dawntick.app.widget.WidgetPinPlugin;
 import com.dawntick.app.widget.WidgetRefreshPlugin;
@@ -34,6 +36,7 @@ public class MainActivity extends BridgeActivity {
         "SecretStore",
         "AiStream",
         "QuickActions",
+        "ShareTarget",
     };
 
     @Override
@@ -55,8 +58,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AiStreamPlugin.class);
         // 图标快捷方式与快捷设置磁贴：把动作交给 Web 层
         registerPlugin(QuickActionsPlugin.class);
-        // 进程被回收后重建时，系统会带回最初的 Intent：快捷入口已经执行过，去掉动作
-        if (savedInstanceState != null) getIntent().removeExtra(QuickActions.EXTRA_ACTION);
+        // 从其他应用分享来的文件与文字
+        registerPlugin(ShareTargetPlugin.class);
+        // 进程被回收后重建时，系统会带回最初的 Intent：快捷入口与分享都已处理过，去掉
+        if (savedInstanceState != null) {
+            getIntent().removeExtra(QuickActions.EXTRA_ACTION);
+            ShareIntent.discard(getIntent());
+        }
         super.onCreate(savedInstanceState);
         logStartupSelfCheck();
     }

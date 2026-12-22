@@ -24,6 +24,7 @@ export * from './holidays.ts';
 export * from './search.ts';
 export * from './backup.ts';
 export * from './share.ts';
+export * from './free-time.ts';
 export * from './backfill.ts';
 export * from './course-end.ts';
 export * from './zip.ts';

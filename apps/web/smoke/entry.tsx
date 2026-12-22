@@ -182,6 +182,8 @@ import {
 import { runRegressions } from './regressions.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
+import { runFreeTimeCases } from './free-time.tsx';
+import { runShareTargetCases } from './share-target.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -5241,6 +5243,26 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         pdfToast !== undefined,
       `入口=${pdfEntry === null ? '无' : '有'} 文件名=${pdfPath || '(无)'} Base64=${pdfWrite?.base64.length ?? 0} 字符`,
     );
+
+    // 整学期课表：同一组里的另外两个入口，文件名带「整学期」
+    const semesterDone: string[] = [];
+    for (const [format, head, done] of [
+      ['png', 'iVBORw0KGgo', '已导出整学期课表图片'],
+      ['pdf', 'JVBERi0xLjQ', '已导出整学期课表 PDF'],
+    ] as const) {
+      const before = binaryWrites.length;
+      view.container.querySelector<HTMLElement>(`[data-role="export-semester-${format}"]`)?.click();
+      await waitFor(() => binaryWrites.length > before, 80);
+      await flush(8);
+      const name = saveDefaultPaths.at(-1) ?? '';
+      const toasted = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].some((item) =>
+        (item.textContent ?? '').includes(done),
+      );
+      const written = binaryWrites[before]?.base64.startsWith(head) === true;
+      const named = new RegExp(`^DawnTick-2026-2027 第一学期-整学期-\\d{4}-\\d{2}-\\d{2}\\.${format}$`).test(name);
+      semesterDone.push(`${format}:${written && named && toasted ? 'ok' : `写入=${written} 提示=${toasted} 文件名=${name || '(无)'}`}`);
+    }
+    check('整学期课表导出图片与 PDF，文件名与周课表区分', semesterDone.join() === 'png:ok,pdf:ok', semesterDone.join('；'));
   } finally {
     restoreCanvas();
   }
@@ -8900,6 +8922,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runRegressions(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);
+  await runFreeTimeCases(check);
+  await runShareTargetCases(check);
 
   return results;
 }

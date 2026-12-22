@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createEvent, type AiEventDraft, type Storage } from '@dawn-tick/core';
 import { Button } from '../../components/ui/button.tsx';
 import { Checkbox } from '../../components/ui/controls.tsx';
@@ -21,6 +21,8 @@ export interface AiEventDialogProps {
   userId: string;
   semesterId: string;
   timeZone: string;
+  /** 填进描述框的文字（从其他应用分享来） */
+  initialText?: string | null;
   onCreated: () => void;
 }
 
@@ -30,7 +32,7 @@ function timeText(draft: AiEventDraft): string {
 }
 
 /** 用 AI 生成日程：描述 → 生成草稿 → 勾选预览 → 写入。 */
-export function AiEventDialog({ open, onOpenChange, storage, userId, semesterId, timeZone, onCreated }: AiEventDialogProps) {
+export function AiEventDialog({ open, onOpenChange, storage, userId, semesterId, timeZone, initialText = null, onCreated }: AiEventDialogProps) {
   const [input, setInput] = useState('');
   const [drafts, setDrafts] = useState<AiEventDraft[] | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -44,6 +46,12 @@ export function AiEventDialog({ open, onOpenChange, storage, userId, semesterId,
     setPicked([]);
     setError(null);
   }
+
+  useEffect(() => {
+    if (initialText === null) return;
+    setInput(initialText);
+    reset();
+  }, [initialText]);
 
   async function generate(): Promise<void> {
     reset();

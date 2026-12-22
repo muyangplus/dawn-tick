@@ -24,10 +24,12 @@ import {
 import { fail } from '../../copy/common.ts';
 import { useAction } from '../../lib/action.ts';
 import { Button } from '../../components/ui/button.tsx';
+import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { FormDialog } from '../../components/ui/dialog.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import { UnlockBackupDialog } from './backup-encryption.tsx';
 import { importShareText, looksLikeShare } from '../../lib/share-file.ts';
+import { shareTargetCopy } from '../../copy/share-target.ts';
 import { transferCopy as copy } from '../../copy/backup-transfer.ts';
 
 export interface ImportDialogProps {
@@ -35,6 +37,9 @@ export interface ImportDialogProps {
   onOpenChange: (open: boolean) => void;
   storage: Storage;
   onChanged: () => void;
+  /** 从其他应用分享来的文件：不经过入口框，直接读取 */
+  incoming?: File | null;
+  onIncomingHandled?: (() => void) | undefined;
 }
 
 /** 需要口令才能继续的导入来源：文件要能重新读，粘贴文本原样留在内存里。 */
@@ -45,7 +50,7 @@ type LockedSource = { kind: 'file'; file: File } | { kind: 'text'; text: string 
  *
  * 加密信封先识别再要口令；明文备份完全不弹口令框，历史流程不变。
  */
-export function ImportDialog({ open, onOpenChange, storage, onChanged }: ImportDialogProps) {
+export function ImportDialog({ open, onOpenChange, storage, onChanged, incoming = null, onIncomingHandled }: ImportDialogProps) {
   const importAction = useAction();
   const fileInput = useRef<HTMLInputElement>(null);
   const [importText, setImportText] = useState('');
@@ -147,6 +152,30 @@ export function ImportDialog({ open, onOpenChange, storage, onChanged }: ImportD
     }
     acceptResult(result, null);
   }
+
+  /** 从其他应用收到的文件：课表分享会直接写入，先确认一次；备份本来就有模块选择框。 */
+  async function openIncoming(file: File): Promise<void> {
+    if (!file.name.toLowerCase().endsWith('.zip') && looksLikeShare(await file.text())) {
+      const confirmed = await confirmAction({
+        title: shareTargetCopy.importShareTitle,
+        description: shareTargetCopy.importShareDescription,
+        confirmLabel: shareTargetCopy.importShareConfirm,
+        tone: 'default',
+      });
+      if (!confirmed) return;
+    }
+    await chooseBackupFile(file);
+  }
+
+  useEffect(() => {
+    if (incoming === null) return;
+    onIncomingHandled?.();
+    // 上一份还停在口令框时，以新收到的为准
+    setLockedSource(null);
+    void openIncoming(incoming);
+    // 只响应新收到的文件
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
 
   /** 用输入的口令重试解密；错误留在口令框里，可以继续改。 */
   async function unlockBackup(): Promise<void> {
