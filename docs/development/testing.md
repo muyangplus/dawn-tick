@@ -84,8 +84,8 @@ powershell -File tools/verify/verify-all.ps1
 | `node` | 版本一致性、类型检查、测试、冒烟与静态检查 |
 | `timezones` | 在另外两个时区运行测试 |
 | `schema` | 数据库迁移与工作流约束 |
-| `rust` | Windows 上的 Rust 检查、测试与许可证清单 |
-| `rust-linux` | Linux 上的 Rust 测试 |
+| `rust` | Windows 上的 Rust 检查与测试 |
+| `rust-linux` | Linux 上的 Rust 测试与许可证清单 |
 | `android` | 构建前端并编译安卓 debug 包 |
 
 安卓任务失败时，编译日志会推到 `ci-debug` 分支，不登录也能查看。
