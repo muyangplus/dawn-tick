@@ -294,3 +294,31 @@ test('每晚预告时间只收 HH:MM，库里的非法值按默认读', async ()
   await storage.writeMeta('nightly_preview_time', '25:00');
   assert.equal((await readSettings(storage)).nightlyPreviewTime, '21:00');
 });
+
+test('上课静音与进度默认关、名单为空，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.classMute, defaults.classMuteExcluded, defaults.classProgress], [false, [], false]);
+  await writeSettings(storage, { classMute: true, classMuteExcluded: ['c1', 'c2', 'c1'], classProgress: true });
+  assert.equal(await storage.readMeta('class_mute'), '1');
+  assert.equal(await storage.readMeta('class_mute_excluded'), '["c1","c2"]');
+  assert.equal(await storage.readMeta('class_progress'), '1');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.classMute, saved.classMuteExcluded, saved.classProgress], [true, ['c1', 'c2'], true]);
+  await writeSettings(storage, { classMuteExcluded: [] });
+  assert.deepEqual((await readSettings(storage)).classMuteExcluded, []);
+  for (const key of ['class_mute', 'class_mute_excluded', 'class_progress']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('不静音的课程名单：坏数据按空读，混入的非文本项去掉', async () => {
+  const storage = createStorage();
+  for (const raw of ['', '不是 JSON', 'null', '{"a":1}', '"c1"', '[1,null]']) {
+    await storage.writeMeta('class_mute_excluded', raw);
+    assert.deepEqual((await readSettings(storage)).classMuteExcluded, [], raw);
+  }
+  await storage.writeMeta('class_mute_excluded', '["c1",2,"c1",null,"c2"]');
+  assert.deepEqual((await readSettings(storage)).classMuteExcluded, ['c1', 'c2']);
+});

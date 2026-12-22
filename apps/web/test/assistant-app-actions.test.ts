@@ -261,6 +261,18 @@ test('update_settings 可改每晚预告的开关与时间', async () => {
   assert.deepEqual([current['nightlyPreview'], current['nightlyPreviewTime']], [false, '21:00']);
 });
 
+test('update_settings 可改上课静音与进度，按课程关闭的名单不开放', async () => {
+  const host = fakeHost();
+  const patch = { classMute: true, classProgress: true };
+  assert.deepEqual(await parse('update_settings', patch, host), patch);
+  for (const key of ['classMute', 'classProgress']) {
+    await assert.rejects(parse('update_settings', { [key]: 1 }, host), argError(new RegExp(`${key} 应为 true 或 false`)), key);
+  }
+  await assert.rejects(parse('update_settings', { classMuteExcluded: ['c1'] }, host));
+  const current = (await invoke('get_settings', {}, host)) as Record<string, unknown>;
+  assert.deepEqual([current['classMute'], current['classProgress']], [false, false]);
+});
+
 test('update_settings 的 nightlyPreviewTime 不合法时在确认前拒绝', async () => {
   for (const time of ['25:00', '9:00', '晚上九点']) {
     await assert.rejects(parse('update_settings', { nightlyPreviewTime: time }, fakeHost()), argError(/HH:MM/), time);

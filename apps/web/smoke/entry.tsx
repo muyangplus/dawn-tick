@@ -9,6 +9,7 @@ import {
   createEvent,
   createSchedule,
   createSemester,
+  deleteCourse,
   DEFAULT_SETTINGS,
   DEFAULT_TIMETABLE_ID,
   effectivePresetVersion,
@@ -78,6 +79,8 @@ import { loadServers } from '../src/mcp/servers.ts';
 import { mcpCopy } from '../src/copy/mcp.ts';
 import { courseReminderCopy } from '../src/copy/home-reminder.ts';
 import { remindersCopy } from '../src/copy/settings-reminders.ts';
+import { classSessionCopy } from '../src/copy/class-session.ts';
+import type { ClassSessionPayload } from '../src/lib/plugins.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
@@ -95,6 +98,7 @@ import { appDiagnosticsCopy } from '../src/copy/app-diagnostics.ts';
 import { diagnosticsInfoCopy } from '../src/copy/diagnostics-info.ts';
 import { shouldShowTomorrow, tomorrowPreviewLessons } from '../src/mini/tomorrow.ts';
 import { toastSaved } from '../src/screens/settings/file-export.ts';
+import { Toaster } from '../src/components/ui/toaster.tsx';
 import { BUSY_TIMEOUT_MS, busySnapshot, runBusy } from '../src/lib/busy.ts';
 import { TodoForm } from '../src/screens/todo-form.tsx';
 import { RemindersCard } from '../src/screens/settings/reminders-card.tsx';
@@ -375,6 +379,226 @@ async function todoAdvanceLoadingCase(check: Check): Promise<void> {
   view.root.unmount();
   toast.dismiss();
   await flush(4);
+}
+
+/** 上课静音与进度：提醒卡的分区只在安卓显示；课程详情按课程关闭，改动同步给原生侧。 */
+async function classModeCases(check: Check): Promise<void> {
+  const patches: Array<Partial<AppSettings>> = [];
+  function Card() {
+    const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+    return (
+      <RemindersCard
+        settings={settings}
+        onPatch={async (patch) => {
+          patches.push(patch);
+          setSettings((previous) => ({ ...previous, ...patch }));
+        }}
+        reminders={{ upcoming: [], permission: 'granted', request: async () => {} }}
+        notify={{ status: null, view: notifyStateOf(null), abnormal: false, act: async () => {} }}
+      />
+    );
+  }
+  const switchOf = (role: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-role="${role}"]`);
+  const checkedOf = (role: string): string | null => switchOf(role)?.getAttribute('aria-checked') ?? null;
+  const accessText = (): string => (document.querySelector('[data-role="dnd-access-status"]')?.textContent ?? '').trim();
+  const accessButton = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>(`button[aria-label="${classSessionCopy.accessAria}"]`);
+  const scope = globalThis as { __TAURI_INTERNALS__?: unknown; Capacitor?: unknown };
+
+  scope.__TAURI_INTERNALS__ = { invoke: async () => undefined, transformCallback: () => 0 };
+  try {
+    const desktop = mount(<Card />);
+    await flush(4);
+    const text = desktop.container.textContent ?? '';
+    check(
+      'Windows 提醒设置不显示上课静音与进度',
+      text.includes(remindersCopy.nightlySwitch) && !text.includes(classSessionCopy.muteLabel) && !text.includes(classSessionCopy.progressLabel),
+      '',
+    );
+    desktop.root.unmount();
+  } finally {
+    delete scope.__TAURI_INTERNALS__;
+  }
+  await flush(2);
+
+  /** 原生侧的状态与收到的调用 */
+  const native = { granted: false, opened: true, opens: 0, syncFails: false, synced: [] as ClassSessionPayload[][] };
+  const installAndroid = (): void => {
+    // 忽略写入，才能一直是安卓（同每晚预告的用例）
+    scope.Capacitor = Object.defineProperty({}, 'isNativePlatform', { get: () => () => true, set: () => {} });
+  };
+  installAndroid();
+  const core = (await import('@capacitor/core')).Capacitor as unknown as Record<string, unknown>;
+  const previousCore = { PluginHeaders: core['PluginHeaders'], nativePromise: core['nativePromise'] };
+  // 插件头在首次注册 ClassSession 时读取，因此这组用例要排在其他安卓用例之前
+  core['PluginHeaders'] = [
+    { name: 'ClassSession', methods: ['sync', 'policyAccess', 'openPolicySettings'].map((name) => ({ name, rtype: 'promise' })) },
+  ];
+  core['nativePromise'] = async (_plugin: string, method: string, options: { sessions: ClassSessionPayload[] }) => {
+    if (method === 'policyAccess') return { granted: native.granted };
+    if (method === 'openPolicySettings') {
+      native.opens += 1;
+      return { opened: native.opened };
+    }
+    native.synced.push(options.sessions);
+    if (native.syncFails) throw new Error('原生侧忙');
+    return undefined;
+  };
+  const comeBack = (): boolean => document.dispatchEvent(new window.Event('visibilitychange'));
+
+  try {
+    const view = mount(
+      <>
+        <Card />
+        <Toaster mode="light" />
+      </>,
+    );
+    await flush(8);
+    check(
+      '安卓提醒设置：上课静音与进度默认关，不显示权限行',
+      checkedOf('class-mute-switch') === 'false' && checkedOf('class-progress-switch') === 'false' && accessText() === '',
+      `静音=${checkedOf('class-mute-switch')} 进度=${checkedOf('class-progress-switch')} 权限=${accessText() || '(无)'}`,
+    );
+    switchOf('class-mute-switch')?.click();
+    const asked = await waitFor(() => native.opens === 1);
+    check(
+      '安卓提醒设置：没有勿扰权限时打开静音，写入设置、显示未允许并打开系统权限页',
+      asked &&
+        JSON.stringify(patches) === JSON.stringify([{ classMute: true }]) &&
+        accessText().startsWith(classSessionCopy.accessLine(false)) &&
+        accessButton() !== null,
+      `打开=${native.opens} 写入=${JSON.stringify(patches)} 权限=${accessText()}`,
+    );
+    native.opened = false;
+    accessButton()?.click();
+    const failed = await waitFor(() => (document.body.textContent ?? '').includes(classSessionCopy.accessOpenFailed));
+    check('安卓提醒设置：系统权限页打不开时提示去哪里找', failed && native.opens === 2, `打开=${native.opens} 提示=${failed}`);
+    toast.dismiss();
+    native.opened = true;
+    native.granted = true;
+    comeBack();
+    const granted = await waitFor(() => accessText() === classSessionCopy.accessLine(true));
+    check('安卓提醒设置：从系统设置回来后显示已允许，收起按钮', granted && accessButton() === null, accessText());
+    switchOf('class-mute-switch')?.click();
+    await flush(4);
+    const collapsed = checkedOf('class-mute-switch') === 'false' && accessText() === '';
+    switchOf('class-mute-switch')?.click();
+    await flush(8);
+    switchOf('class-progress-switch')?.click();
+    await flush(4);
+    check(
+      '安卓提醒设置：关掉静音收起权限行；已有权限时再打开不跳系统设置；进度单独开关',
+      collapsed &&
+        native.opens === 2 &&
+        checkedOf('class-progress-switch') === 'true' &&
+        JSON.stringify(patches.slice(1)) === JSON.stringify([{ classMute: false }, { classMute: true }, { classProgress: true }]),
+      `收起=${collapsed} 打开=${native.opens} 写入=${JSON.stringify(patches)}`,
+    );
+    view.root.unmount();
+  } finally {
+    delete scope.Capacitor;
+  }
+  await flush(4);
+
+  // 课程详情：应用在浏览器存储上启动，载入后再换成安卓
+  const store = validatedStorage(await openIndexedDbStorage());
+  const before = await readSettings(store);
+  const semester = await activeSemester(store, USER_ID);
+  const course = await createCourse(store, { semesterId: String(semester?.['id']), name: '静音测试课' });
+  // 今天、明天放假，第三天起才有课；用没被占用的第 9-10 节
+  const lessonDate = addDays(new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10), 2);
+  await createSchedule(store, {
+    courseId: String(course['id']),
+    dayOfWeek: new Date(`${lessonDate}T00:00:00Z`).getUTCDay() || 7,
+    periodStart: 9,
+    periodEnd: 10,
+    weeks: Array.from({ length: 20 }, (_, index) => index + 1),
+  });
+  const courseId = String(course['id']);
+  await writeSettings(store, { classMute: true, classMuteExcluded: ['别的课'], classProgress: true, viewDays: 7 });
+  const app = mount(<App />);
+  try {
+    await waitFor(() => findLessonCard(app.container, '静音测试课') !== null, 80);
+    const openDetail = async (): Promise<boolean> => {
+      await tapLessonCard(app.container, '静音测试课');
+      return waitFor(() => document.querySelector('[data-role="reminder-section"]') !== null);
+    };
+    const closeDetail = async (): Promise<void> => {
+      document.querySelector<HTMLElement>('[aria-label="关闭课程详情"]')?.click();
+      await flush(8);
+    };
+    const webOpened = await openDetail();
+    check('浏览器版课程详情不显示按课程静音，也不同步', webOpened && switchOf('course-mute-switch') === null && native.synced.length === 0, `详情=${webOpened}`);
+    await closeDetail();
+
+    installAndroid();
+    const opened = await openDetail();
+    check('安卓课程详情：开启静音后显示本课程开关，默认开', opened && checkedOf('course-mute-switch') === 'true', `详情=${opened} 开关=${checkedOf('course-mute-switch')}`);
+    const mutesOf = (): boolean[] => [
+      ...new Set((native.synced.at(-1) ?? []).filter((item) => item.title === '静音测试课').map((item) => item.mute)),
+    ];
+    switchOf('course-mute-switch')?.click();
+    await waitFor(() => native.synced.length === 1);
+    const excluded = (await readSettings(store)).classMuteExcluded;
+    check(
+      '安卓课程详情：关掉后记进名单，同步的课次不静音、仍有进度',
+      checkedOf('course-mute-switch') === 'false' &&
+        JSON.stringify(excluded) === JSON.stringify(['别的课', courseId]) &&
+        JSON.stringify(mutesOf()) === '[false]' &&
+        (native.synced.at(-1) ?? []).every((item) => item.notify),
+      `名单=${JSON.stringify(excluded)} 静音=${JSON.stringify(mutesOf())} 同步=${native.synced.length}`,
+    );
+    switchOf('course-mute-switch')?.click();
+    await waitFor(() => native.synced.length === 2);
+    const restored = (await readSettings(store)).classMuteExcluded;
+    check(
+      '安卓课程详情：再打开后移出名单，别的课不受影响',
+      checkedOf('course-mute-switch') === 'true' && JSON.stringify(restored) === JSON.stringify(['别的课']) && JSON.stringify(mutesOf()) === '[true]',
+      `名单=${JSON.stringify(restored)} 静音=${JSON.stringify(mutesOf())}`,
+    );
+    await closeDetail();
+
+    // 翻页会重新载入数据，课次内容不变
+    const flip = async (label: string): Promise<boolean> => {
+      const clicked = clickByLabel(app.container, label);
+      await flush(24);
+      return clicked;
+    };
+    const flipped = await flip('下一屏');
+    check('安卓：数据重新载入但课次没变时不重复同步', flipped && native.synced.length === 2, `翻页=${flipped} 同步=${native.synced.length}`);
+    await flip('上一屏');
+    native.syncFails = true;
+    await openDetail();
+    switchOf('course-mute-switch')?.click();
+    await waitFor(() => native.synced.length > 2);
+    await closeDetail();
+    const attempts = native.synced.length;
+    native.syncFails = false;
+    await flip('下一屏');
+    await waitFor(() => native.synced.length > attempts);
+    await flip('上一屏');
+    check(
+      '安卓：同步失败后，下次数据变化时用同样的课次重试，成功后不再重复',
+      attempts > 2 &&
+        native.synced.length === attempts + 1 &&
+        JSON.stringify(native.synced.at(-1)) === JSON.stringify(native.synced[2]) &&
+        JSON.stringify(mutesOf()) === '[false]',
+      `失败=${attempts - 2} 同步=${native.synced.length} 静音=${JSON.stringify(mutesOf())}`,
+    );
+  } finally {
+    app.root.unmount();
+    delete scope.Capacitor;
+    Object.assign(core, previousCore);
+    await deleteCourse(store, courseId);
+    await writeSettings(store, {
+      classMute: before.classMute,
+      classMuteExcluded: before.classMuteExcluded,
+      classProgress: before.classProgress,
+      viewDays: before.viewDays,
+    });
+    toast.dismiss();
+    await flush(4);
+  }
 }
 
 /** 每晚预告只在安卓与 Windows 显示：单独挂提醒卡，换平台看。 */
@@ -3565,6 +3789,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '',
   );
   check('浏览器版提醒设置不显示每晚预告', !groupPanelText().includes(remindersCopy.nightlySwitch), '');
+  check(
+    '浏览器版提醒设置不显示上课静音与进度',
+    !groupPanelText().includes(classSessionCopy.muteLabel) && !groupPanelText().includes(classSessionCopy.progressLabel),
+    '',
+  );
   // 勿扰时段：打开后出现默认时段（每天 23:00–次日 07:00），检查完关回去，不影响后续提醒用例
   const quietSwitch = view.container.querySelector<HTMLElement>('[role="switch"][aria-label="勿扰时段"]');
   quietSwitch?.click();
@@ -9142,6 +9371,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   }
 
   await todoAdvanceLoadingCase(check);
+  await classModeCases(check);
   await nightlyPreviewCases(check);
   await runRegressions(check);
   await runAiSettingsCases(check);

@@ -90,3 +90,20 @@ test('每晚预告只在安卓与 Windows 能搜到', () => {
     }
   }
 });
+
+test('上课自动静音与进度通知只在安卓能搜到', () => {
+  const words = ['上课自动静音', '上课进度通知'];
+  for (const word of words) assert.deepEqual(searchSettings(word), [], word);
+  const restoreDesktop = installDesktop();
+  try {
+    for (const word of words) assert.deepEqual(searchSettings(word), [], word);
+  } finally {
+    restoreDesktop();
+  }
+  const restore = installCapacitorPlatform();
+  try {
+    for (const word of words) assert.deepEqual(places(searchSettings(word)), [`settings/reminders/${word}`], word);
+  } finally {
+    restore();
+  }
+});
