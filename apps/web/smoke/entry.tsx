@@ -16,6 +16,8 @@ import {
   toBase64Utf8,
   updateSemester,
   validatedStorage,
+  WEEKDAY_LABELS,
+  weekStart,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   readSettings,
@@ -5193,6 +5195,13 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const openedSurface = document.querySelector('[data-role="adjust-dialog"]');
     const switchedExam = clickByText(document.body, '改为考试');
     await flush(10);
+    // 原日期要落在这节课真正上课的那天：默认的今天（周日）没有课，按课次的星期取本周那一天
+    const lessonDay = WEEKDAY_LABELS.findIndex((label) =>
+      (document.querySelector('[data-role="adjust-dialog"] [aria-label="课次"]')?.textContent ?? '').includes(label),
+    );
+    const sourceInput = document.querySelector<HTMLInputElement>('input[aria-label="原日期"]');
+    if (sourceInput !== null) setInputValue(sourceInput, addDays(weekStart(sourceInput.value), lessonDay));
+    await flush(8);
     const examDateInput = document.querySelector<HTMLInputElement>('input[aria-label="考试日期"]');
     const examDate = examDateInput?.value ?? '';
     // 模式按钮带 aria-pressed，页脚主按钮没有：按这个差异点主按钮，避免又点回模式切换

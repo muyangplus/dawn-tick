@@ -200,6 +200,8 @@ export function useTimetableActions(input: {
   const openAdjustForLesson = useCallback(
     (cell: LessonCell, date: string): void => {
       if (!guardWrite('调课')) return;
+      // 调课后这一格就换了位置，详情留着会拿旧位置再调一次
+      setDetail(null);
       setAdjust(adjustTargetOf(cell, date, { reschedules: data?.reschedules ?? [], courses: data?.courses ?? [] }));
       setAdjustOpenState(true);
     },
