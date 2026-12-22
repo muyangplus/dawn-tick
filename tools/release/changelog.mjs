@@ -46,6 +46,22 @@ export function releasedVersions(text) {
   return out;
 }
 
+/**
+ * 已发布版本的说明，新的在前：`[{ version, date, notes }]`。
+ * `except` 是本次发布的版本，它的说明已在清单正文里。
+ */
+export function releaseHistory(text, { except = '', limit = 8 } = {}) {
+  return releasedVersions(text)
+    .filter((version) => version !== except)
+    .flatMap((version) => {
+      const notes = extractSection(text, version);
+      const heading = headingPattern(version).exec(text)?.[0] ?? '';
+      const date = /\d{4}-\d{2}-\d{2}/.exec(heading.replace(version, ''))?.[0];
+      return notes === null || date === undefined ? [] : [{ version, date, notes }];
+    })
+    .slice(0, limit);
+}
+
 /** 结构自检：要有标题、要有未发布段（可为空，发版后留空段）、已发布版本必须带日期。 */
 export function checkChangelog(text) {
   const problems = [];
