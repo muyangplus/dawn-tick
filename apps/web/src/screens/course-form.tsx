@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  createCourse,
   DEFAULT_COURSE_COLOR,
   listManagedCourses,
   rangesOverlap,
@@ -22,11 +21,12 @@ import { FormSurface, type FormContainer } from '../components/ui/sheet.tsx';
 import { Field, Input } from '../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, Switch } from '../components/ui/controls.tsx';
 import { toast } from '../components/ui/toaster.tsx';
-import { logDebug, logError, logInfo } from '../log.ts';
+import { logDebug, logError, logInfo, logWarn } from '../log.ts';
 import { useBusyAction } from '../lib/busy.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { cn } from '../lib/cn.ts';
 import { formatPeriodRange } from '../lib/format.ts';
+import { colorChoices, createCourseWithSchedules, initialColor } from './course-form-model.ts';
 import { courseFormCopy } from '../copy/timetable-course-form.ts';
 
 function allWeeks(total: number): number[] {
@@ -144,13 +144,14 @@ export function CourseForm({
   const [location, setLocation] = useState('');
   const [credits, setCredits] = useState('');
   const [note, setNote] = useState('');
-  const [colorIndex, setColorIndex] = useState(0);
+  const [color, setColor] = useState('');
   const [drafts, setDrafts] = useState<ScheduleDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** 保存是唯一提交入口：busy 期间按钮转圈 + 整页蒙版，重复点击被忽略 */
   const { busy, run } = useBusyAction();
 
   const palette = PRESETS[preset].courses;
+  const colors = colorChoices(palette, course?.color ?? null);
   const firstPeriod = slots[0]?.period_no ?? 1;
   const lastPeriod = slots.at(-1)?.period_no ?? firstPeriod + 1;
   const nameEmpty = name.trim().length === 0;
@@ -165,7 +166,7 @@ export function CourseForm({
       setLocation('');
       setCredits('');
       setNote('');
-      setColorIndex(0);
+      setColor(initialColor(palette, null, DEFAULT_COURSE_COLOR));
       if (presetDraft == null) {
         setDrafts([newDraft(totalWeeks, 1, firstPeriod)]);
         return;
@@ -192,8 +193,7 @@ export function CourseForm({
     setLocation(course.location ?? '');
     setCredits(course.credits === null ? '' : String(course.credits));
     setNote(course.note ?? '');
-    const index = palette.indexOf(course.color);
-    setColorIndex(index >= 0 ? index : 0);
+    setColor(initialColor(palette, course.color, DEFAULT_COURSE_COLOR));
     setDrafts(
       course.schedules.length === 0
         ? [newDraft(totalWeeks, 1, firstPeriod)]
@@ -231,7 +231,7 @@ export function CourseForm({
           shortName: shortName.trim().length > 0 ? shortName.trim() : null,
           teacher: teacher.trim().length > 0 ? teacher.trim() : null,
           location: location.trim().length > 0 ? location.trim() : null,
-          color: palette[colorIndex % palette.length] ?? DEFAULT_COURSE_COLOR,
+          color: color.length > 0 ? color : DEFAULT_COURSE_COLOR,
           credits: credits.trim().length > 0 ? Number(credits) : null,
           note: note.trim().length > 0 ? note.trim() : null,
         };
@@ -258,9 +258,7 @@ export function CourseForm({
         });
         let savedId: string;
         if (course === null) {
-          const created = await createCourse(storage, { semesterId, ...payload });
-          savedId = String(created['id']);
-          await setSchedules(storage, savedId, schedules, { totalWeeks });
+          savedId = await createCourseWithSchedules(storage, { semesterId, ...payload }, schedules, totalWeeks);
           logInfo('timetable', '课程已新建', { id: savedId, name: payload.name, schedules: schedules.length });
           toast.success(courseFormCopy.created);
         } else {
@@ -270,8 +268,12 @@ export function CourseForm({
           logInfo('timetable', '课程已修改', { id: course.id, schedules: schedules.length });
           toast.success(courseFormCopy.saved);
         }
-        // 重叠只提醒不阻止：课程此时已经保存成功
-        const overlap = findOverlap(await listManagedCourses(storage, semesterId), savedId, schedules);
+        // 重叠只提醒不阻止：课程此时已经保存成功，读不出来就不提醒，不能算保存失败
+        const courses = await listManagedCourses(storage, semesterId).catch((cause: unknown) => {
+          logWarn('timetable', '重叠检查失败', { error: errorMessage(cause) });
+          return [];
+        });
+        const overlap = findOverlap(courses, savedId, schedules);
         if (overlap !== null) {
           toast.info(courseFormCopy.overlap(overlap.name, formatPeriodRange(overlap.start, overlap.end)));
         }
@@ -452,15 +454,15 @@ export function CourseForm({
       <div className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted">{courseFormCopy.colorTitle}</span>
         <div className="flex flex-wrap gap-2">
-          {palette.map((color, index) => (
+          {colors.map((item, index) => (
             <button
-              key={color}
+              key={item}
               type="button"
-              aria-label={courseFormCopy.colorAria(index + 1)}
-              aria-pressed={index === colorIndex}
-              onClick={() => setColorIndex(index)}
-              className={cn('size-tap rounded-full border-2', index === colorIndex ? 'border-ink' : 'border-transparent')}
-              style={{ backgroundColor: color }}
+              aria-label={index < palette.length ? courseFormCopy.colorAria(index + 1) : courseFormCopy.colorOriginalAria}
+              aria-pressed={item === color}
+              onClick={() => setColor(item)}
+              className={cn('size-tap rounded-full border-2', item === color ? 'border-ink' : 'border-transparent')}
+              style={{ backgroundColor: item }}
             />
           ))}
         </div>
