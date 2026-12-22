@@ -474,7 +474,6 @@
 
 /* ══ I-15 动效增强 开始 ══════════════════════════════════════════════
    统一时长/曲线令牌；新增动效只用 transform / opacity / filter 等合成属性。
-   唯一例外是折叠卡展开高度：用 Radix 提供的 --radix-collapsible-content-height。
    所有时长 ≤ 240ms；[data-motion=off] 与系统 reduced-motion 由下方停用规则压到 1ms。
    ══════════════════════════════════════════════════════════════════ */
 @layer components {
@@ -502,11 +501,6 @@
 
   @keyframes dt-toast-out {
     to { opacity: 0; transform: translateY(-4px) scale(0.98); }
-  }
-
-  @keyframes dt-collapse-open {
-    from { height: 0; opacity: 0; }
-    to { height: var(--radix-collapsible-content-height); opacity: 1; }
   }
 
   @keyframes dt-select-in {
@@ -578,15 +572,6 @@
   .dt-stagger > :nth-child(4) { animation-delay: 60ms; }
   .dt-stagger > :nth-child(5) { animation-delay: 80ms; }
   .dt-stagger > :nth-child(n + 6) { animation-delay: 100ms; }
-
-  /* 折叠卡展开：Radix 在 open 时提供高度变量；关闭仍即时卸载，避免断言等待 */
-  .dt-collapse {
-    overflow: hidden;
-  }
-
-  .dt-collapse[data-state='open'] {
-    animation: dt-collapse-open var(--dt-motion-slow) var(--dt-motion-ease);
-  }
 
   .dt-chevron {
     transition: transform var(--dt-motion-fast) var(--dt-motion-ease);

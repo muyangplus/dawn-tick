@@ -49,7 +49,7 @@ test('aiConfigProblem：逐项指出缺什么，齐全返回 null', () => {
   assert.match(aiConfigProblem({ ...CONFIG, baseUrl: 'api.example.com/v1' }) ?? '', /http:\/\/ 或 https:\/\//);
   assert.equal(aiConfigProblem({ ...CONFIG, baseUrl: 'HTTP://localhost:11434/v1' }), null, '协议大小写不敏感');
   assert.equal(aiConfigProblem({ ...CONFIG, model: ' ' }), '未填写模型名称');
-  assert.equal(aiConfigProblem({ ...CONFIG, apiKey: '' }), '未填写 API 密钥');
+  assert.equal(aiConfigProblem({ ...CONFIG, apiKey: '' }), null, '本机服务不需要密钥');
 });
 
 test('chatCompletionsUrl：补全路径，去掉末尾斜杠，已带路径不重复', () => {
@@ -101,10 +101,8 @@ test('客户端：转交取消信号', async () => {
 
 test('客户端：配置不全时不发请求', async () => {
   const { fetch, calls } = fakeFetch(200, reply('x'));
-  await assert.rejects(
-    createOpenAiCompatibleClient({ ...CONFIG, apiKey: '' }, fetch).complete({ messages: [] }),
-    /未填写 API 密钥/,
-  );
+  await assert.rejects(createOpenAiCompatibleClient({ ...CONFIG, baseUrl: '' }, fetch).complete({ messages: [] }), /未填写 AI 接口地址/);
+  await assert.rejects(createOpenAiCompatibleClient({ ...CONFIG, model: ' ' }, fetch).complete({ messages: [] }), /未填写模型名称/);
   assert.equal(calls.length, 0);
 });
 

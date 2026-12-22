@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AppSettings, TodoSort } from '@dawn-tick/core';
 import { Combobox } from '../../components/ui/combobox.tsx';
 import { Field } from '../../components/ui/input.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
 import { formatTimeZoneLabel, utcOffsetLabel } from '../../lib/tz-offset.ts';
 import { isValidTimeZoneName, timeZoneCandidates } from '../../lib/timezones.ts';
 import { timeCopy } from '../../copy/settings-time.ts';
@@ -63,15 +63,12 @@ export function TimeCard({ settings, onPatch }: TimeCardProps) {
           />
         </div>
       </Field>
-      <label className="flex min-h-tap items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          className="size-4"
-          checked={settings.autoTimeZone}
-          onChange={(event) => void onPatch({ autoTimeZone: event.target.checked })}
-        />
-        {timeCopy.autoTimeZone}
-      </label>
+      <SwitchField
+        label={timeCopy.autoTimeZone}
+        checked={settings.autoTimeZone}
+        onCheckedChange={(checked) => void onPatch({ autoTimeZone: checked })}
+        ariaLabel={timeCopy.autoTimeZone}
+      />
       <Field label={timeCopy.todoSortLabel}>
         <Select value={settings.todoSort} onValueChange={(value) => void onPatch({ todoSort: value as TodoSort })}>
           <SelectTrigger aria-label={timeCopy.todoSortLabel}>

@@ -279,10 +279,7 @@ export function LanSyncBlock({
   }
 
   return (
-    <div className="flex flex-col gap-1" data-role="lan-sync">
-      <span className="text-sm font-medium text-ink" data-role="lan-sync-title">
-        {copy.title}
-      </span>
+    <div className="flex flex-col gap-3" data-role="lan-sync">
       <HelpLink entryId="lan-pair" />
       {canServeLanSync() ? (
         <LanSyncServerPanel

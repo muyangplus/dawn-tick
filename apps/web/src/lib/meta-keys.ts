@@ -55,8 +55,14 @@ export const WEBDAV_LAST_SYNC_META_KEY = 'webdav_last_sync';
 export const LAN_PAIRINGS_META_KEY = 'lan_pairings_v1';
 export const LAN_TRUSTED_TOKENS_META_KEY = 'lan_trusted_tokens_v1';
 
-/** AI 助手的对话：只存本机，不进备份与同步。 */
+/** AI 助手 0.10 及更早版本的唯一一段对话：首次打开时转进对话列表，之后留空。 */
 export const ASSISTANT_CHAT_META_KEY = 'assistant_chat_v1';
+/** AI 助手的对话列表；每段对话的正文键为 `assistant_chat:<编号>`。只存本机，不进备份与同步。 */
+export const ASSISTANT_CHAT_INDEX_META_KEY = 'assistant_chat_index';
+export const ASSISTANT_CHAT_META_PREFIX = 'assistant_chat:';
+
+/** AI 密钥对应的服务来源（协议 + 域名 + 端口）：换了服务就不再发送。只存本机。 */
+export const AI_KEY_ORIGIN_META_KEY = 'ai_api_key_origin';
 
 /** AI 助手接入的外部服务（MCP）：令牌与环境变量加密在内，只存本机，不进备份与同步。 */
 export const MCP_SERVERS_META_KEY = 'mcp_servers_v1';
@@ -99,12 +105,14 @@ export const APP_META_KEYS: readonly string[] = [
     LAN_TRUSTED_TOKENS_META_KEY,
     SNAPSHOT_INDEX_META_KEY,
     ASSISTANT_CHAT_META_KEY,
+    ASSISTANT_CHAT_INDEX_META_KEY,
+    AI_KEY_ORIGIN_META_KEY,
     MCP_SERVERS_META_KEY,
   ]),
 ];
 
 /** 动态键前缀：键名由运行时生成，逐个登记没有意义。 */
-export const APP_META_KEY_PREFIXES: readonly string[] = [SNAPSHOT_META_PREFIX];
+export const APP_META_KEY_PREFIXES: readonly string[] = [SNAPSHOT_META_PREFIX, ASSISTANT_CHAT_META_PREFIX];
 
 /** 判断一个键是否已被清单登记（固定键或登记过的前缀）。 */
 export function isKnownMetaKey(key: string): boolean {

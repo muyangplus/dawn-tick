@@ -121,7 +121,8 @@ test('设置页改用分组导航：七组交给 GroupedSettings，不再走卡�
   }
   // 提醒分组的通知状态仍由页面持有，顶部提示条与分组内容共用同一份
   assert.ok(source.includes('useNotifyPermission'), '设置页仍要持有通知权限状态');
-  assert.ok(source.includes('data-role="settings-actions"'), '顶部导入快捷动作要保留');
+  assert.ok(!source.includes('settings-actions'), '顶部不再有快捷动作行：导入在「＋」与学期设置里');
+  assert.equal(existsSync(join(SRC_DIR, 'components/ui/collapsible-card.tsx')), false, '折叠卡片组件应已删除');
 
   assert.equal(
     existsSync(join(SRC_DIR, 'screens/cards/settings-cards.tsx')),

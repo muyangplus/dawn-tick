@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 /**
  * 动效规范的静态断言（I-15）：
  * - 新增动效统一走 styles.css 的时长令牌，单条时长 ≤ 240ms
- * - 只用 transform / opacity / filter 等合成属性（折叠高度是唯一例外）
+ * - 只用 transform / opacity / filter 等合成属性，没有例外
  * - [data-motion=off] 与系统 reduced-motion 压到 1ms、延迟归零
  * - 视图根节点与卡片列表的动效类始终存在，避免组件里漏挂
  */
@@ -44,7 +44,7 @@ test('动效令牌齐备且时长不超过 240ms', () => {
   );
 });
 
-test('新增动效只用合成属性，折叠高度用 Radix 变量', () => {
+test('新增动效只用合成属性，不再有折叠高度动画', () => {
   const block = motionBlock();
   // transition 里不允许出现会触发布局的 width / height / margin / top / left
   for (const match of block.matchAll(/transition:\s*([^;]+);/g)) {
@@ -54,16 +54,11 @@ test('新增动效只用合成属性，折叠高度用 Radix 变量', () => {
       `transition 用了布局属性：${match[1]}`,
     );
   }
-  assert.match(
-    block,
-    /height:\s*var\(--radix-collapsible-content-height\)/,
-    '折叠高度应使用 Radix 提供的高度变量',
-  );
+  assert.doesNotMatch(styles, /height:\s*var\(--radix-collapsible-content-height\)|\.dt-collapse\b/, '折叠卡片已删除，样式也应删掉');
   // 卡片/按钮/列表动画都只动 transform 与 opacity
   for (const match of block.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?)\n\s*\}/g)) {
     const name = match[1] ?? '';
     const body = match[2] ?? '';
-    if (name === 'dt-collapse-open') continue;
     assert.doesNotMatch(body, /\b(width|height|margin|padding|top|left)\s*:/, `${name} 动了布局属性`);
   }
 });
@@ -108,7 +103,6 @@ test('组件挂载的动效类与视图根节点过渡类都已定义', () => {
     '.dt-card-motion',
     '.dt-btn-motion',
     '.dt-stagger',
-    '.dt-collapse[data-state=',
     '.dt-toast[data-mounted=',
     '.dt-nav-bottom[aria-current=',
   ]) {

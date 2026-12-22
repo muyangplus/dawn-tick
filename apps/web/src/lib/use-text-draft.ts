@@ -10,6 +10,8 @@ export interface TextDraft {
     onBlur: () => void;
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   };
+  /** 由界面改值（如从列表选中），与输入一样要 `commit` 才保存 */
+  set: (value: string) => void;
   /** 输入框里最新的值，含未保存的改动；异步流程里也是最新的 */
   current: () => string;
   /** 保存未保存的改动，等正在进行的保存一起完成 */
@@ -77,19 +79,22 @@ export function useTextDraft(saved: string, save: (value: string) => Promise<voi
     };
   }, [commit]);
 
+  const set = useCallback((value: string): void => {
+    draftRef.current = value;
+    valueRef.current = value;
+    setDraft(value);
+  }, []);
+
   return {
     input: {
       value: draft ?? saved,
-      onChange: (event) => {
-        draftRef.current = event.target.value;
-        valueRef.current = event.target.value;
-        setDraft(event.target.value);
-      },
+      onChange: (event) => set(event.target.value),
       onBlur: () => void commit(),
       onKeyDown: (event) => {
         if (event.key === 'Enter') event.currentTarget.blur();
       },
     },
+    set,
     current: () => valueRef.current,
     commit,
   };

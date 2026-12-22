@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const INDEX = 'docs/README.md';
 /** 历史记录与生成物：只查链接，不查提到的路径。 */
 const HISTORY = new Set(['CHANGELOG.md', 'THIRD-PARTY-LICENSES.md']);
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out-local', 'local-notes', 'smoke-dist']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out-local', 'local-notes', 'smoke-dist', 'tmp']);
 /** 行内代码：开头与结尾的反引号数量相同。 */
 const INLINE_CODE = /(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g;
 const PATH_PREFIX = /^(?:apps|packages|tools|docs|assets|\.github)\//;
