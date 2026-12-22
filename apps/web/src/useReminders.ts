@@ -11,6 +11,7 @@ import { logWarn } from './log.ts';
 import { toast } from './components/ui/toaster.tsx';
 import { ReminderScheduler } from './reminder-scheduler.ts';
 import type { ClassReminderDefaults } from './reminder-collect.ts';
+import { createReminderMemory, type ReminderMemory } from './reminder-memory.ts';
 import { reminderCopy } from './copy/reminder.ts';
 
 export type { ClassReminderDefaults } from './reminder-collect.ts';
@@ -39,6 +40,9 @@ export function useReminders(
   const [upcoming, setUpcoming] = useState<ReminderOccurrence[]>([]);
   const [permission, setPermission] = useState<NotifyPermission>(currentNotifyPermission);
   const schedulerRef = useRef<ReminderScheduler | null>(null);
+  const memoryRef = useRef<ReminderMemory>(null);
+  memoryRef.current ??= createReminderMemory();
+  const memory = memoryRef.current;
   const defaultKey = `${defaults.enabled ? 1 : 0}-${defaults.minutes}-${
     defaults.quietHours === undefined ? '' : encodeQuietHours(defaults.quietHours)
   }`;
@@ -56,6 +60,7 @@ export function useReminders(
         setUpcoming(items.filter((item) => item.triggerAt <= until));
       },
       onPermission: setPermission,
+      memory,
     });
     schedulerRef.current = scheduler;
     void scheduler.start();

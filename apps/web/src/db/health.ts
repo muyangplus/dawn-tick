@@ -3,20 +3,21 @@ import { errorMessage } from '../lib/errors.ts';
 import { appRecoveryCopy } from '../copy/app-recovery.ts';
 
 /** SQLite 的损坏报错都带这些字样。 */
-const CORRUPT_MARKERS = [
-  'malformed',
-  'corrupt',
-  'not a database',
-  'unsupported file format',
-  'code: 11',
-  'code: 26',
-];
+const CORRUPT_MARKERS = ['malformed', 'corrupt', 'not a database', 'unsupported file format'];
+
+/** 主结果码：SQLITE_CORRUPT 与 SQLITE_NOTADB。 */
+const CORRUPT_CODES = new Set([11, 26]);
+
+/** 报错里的 `code: N` 可能是扩展码（如 267 = 11 | 1 << 8），低 8 位才是主结果码。 */
+function hasCorruptCode(message: string): boolean {
+  return [...message.matchAll(/\bcode:\s*(\d+)/g)].some((match) => CORRUPT_CODES.has(Number(match[1]) & 0xff));
+}
 
 /** 是否属于数据库损坏：界面据此换文案，并且不再回退到 IndexedDB。 */
 export function isCorruptDatabase(cause: unknown): boolean {
   const message = errorMessage(cause);
   const lower = message.toLowerCase();
-  return CORRUPT_MARKERS.some((marker) => lower.includes(marker));
+  return CORRUPT_MARKERS.some((marker) => lower.includes(marker)) || hasCorruptCode(lower);
 }
 
 /**

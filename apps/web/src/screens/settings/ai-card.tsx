@@ -6,6 +6,7 @@ import { StatusLine, type StatusMessage, type StatusTone } from '../../component
 import { toast } from '../../components/ui/toaster.tsx';
 import { uiCopy } from '../../copy/ui.ts';
 import { useAction } from '../../lib/action.ts';
+import { useTextDraft } from '../../lib/use-text-draft.ts';
 import { loadAiClient } from '../../lib/ai.ts';
 import { isWebApp } from '../../lib/capabilities.ts';
 import {
@@ -50,6 +51,8 @@ function keyPlaceholder(info: WebdavPasswordInfo | null): string {
  */
 export function AiCard({ storage, settings, onPatch }: AiCardProps) {
   const action = useAction();
+  const baseUrl = useTextDraft(settings.aiBaseUrl, (aiBaseUrl) => onPatch({ aiBaseUrl }));
+  const model = useTextDraft(settings.aiModel, (aiModel) => onPatch({ aiModel }));
   const [status, setStatus] = useState<StatusMessage | null>(null);
   const [keyInfo, setKeyInfo] = useState<WebdavPasswordInfo | null>(null);
   const [keyDraft, setKeyDraft] = useState<string | null>(null);
@@ -95,6 +98,8 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
   }
 
   async function test(): Promise<void> {
+    await baseUrl.commit();
+    await model.commit();
     await commitKey();
     setStatus(said(copy.testing));
     const result = await action.run({
@@ -131,7 +136,7 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
   }
 
   const keyView = keyStatus(keyInfo, keyBusy, keySaveError);
-  const ready = settings.aiBaseUrl.trim() !== '' && settings.aiModel.trim() !== '';
+  const ready = baseUrl.input.value.trim() !== '' && model.input.value.trim() !== '';
 
   return (
     <div className="flex flex-col gap-1" data-role="ai-settings">
@@ -141,17 +146,15 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
       <Field label={copy.baseUrlLabel}>
         <Input
           data-role="ai-base-url"
-          value={settings.aiBaseUrl}
+          {...baseUrl.input}
           placeholder={copy.baseUrlPlaceholder}
-          onChange={(event) => void onPatch({ aiBaseUrl: event.target.value })}
         />
       </Field>
       <Field label={copy.modelLabel}>
         <Input
           data-role="ai-model"
-          value={settings.aiModel}
+          {...model.input}
           placeholder={copy.modelPlaceholder}
-          onChange={(event) => void onPatch({ aiModel: event.target.value })}
         />
       </Field>
       <Field label={copy.keyLabel} hint={copy.keyHint}>

@@ -14,20 +14,20 @@ import {
   markLanPairingSynced,
   pairingSession,
   removeLanPairing,
-  updateLanPairingToken,
+  mergeDiscoveredPairings,
   type LanPairing,
 } from '../../lan-pairings.ts';
-import { createLanPairingStore } from '../../lan-sync-pairing-store.ts';
+import { createLanPairingStore, updateLanPairings } from '../../lan-sync-pairing-store.ts';
+import { probeStoredPairing, type StoredPairProbe } from '../../lan-sync-probe.ts';
 import {
   LAN_RECONNECT_TICK_MS,
-  applyLanPairProbes,
   discoverPairingAddresses,
   formatLanPairingRetry,
   lanPairingStatusText,
   markLanDiscoveryAttempted,
-  probeLanPairing,
   reduceLanPairingStatuses,
   shouldProbePairing,
+  type LanPairProbe,
   type LanPairingStatuses,
 } from '../../lan-sync-reconnect.ts';
 import { lanSyncPanelCopy as copy } from '../../copy/sync-lan-panel.ts';
@@ -42,8 +42,8 @@ export interface LanSyncDevicesPanelProps {
   onChanged: () => void;
   /** 状态行 / toast 文案由父组件统一展示 */
   onNote: (text: string) => void;
-  /** 探测换新令牌后同步给父组件的当前会话，避免拉取/推送用到旧令牌 */
-  onTokenRefreshed: (id: string, token: string, expiresAt: number) => void;
+  /** 探测换新令牌后同步给父组件的当前会话；`pairing` 是换发前的记录 */
+  onTokenRefreshed: (pairing: LanPairing, token: string, expiresAt: number) => void;
   /** 离线设备的「重新配对」：父组件把地址填进配对面板并清空旧配对码 */
   onRepair: (pairing: LanPairing) => void;
 }
@@ -91,7 +91,6 @@ export function LanSyncDevicesPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const pairingsRef = useRef<LanPairing[]>([]);
   const statusesRef = useRef<LanPairingStatuses>({});
-  const probing = useRef(false);
   const refreshedRef = useRef(onTokenRefreshed);
 
   useEffect(() => {
@@ -103,8 +102,27 @@ export function LanSyncDevicesPanel({
   }, [pairings]);
 
   function commitPairings(next: LanPairing[]): void {
+    if (pairingFingerprint(next) === pairingFingerprint(pairingsRef.current)) return;
     pairingsRef.current = next;
     setPairings(next);
+  }
+
+  /** 令牌在探测内已写回存储；这里只把它交给父组件的当前会话，面板切换也不能漏。 */
+  async function probe(id: string): Promise<StoredPairProbe | null> {
+    const outcome = await probeStoredPairing(store, id);
+    if (outcome !== null && outcome.probe.state === 'online' && outcome.probe.token !== undefined) {
+      refreshedRef.current(outcome.pairing, outcome.probe.token, outcome.probe.expiresAt ?? 0);
+    }
+    return outcome;
+  }
+
+  /** 为离线设备扫一次新地址并写回；返回地址变了的记录 id。 */
+  async function rediscover(targets: readonly LanPairing[]): Promise<string[]> {
+    const discovery = await discoverPairingAddresses(pairingsRef.current, targets, Date.now());
+    if (discovery.updated.length === 0) return [];
+    const saved = await updateLanPairings(store, (current) => mergeDiscoveredPairings(current, discovery.updated));
+    commitPairings(saved);
+    return discovery.updated.map((item) => item.id);
   }
 
   function commitStatuses(next: LanPairingStatuses): void {
@@ -115,62 +133,46 @@ export function LanSyncDevicesPanel({
   // 挂载 / 新配对 / 在线事件 / 每 15 秒：只探测到点记录；离线自动找新端口
   useEffect(() => {
     let cancelled = false;
+    let probing = false;
 
     const runProbes = async (force: boolean): Promise<void> => {
-      if (cancelled || probing.current) return;
+      if (cancelled || probing) return;
       const list = pairingsRef.current;
       const now = Date.now();
       const due = force
         ? list.filter((pairing) => statusesRef.current[pairing.id]?.state !== 'expired')
         : list.filter((pairing) => shouldProbePairing(statusesRef.current[pairing.id], now));
       if (due.length === 0) return;
-      probing.current = true;
+      probing = true;
       try {
-        const probes = await Promise.all(due.map((pairing) => probeLanPairing(pairing)));
+        const results = new Map<string, LanPairProbe>();
+        const collect = async (ids: readonly string[]): Promise<void> => {
+          for (const outcome of await Promise.all(ids.map(probe))) {
+            if (outcome !== null) results.set(outcome.probe.id, outcome.probe);
+          }
+        };
+        await collect(due.map((pairing) => pairing.id));
         if (cancelled) return;
-        const finalProbes = [...probes];
-        let updated = list;
-        const offlineIds = due
-          .filter((_, index) => probes[index]?.state === 'offline')
-          .map((pairing) => pairing.id);
-        const offline = due.filter((pairing) => offlineIds.includes(pairing.id));
+        const offline = due.filter((pairing) => results.get(pairing.id)?.state === 'offline');
         if (offline.length > 0) {
           // 端口可能已经变了：按设备名扫 UDP，找到新地址就原地覆盖并立刻重试
-          const discovery = await discoverPairingAddresses(updated, offline, Date.now());
+          await collect(await rediscover(offline));
           if (cancelled) return;
-          updated = discovery.pairings;
-          if (discovery.updated.length > 0) {
-            const reprobes = await Promise.all(
-              discovery.updated.map((pairing) => probeLanPairing(pairing)),
-            );
-            if (cancelled) return;
-            for (const reprobe of reprobes) {
-              const index = finalProbes.findIndex((item) => item.id === reprobe.id);
-              if (index >= 0) finalProbes[index] = reprobe;
-            }
-          }
         }
+        const latest = await store.load();
         if (cancelled) return;
+        commitPairings(latest);
         const stamp = Date.now();
+        const probes = [...results.values()].filter((item) => latest.some((pairing) => pairing.id === item.id));
         commitStatuses(
           markLanDiscoveryAttempted(
-            reduceLanPairingStatuses(statusesRef.current, finalProbes, stamp),
-            offlineIds,
+            reduceLanPairingStatuses(statusesRef.current, probes, stamp),
+            offline.map((pairing) => pairing.id),
             stamp,
           ),
         );
-        for (const probe of finalProbes) {
-          if (probe.state === 'online' && probe.token !== undefined) {
-            refreshedRef.current(probe.id, probe.token, probe.expiresAt ?? 0);
-          }
-        }
-        const applied = applyLanPairProbes(updated, finalProbes, stamp);
-        if (pairingFingerprint(applied) !== pairingFingerprint(list)) {
-          commitPairings(applied);
-          await store.save(applied);
-        }
       } finally {
-        probing.current = false;
+        probing = false;
       }
     };
 
@@ -194,51 +196,34 @@ export function LanSyncDevicesPanel({
     };
   }, [store, revision]);
 
-  /** 手动同步失败后先找一次新端口，找到就原地更新记录并返回新地址。 */
-  async function reconnectViaDiscovery(pairing: LanPairing): Promise<LanPairing | null> {
-    const result = await discoverPairingAddresses(pairingsRef.current, [pairing], Date.now());
-    if (result.updated.length === 0) return null;
-    commitPairings(result.pairings);
-    await store.save(result.pairings);
-    return result.updated[0] ?? null;
-  }
-
   async function syncNow(pairing: LanPairing): Promise<void> {
     setBusyId(pairing.id);
     try {
-      let target = pairing;
-      let probe = await probeLanPairing(target);
-      if (probe.state === 'offline') {
-        const discovered = await reconnectViaDiscovery(target);
-        if (discovered !== null) {
-          target = discovered;
-          probe = await probeLanPairing(target);
-        }
+      let outcome = await probe(pairing.id);
+      if (outcome?.probe.state === 'offline' && (await rediscover([outcome.pairing])).length > 0) {
+        outcome = await probe(pairing.id);
       }
-      commitStatuses(reduceLanPairingStatuses(statusesRef.current, [probe]));
-      if (probe.state !== 'online') {
-        onNote(copy.syncNowOffline(pairing.name, probe.error ?? lanSyncCopy.unreachable));
+      if (outcome === null) return;
+      const { pairing: target, probe: result } = outcome;
+      commitStatuses(reduceLanPairingStatuses(statusesRef.current, [result]));
+      if (result.state !== 'online') {
+        onNote(copy.syncNowOffline(pairing.name, result.error ?? lanSyncCopy.unreachable));
         return;
       }
-      const token = probe.token ?? target.token;
-      refreshedRef.current(target.id, token, probe.expiresAt ?? 0);
-      const session = { ...pairingSession(target), token };
+      const session = { ...pairingSession(target), token: result.token ?? target.token };
       if (sessionExpired(session)) {
         onNote(copy.pairingExpired);
         return;
       }
-      const result = await pullFromPeer(storage, session, ALL_SCOPES);
-      if (!result.ok) {
-        onNote(copy.syncNowFailed(result.error ?? copy.unknownReason));
+      const pulled = await pullFromPeer(storage, session, ALL_SCOPES);
+      if (!pulled.ok) {
+        onNote(copy.syncNowFailed(pulled.error ?? copy.unknownReason));
         return;
       }
-      const withToken = updateLanPairingToken(pairingsRef.current, target.id, token);
-      const updated = markLanPairingSynced(withToken, target.id);
-      commitPairings(updated);
-      await store.save(updated);
-      onNote(copy.syncedWith(pairing.name, result.imported, result.skipped));
+      commitPairings(await updateLanPairings(store, (current) => markLanPairingSynced(current, target.id)));
+      onNote(copy.syncedWith(pairing.name, pulled.imported, pulled.skipped));
       await onSettingsReplaced();
-      if (result.imported > 0) onChanged();
+      if (pulled.imported > 0) onChanged();
     } finally {
       setBusyId(null);
     }
@@ -247,10 +232,10 @@ export function LanSyncDevicesPanel({
   async function remove(pairing: LanPairing): Promise<void> {
     setBusyId(pairing.id);
     try {
-      const revoked = await revokePairing(pairingSession(pairing));
-      const updated = removeLanPairing(pairingsRef.current, pairing.id);
-      commitPairings(updated);
-      await store.save(updated);
+      // 后台探测可能刚换过令牌：吊销用存储里最新的
+      const latest = (await store.load()).find((item) => item.id === pairing.id) ?? pairing;
+      const revoked = await revokePairing(pairingSession(latest));
+      commitPairings(await updateLanPairings(store, (current) => removeLanPairing(current, pairing.id)));
       const next = { ...statusesRef.current };
       delete next[pairing.id];
       commitStatuses(next);
