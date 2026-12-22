@@ -1,0 +1,23 @@
+name: 功能建议
+description: 新功能或对现有功能的改进
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scene
+    attributes:
+      label: 使用场景
+      description: 写明想完成什么，现在遇到什么不便。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的做法
+  - type: checkboxes
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - label: Windows
+        - label: Android
+        - label: 浏览器

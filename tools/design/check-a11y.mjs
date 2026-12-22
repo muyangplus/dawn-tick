@@ -20,6 +20,8 @@ export const TEXT_PAIRS = [
   ['text', 'bg', AA_TEXT],
   ['text', 'surface', AA_TEXT],
   ['text', 'surfaceMuted', AA_TEXT],
+  ['text', 'selected', AA_TEXT],
+  ['muted', 'selected', AA_TEXT],
   ['muted', 'bg', AA_TEXT],
   ['muted', 'surface', AA_TEXT],
   ['primaryStrong', 'bg', AA_TEXT],
@@ -35,6 +37,7 @@ export const TEXT_PAIRS = [
 export const UI_PAIRS = [
   ['borderStrong', 'surface', AA_LARGE],
   ['primaryStrong', 'surface', AA_LARGE],
+  ['primaryStrong', 'selected', AA_LARGE],
 ];
 
 function cssBlock(source, header) {

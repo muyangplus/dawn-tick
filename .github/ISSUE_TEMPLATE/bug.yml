@@ -1,0 +1,45 @@
+name: 问题反馈
+description: 功能异常、显示错误或闪退
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题
+      description: 写明实际结果与预期结果，可以附截图。请先遮住姓名、学号等个人信息。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开「课表」
+        2. 点击……
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - Windows 安装版
+        - Windows 便携版
+        - Android
+        - 浏览器
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息
+      description: 在应用的「设备与同步 → 关于」点「复制诊断信息」后粘贴。打不开应用时，填写版本号。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 诊断日志
+      description: 选填。在「设备与同步 → 诊断与维护」点「查看日志」复制。发布前请确认其中没有个人信息。
+      render: text
