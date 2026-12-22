@@ -56,6 +56,7 @@ export const NATIVE_COMMANDS = [
   'prepare_portable_update',
   'exit_for_update',
   'tray_status',
+  'set_tray_update',
   'open_external_url',
   'open_log_dir',
   'lan_sync_start',

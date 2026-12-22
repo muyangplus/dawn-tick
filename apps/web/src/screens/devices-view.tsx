@@ -32,6 +32,8 @@ import {
   deviceGroupSummaries,
   type StorageLocationKind,
 } from './devices-group-summaries.ts';
+import { updateNoticeCopy } from '../copy/update-notice.ts';
+import { useUpdateBadge } from '../lib/update-badge.ts';
 import { devicesCopy } from '../copy/sync-devices.ts';
 
 export interface DevicesViewProps {
@@ -194,11 +196,13 @@ export function DevicesView({
     about: <AboutCard />,
   };
 
+  const pendingVersion = useUpdateBadge();
   const groups: SettingsGroup[] = GROUP_META.map((meta) => ({
     id: meta.id,
     title: meta.title,
     icon: meta.icon,
     summary: summaries[meta.id as keyof typeof summaries],
+    badge: meta.id === 'update' && pendingVersion !== null ? updateNoticeCopy.badge : undefined,
     content: <SettingsPane>{contents[meta.id]}</SettingsPane>,
   }));
 

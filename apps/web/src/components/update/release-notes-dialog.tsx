@@ -1,11 +1,12 @@
 import { Button } from '../ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../ui/dialog.tsx';
-import { Markdown } from '../ui/markdown.tsx';
+import type { VersionNotes } from '../../lib/update-notes.ts';
+import { UpdateNotes } from './update-notes.tsx';
 import { updateDialogCopy } from '../../copy/update-dialog.ts';
 
 export interface ReleaseNotesDialogProps {
   /** 待展示的版本说明；null 表示不展示 */
-  notes: { version: string; source: string } | null;
+  notes: { version: string; versions: readonly VersionNotes[] } | null;
   /** 关闭（× / Esc / 知道了）：调用方记下当前版本 */
   onClose: () => void;
   /** 「不再显示」：关掉设置里的开关 */
@@ -25,11 +26,7 @@ export function ReleaseNotesDialog({ notes, onClose, onDisable }: ReleaseNotesDi
         title={updateDialogCopy.releaseNotesTitle(notes?.version ?? '')}
         description={updateDialogCopy.releaseNotesDescription}
       >
-        <Markdown
-          source={notes?.source ?? ''}
-          dataRole="release-notes"
-          className="max-h-80 overflow-y-auto overscroll-contain pr-1"
-        />
+        <UpdateNotes versions={notes?.versions ?? []} dataRole="release-notes" />
         <DialogFooter>
           <Button variant="secondary" onClick={onDisable} data-role="release-notes-disable">
             {updateDialogCopy.releaseNotesDisable}

@@ -28,6 +28,7 @@ export const appShellCopy = {
   },
 
   nav: {
+    withBadge: (label: string, badge: string) => `${label}，${badge}`,
     timetable: '课表',
     schedule: '日程',
     settings: '设置',

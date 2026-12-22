@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CHECKSUMS_FILE,
   PLATFORM_KEYS,
@@ -172,6 +174,47 @@ test('渠道 / 版本 / 标签 / 说明缺失或 files 非法时拒绝生成', (
       () => buildVersionManifest({ ...base, files: { ...files, windowsSetup: null } }),
       /缺少发布产物：windowsSetup/,
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('往期说明：有内容才写 history', () => {
+  const dir = tempDir();
+  try {
+    seedProducts(dir);
+    const base = { outDir: dir, channel: CHANNEL, version: VERSION, tag: `v${VERSION}`, notes: '说明' };
+    const history = [{ version: '0.6.5', date: '2026-10-20', notes: '- 一条' }];
+    assert.deepEqual(writeVersionJson({ ...base, history }).history, history);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, VERSION_JSON_FILE), 'utf8')).history, history);
+    assert.equal('history' in writeVersionJson({ ...base, history: [] }), false);
+    assert.equal('history' in writeVersionJson(base), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('命令行：从 CHANGELOG.md 写入往期说明，测试版不含同号版本', () => {
+  const dir = tempDir();
+  try {
+    seedProducts(dir);
+    writeFileSync(
+      join(dir, 'CHANGELOG.md'),
+      '# 变更日志\n\n## [未发布]\n\n## [0.6.6] - 2026-10-21\n\n- 本次\n\n## [0.6.5] - 2026-10-20\n\n- 上次\n',
+    );
+    const script = fileURLToPath(new URL('./version-json.mjs', import.meta.url));
+    const run = (channel, version) => {
+      const result = spawnSync(
+        process.execPath,
+        [script, `--out=${dir}`, `--channel=${channel}`, `--version=${version}`, `--tag=v${version}`, '--notes=说明'],
+        { cwd: dir, encoding: 'utf8' },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(readFileSync(join(dir, VERSION_JSON_FILE), 'utf8')).history;
+    };
+    const previous = [{ version: '0.6.5', date: '2026-10-20', notes: '- 上次' }];
+    assert.deepEqual(run('release', '0.6.6'), previous);
+    assert.deepEqual(run('beta', '0.6.6-beta.2'), previous);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
