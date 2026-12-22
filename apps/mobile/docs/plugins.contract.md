@@ -243,6 +243,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 |---|---|
 | `class`（课前提醒） | `snooze`、`mute` |
 | `todo` / `homework` / `exam` / `lab`（日程提醒） | `snooze`、`done`、`mute` |
+| `preview`（每晚预告） | 无；不进 Windows 托盘菜单 |
 
 动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给 JS；进程重启后由前端 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），JS 负责写回 `events.done` 与维护勿扰窗口。
 

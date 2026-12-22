@@ -76,7 +76,7 @@ class ReminderActionsPlugin : Plugin() {
     /**
      * 排定一条提醒。
      * 参数：`id`（通知 id）、`title`、`body`、`at`（epoch 毫秒）、`kind`
-     * （`class` / `todo` / `homework` / `exam` / `lab`）、`targetId`（课程或 events.id，用于勿扰）。
+     * （`class` / `todo` / `homework` / `exam` / `lab` / `preview`）、`targetId`（课程或 events.id，用于勿扰）。
      */
     @PluginMethod
     fun schedule(call: PluginCall) {

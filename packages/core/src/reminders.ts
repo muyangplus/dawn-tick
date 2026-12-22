@@ -102,7 +102,7 @@ function toOccurrence(
  * 条目的各次开始时刻。实验按「自定义时间 → 起始节次 → 存下的开始时刻」取钟点，再按周次逐次展开；
  * 其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
  */
-function eventAnchors(event: EventRow, input: ReminderInput, timeZone: string): number[] {
+export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semester' | 'timeSlots'>, timeZone: string): number[] {
   const single = event.start_at ?? event.due_at;
   if (event.type === 'lab' && event.on_date !== null) {
     const clock =
@@ -128,6 +128,13 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
     input.quietHours === undefined
       ? item.triggerAt
       : applyQuietHours(item.triggerAt, item.startsAt, input.quietHours, timeZone);
+  /** 开始前一天或更早就响的提醒带上日期时间，几次提醒看得出差别 */
+  const withDate = (item: ReminderOccurrence): ReminderOccurrence => {
+    const date = formatDate(item.startsAt, timeZone);
+    if (formatDate(item.triggerAt, timeZone) === date) return item;
+    const [, month, day] = date.split('-').map(Number);
+    return { ...item, detail: `${month}月${day}日 ${formatTime(item.startsAt, timeZone)} · ${item.detail}` };
+  };
   /** 同一次开始的多条提醒：提前量相同，或顺延到同一时刻的，只响提前量最小的一条 */
   const place = (rules: readonly ReminderRow[], make: (rule: ReminderRow) => ReminderOccurrence): void => {
     const byTrigger = new Map<number, ReminderOccurrence>();
@@ -138,14 +145,7 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
       const placed = byTrigger.get(triggerAt);
       if (placed === undefined || item.advanceMinutes < placed.advanceMinutes) byTrigger.set(triggerAt, { ...item, triggerAt });
     }
-    for (const item of byTrigger.values()) out.push(item);
-  };
-  /** 提前到开始前一天或更早的提醒带上日期时间，几次提醒看得出差别 */
-  const withDate = (item: ReminderOccurrence): ReminderOccurrence => {
-    const date = formatDate(item.startsAt, timeZone);
-    if (formatDate(item.triggerAt, timeZone) === date) return item;
-    const [, month, day] = date.split('-').map(Number);
-    return { ...item, detail: `${month}月${day}日 ${formatTime(item.startsAt, timeZone)} · ${item.detail}` };
+    for (const item of byTrigger.values()) out.push(withDate(item));
   };
 
   for (const occurrence of input.occurrences) {
@@ -157,7 +157,7 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
       .filter((part) => part !== null && part.length > 0)
       .join(' · ');
     place(rules, (rule) =>
-      withDate(toOccurrence(rule, source, occurrence.courseId, occurrence.courseName, detail, occurrence.startAt)),
+      toOccurrence(rule, source, occurrence.courseId, occurrence.courseName, detail, occurrence.startAt),
     );
   }
 
@@ -173,7 +173,7 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
       const date = anchors.length === 1 && event.on_date !== null ? event.on_date : formatDate(anchor, timeZone);
       place(
         rules.filter((rule) => rule.skip_holidays !== 1 || !holidays.has(date)),
-        (rule) => withDate(toOccurrence(rule, 'event', event.id, event.title, detail, anchor)),
+        (rule) => toOccurrence(rule, 'event', event.id, event.title, detail, anchor),
       );
     }
   }

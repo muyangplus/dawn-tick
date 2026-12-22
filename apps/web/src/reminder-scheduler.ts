@@ -8,6 +8,7 @@ import {
   parseReminderAction,
   planReminderAction,
   pruneSuppression,
+  reminderActionIds,
   takeDue,
   type DonePlan,
   type MutePlan,
@@ -181,6 +182,7 @@ export class ReminderScheduler {
     for (const item of this.memory.trayPinned.values()) merged.set(item.key, item);
     for (const item of this.lastScan) if (!merged.has(item.key)) merged.set(item.key, item);
     const items: TrayReminder[] = [...merged.values()]
+      .filter((item) => reminderActionIds(item.kind).length > 0)
       .slice(0, TRAY_LIMIT)
       .map((item) => ({ id: item.key, title: item.title, kind: item.kind }));
     const signature = JSON.stringify(items);
@@ -378,7 +380,9 @@ export class ReminderScheduler {
       since === undefined ? { now } : { now, since },
     );
     if (this.stopped) return;
-    this.options.onUpcoming(items.filter((item) => item.triggerAt >= now).map((item) => item.occurrence));
+    this.options.onUpcoming(
+      items.flatMap((item) => (item.triggerAt >= now && item.occurrence !== null ? [item.occurrence] : [])),
+    );
     const state = this.suppression(now);
     this.lastScan = items.filter((item) => !isReminderSuppressed(item, state));
     this.pruneRefs(now);

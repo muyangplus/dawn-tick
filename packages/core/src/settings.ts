@@ -80,6 +80,10 @@ export interface AppSettings {
   classReminderMinutes: number;
   /** 勿扰时段：按星期的时段，内含的提醒顺延或跳过 */
   quietHours: QuietHours;
+  /** 每晚发一条通知，预告明天的安排（安卓与 Windows） */
+  nightlyPreview: boolean;
+  /** 每晚预告的时间（HH:MM，按显示时区） */
+  nightlyPreviewTime: string;
   /** 某天没有日程时提示明日预告 */
   tomorrowPreview: boolean;
   /** 显示开学倒计时 */
@@ -158,6 +162,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   classReminderEnabled: true,
   classReminderMinutes: 20,
   quietHours: DEFAULT_QUIET_HOURS,
+  nightlyPreview: false,
+  nightlyPreviewTime: '21:00',
   tomorrowPreview: true,
   semesterCountdown: true,
   holidayCountdown: true,
@@ -246,6 +252,17 @@ function text(key: string, trim: boolean): SettingField<string> {
   };
 }
 
+const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function clock(key: string, label: string): SettingField<string> {
+  return {
+    key,
+    parse: (raw, fallback) => (raw !== undefined && CLOCK_RE.test(raw) ? raw : fallback),
+    encode: (value) => value,
+    check: (value) => (CLOCK_RE.test(value) ? null : `${label}应为 HH:MM`),
+  };
+}
+
 /** 全部设置项，顺序即 `SETTING_META_KEYS` 的顺序。 */
 const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> } = {
   timeZone: {
@@ -274,6 +291,8 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   classReminderEnabled: flag('class_reminder_enabled'),
   classReminderMinutes: intRange('class_reminder_minutes', 1, 180, '提醒提前分钟数需要在 1 到 180 之间'),
   quietHours: { key: 'quiet_hours', parse: parseQuietHours, encode: encodeQuietHours, check: checkQuietHours },
+  nightlyPreview: flag('nightly_preview'),
+  nightlyPreviewTime: clock('nightly_preview_time', '每晚预告时间'),
   tomorrowPreview: flag('tomorrow_preview'),
   semesterCountdown: flag('semester_countdown'),
   holidayCountdown: flag('holiday_countdown'),

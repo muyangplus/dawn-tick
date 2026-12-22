@@ -69,6 +69,8 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
     description: '勿扰时段：{enabled, mode: defer 顺延 | skip 跳过, rules: [{days: [1-7], start: "HH:MM", end: "HH:MM"}]}，整体替换',
     schema: { type: 'object' },
   },
+  nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
+  nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
   semesterCountdown: bool('显示开学倒计时'),
   holidayCountdown: bool('显示下一个假期倒计时'),

@@ -22,7 +22,7 @@ import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 import { updateSettingsCopy } from '../copy/update-settings.ts';
 import { canConfigureStorage } from '../storage-config.ts';
-import { canUseWidget, hasMobileWidgets, isAutoStartSupported } from '../lib/capabilities.ts';
+import { canUseWidget, hasMobileWidgets, isAutoStartSupported, supportsNightlyPreview } from '../lib/capabilities.ts';
 
 /** 要打开的一项设置：页面、分组，以及分组内的名称（滚动定位用）。 */
 export interface SettingTarget {
@@ -55,6 +55,7 @@ function settingsIndex(): GroupIndex[] {
       remindersCopy.permissionTitle,
       remindersCopy.classReminderLabel,
       remindersCopy.leadLabel,
+      ...(supportsNightlyPreview() ? [remindersCopy.nightlySwitch] : []),
       quietHoursCopy.label,
     ]),
     page('appearance', groups.appearance, [

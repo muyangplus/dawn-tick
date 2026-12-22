@@ -73,6 +73,11 @@ export function canRunLocalMcp(): boolean {
   return isDesktopApp();
 }
 
+/** 每晚预告明天安排：安卓由系统闹钟送达，Windows 要晓刻在后台运行。 */
+export function supportsNightlyPreview(): boolean {
+  return isAndroidApp() || isDesktopApp();
+}
+
 /** 应用关闭后仍能送达的提醒：仅 Android 的原生通知调度。 */
 export function supportsBackgroundReminders(): boolean {
   return isAndroidApp();

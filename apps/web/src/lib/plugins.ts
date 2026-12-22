@@ -223,7 +223,7 @@ export interface ReminderActionEvent {
   action: string;
   /** 课程 id 或 `events.id`；旧版本原生层可能不带 */
   targetId?: string;
-  /** `class` / `todo` / `homework` / `exam` / `lab`；旧版本原生层可能不带 */
+  /** `class` / `todo` / `homework` / `exam` / `lab` / `preview`；旧版本原生层可能不带 */
   kind?: string;
 }
 

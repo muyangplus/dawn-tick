@@ -45,7 +45,7 @@ export function useReminders(
   const memory = memoryRef.current;
   const defaultKey = `${defaults.enabled ? 1 : 0}-${defaults.minutes}-${
     defaults.quietHours === undefined ? '' : encodeQuietHours(defaults.quietHours)
-  }`;
+  }-${defaults.nightlyPreviewTime ?? ''}`;
 
   useEffect(() => {
     if (storage === null || semesterId === null) return;
@@ -68,7 +68,7 @@ export function useReminders(
       scheduler.stop();
       if (schedulerRef.current === scheduler) schedulerRef.current = null;
     };
-    // defaultKey 覆盖 enabled、minutes 与勿扰时段，改设置后重新调度
+    // defaultKey 覆盖 enabled、minutes、勿扰时段与每晚预告时间，改设置后重新调度
   }, [storage, semesterId, timeZone, defaultKey]);
 
   return {
