@@ -119,6 +119,9 @@ pub(crate) struct PendingMove {
     pub(crate) path: String,
     #[serde(default)]
     pub(crate) data: MoveData,
+    /// 保存请求时正在用的目录：重启后若因不可用回退到了别处，不能把别处的库当成当前数据搬走
+    #[serde(default)]
+    pub(crate) from: String,
 }
 
 pub(crate) fn storage_move_file() -> PathBuf {
@@ -431,7 +434,7 @@ pub(crate) fn set_storage_path_blocking(path: String, existing: Option<MoveData>
         let staged = stage_database(&current, &target)?;
         let _ = std::fs::remove_file(staged);
     }
-    if !write_json(&storage_move_file(), &PendingMove { path: text, data }) {
+    if !write_json(&storage_move_file(), &PendingMove { path: text, data, from: current.display().to_string() }) {
         return Err(copy::storage::CONFIG_WRITE_FAILED.to_string());
     }
     log_info("storage", format!("存储位置已保存，重启后生效 dir={} data={data:?}", target.display()));
@@ -460,6 +463,12 @@ pub(crate) fn apply_pending_move() -> Option<String> {
 }
 
 fn move_storage(current: &std::path::Path, target: &std::path::Path, request: &PendingMove) -> Result<(), String> {
+    if request.data != MoveData::Use
+        && !request.from.is_empty()
+        && !same_dir(std::path::Path::new(&request.from), current)
+    {
+        return Err(copy::storage::source_unavailable(&request.from));
+    }
     ensure_writable_dir(target)?;
     if !same_dir(current, target) {
         let lock = match instance_lock::acquire(target) {

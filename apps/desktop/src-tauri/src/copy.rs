@@ -262,6 +262,10 @@ pub(crate) mod storage {
     pub const TARGET_HAS_DATABASE: &str = "新位置已有数据库";
     pub const NO_CURRENT_DATABASE: &str = "当前位置没有数据库";
 
+    pub fn source_unavailable(dir: &str) -> String {
+        format!("原位置 {dir} 当前不可用")
+    }
+
     pub fn move_failed(error: impl Display) -> String {
         format!("更改存储位置失败：{error}。仍在使用原位置，数据未改动，请到设置里重新保存")
     }

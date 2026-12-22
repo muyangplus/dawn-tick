@@ -246,8 +246,16 @@ pub(crate) fn is_corrupt_message(message: &str) -> bool {
         || lower.contains("corrupt")
         || lower.contains("not a database")
         || lower.contains("unsupported file format")
-        || lower.contains("code: 11")
-        || lower.contains("code: 26")
+        || has_corrupt_code(&lower)
+}
+
+/// 报错里的 `code: N` 可能是扩展码（如 267 = 11 | 1 << 8），低 8 位才是主结果码；
+/// 11 是 SQLITE_CORRUPT，26 是 SQLITE_NOTADB。
+fn has_corrupt_code(lower: &str) -> bool {
+    lower.split("code:").skip(1).any(|rest| {
+        let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+        matches!(digits.parse::<u32>().map(|code| code & 0xff), Ok(11 | 26))
+    })
 }
 
 /// 自检：`quick_check` 返回的行全是 ok 才算健康；打不开或锁冲突按健康处理，避免误判。
