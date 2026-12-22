@@ -24,6 +24,7 @@ const SOURCES = [
   { name: PLUGIN_NAMES.secretStore, file: 'secret/SecretStorePlugin.kt' },
   { name: PLUGIN_NAMES.aiStream, file: 'ai/AiStreamPlugin.kt' },
   { name: PLUGIN_NAMES.quickActions, file: 'quick/QuickActionsPlugin.kt' },
+  { name: PLUGIN_NAMES.shareTarget, file: 'share/ShareTargetPlugin.kt' },
 ] as const;
 
 function readAndroid(file: string): string {
@@ -66,6 +67,7 @@ test('插件名与加载入口集中在 lib/plugins.ts', () => {
     'ReminderActions',
     'SchoolWindow',
     'SecretStore',
+    'ShareTarget',
     'SystemActions',
     'WidgetRefresh',
   ]);

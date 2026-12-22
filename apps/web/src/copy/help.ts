@@ -338,6 +338,19 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         goTo: { page: 'settings', group: 'ai', label: 'AI' },
       },
       {
+        id: 'import-share',
+        title: '从其他应用分享到晓刻（安卓）',
+        summary: '在微信、QQ、文件管理器或相册里直接交给晓刻',
+        keywords: ['分享', '其他应用', '微信', 'QQ', '打开方式', '用其他应用打开', '文件管理器', '相册', 'Android', '安卓'],
+        steps: [
+          '在其他应用里点「分享」或「用其他应用打开」，选「晓刻 DawnTick」。',
+          'ICS、CSV、Excel 文件直接进导入预览；课表截图点「识别并预览」后才发送。',
+          '晓刻的备份会先让你选择恢复哪些模块；同学的课表分享文件确认后导入为新学期。',
+          '其他文字用来新建日程，核对标题、日期与时间后保存。',
+          '一次只收一个文件，不超过 20 MB。',
+        ],
+      },
+      {
         id: 'import-window',
         title: '在教务窗口里导入',
         summary: '在应用内登录教务，点「导入到晓刻」带回课表',
