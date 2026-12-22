@@ -18,6 +18,7 @@ import {
   encryptBackupBytes,
   isEncryptedBackup,
 } from '../src/lib/backup-crypto.ts';
+import { listSnapshots, restoreSnapshot } from '../src/backup.ts';
 import { readZipEntries } from '../src/zip-read.ts';
 import { semesterRow, userRow } from '@dawn-tick/core/testing';
 import { buildPackageBytes, readPresetExtras } from '../src/package.ts';
@@ -357,4 +358,34 @@ test('加密口令不合格时导出返回可读错误而不是抛异常', async
   assert.equal(outcome.ok, false);
   assert.match(outcome.error ?? '', /至少 8 位/);
   assert.equal(outcome.text, null);
+});
+
+test('B4 清空后导入先留快照；快照写不进去时原数据不动', async () => {
+  const storage = createStorage();
+  await storage.collection('users').put(userRow());
+  await storage.collection('semesters').put(semesterRow({ id: 's-old', name: '旧学期' }));
+  const payload = await exportBackup(createStorage());
+  const before = await storage.collection('semesters').getAll();
+
+  const writeMeta = storage.writeMeta.bind(storage);
+  storage.writeMeta = async (key, value) => {
+    if (key.startsWith('backup:')) throw new Error('QuotaExceededError');
+    await writeMeta(key, value);
+  };
+  await assert.rejects(importConfig(storage, payload, { modules: ['semesters'], mode: 'clear' }));
+  assert.deepEqual(await storage.collection('semesters').getAll(), before);
+
+  storage.writeMeta = writeMeta;
+  await importConfig(storage, payload, { modules: ['semesters'], mode: 'clear' });
+  assert.deepEqual(await storage.collection('semesters').getAll(), []);
+  const [snapshot] = await listSnapshots(storage);
+  assert.ok(snapshot !== undefined, '清空前的状态留在快照里');
+  assert.equal((await restoreSnapshot(storage, snapshot)).ok, true);
+  assert.equal((await storage.collection<{ name: string }>('semesters').getAll())[0]?.name, '旧学期');
+});
+
+test('B5 压缩率很高的大文件能解出来，不会卡住', { timeout: 10_000 }, async () => {
+  const text = '晓刻课表备份'.repeat(170_000);
+  const entries = await readZipEntries(deflatedZip('backup.json', text));
+  assert.equal(entries.get('backup.json')?.length, new TextEncoder().encode(text).length);
 });
