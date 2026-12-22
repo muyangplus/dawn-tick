@@ -56,7 +56,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
           '「自动检测」同时探测 Gitee 与 GitHub 的 version.json，用先完成的源。',
           '一个源不可用或还没发布时，自动回退到另一个源。',
           '要固定来源，选 Gitee 或 GitHub。',
-          'GitHub 较慢时，在「GitHub 镜像加速」填写镜像地址；留空则直连。',
+          'GitHub 较慢时，在「GitHub 镜像加速」选一个镜像，或选「自定义地址」自己填写。',
           '镜像不可用，或签名、校验不符时，自动改为直连。',
           '自动更新失败时，点「更多 → 复制下载链接」或「打开发布页」手动下载。',
         ],
