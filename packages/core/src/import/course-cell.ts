@@ -1,5 +1,6 @@
 /** 课表单元格 → 一门或多门课的文本块：CSV / Excel、正方网格与通用网页表格共用。 */
 
+import { periodsBeforeMark } from './csv.ts';
 import { looksLikeWeeks, parseWeeksText } from './weeks-text.ts';
 
 /** 块与块之间的分隔行：三个以上的连字符、等号等。 */
@@ -15,7 +16,12 @@ export interface CourseCellPart {
   weeksText: string | null;
   /** 没写周次或无法识别时为 null */
   weeks: number[] | null;
+  /** 一格多门课但行数对不上，课程名是沿用上一门的：提示用户核对 */
+  guessed?: boolean;
 }
+
+/** 写在课程名同一行的周次，如「高等数学(1-8周)」；「30周年」不是周次。 */
+const NAME_WITH_WEEKS = /^(.*?\S)\s*[(（[【{｛]?\s*(第?\d[\d,，、\-~～—–第]*\s*[)）\]】]?\s*[(（[【]?周(?!年|边|学时|岁).*)$/;
 
 /** 网页单元格里用分隔行标出各课程块：正方每门课一个 `timetable_con`，强智用 `<hr>`。 */
 export function markCourseBlocks(html: string): string {
@@ -28,13 +34,32 @@ export function markCourseBlocks(html: string): string {
     });
 }
 
-function partOf(name: string, rest: readonly string[], totalWeeks: number): CourseCellPart {
+/** 同一门课各周次行的节次不同（如 1-8周 3-4 节、9-16周 5-6 节）时，每种节次各成一块。 */
+function partsOf(name: string, rest: readonly string[], totalWeeks: number): CourseCellPart[] {
   const weekLines = rest.filter((line) => looksLikeWeeks(line));
+  if (weekLines.length === 0) {
+    const inline = NAME_WITH_WEEKS.exec(name);
+    if (inline !== null && parseWeeksText(inline[2] as string) !== null) {
+      return [partOf((inline[1] as string).replace(/\s*[(（[【][^)）\]】]*节[)）\]】]$/, ''), rest, [inline[2] as string], totalWeeks)];
+    }
+  }
+  const details = rest.filter((line) => !weekLines.includes(line));
+  const byPeriods = new Map<string, string[]>();
+  for (const line of weekLines) {
+    const periods = periodsBeforeMark(line);
+    const key = periods === null ? '' : `${periods.periodStart}-${periods.periodEnd}`;
+    byPeriods.set(key, [...(byPeriods.get(key) ?? []), line]);
+  }
+  if (byPeriods.size < 2) return [partOf(name, details, weekLines, totalWeeks)];
+  return [...byPeriods.values()].map((lines) => partOf(name, details, lines, totalWeeks));
+}
+
+function partOf(name: string, details: readonly string[], weekLines: readonly string[], totalWeeks: number): CourseCellPart {
   const weeks = new Set<number>();
   for (const line of weekLines) for (const week of parseWeeksText(line, totalWeeks) ?? []) weeks.add(week);
   return {
     name,
-    details: rest.filter((line) => !weekLines.includes(line)),
+    details: [...details],
     weeksText: weekLines.length === 0 ? null : weekLines.join(','),
     weeks: weeks.size === 0 ? null : [...weeks].sort((left, right) => left - right),
   };
@@ -51,11 +76,11 @@ function splitByWeekLines(lines: readonly string[], totalWeeks: number): CourseC
     if (index > 1 && groups.length > 0 && looksLikeWeeks(lines[index - 1] as string)) continue;
     groups.push(index);
   }
-  if (groups.length < 2) return [partOf(name, lines.slice(1), totalWeeks)];
+  if (groups.length < 2) return partsOf(name, lines.slice(1), totalWeeks);
 
   // head 是块的首行，body 是课程名之后的第一行
   const offset = groups[0] as number;
-  const blocks = [{ name, head: 0, body: 1 }];
+  const blocks = [{ name, head: 0, body: 1, guessed: false }];
   for (const [index, weekLine] of groups.entries()) {
     if (index === 0) continue;
     const head = weekLine - offset;
@@ -64,11 +89,20 @@ function splitByWeekLines(lines: readonly string[], totalWeeks: number): CourseC
     // 间隔对不上：是同一门课的另一段周次（换了教师或教室），沿用上一门的课程名
     blocks.push(
       fresh
-        ? { name: candidate, head, body: head + 1 }
-        : { name: (blocks.at(-1) as { name: string }).name, head: weekLine, body: weekLine },
+        ? { name: candidate, head, body: head + 1, guessed: false }
+        : {
+            name: (blocks.at(-1) as { name: string }).name,
+            head: weekLine,
+            body: weekLine,
+            guessed: weekLine - (groups[index - 1] as number) > offset,
+          },
     );
   }
-  return blocks.map((block, index) => partOf(block.name, lines.slice(block.body, blocks[index + 1]?.head), totalWeeks));
+  return blocks.flatMap((block, index) =>
+    partsOf(block.name, lines.slice(block.body, blocks[index + 1]?.head), totalWeeks).map((part) =>
+      block.guessed ? { ...part, guessed: true } : part,
+    ),
+  );
 }
 
 /** 一个单元格里的各门课；空单元格返回空数组。 */
@@ -81,8 +115,9 @@ export function splitCourseCell(lines: readonly string[], totalWeeks: number): C
   return blocks.filter((block) => block.length > 0).flatMap((block) => splitByWeekLines(block, totalWeeks));
 }
 
-/** 周次写了却认不出：按全周导入时要告诉用户。 */
-export function unreadWeeksWarning(part: Pick<CourseCellPart, 'name' | 'weeks' | 'weeksText'>): string | null {
+/** 一块里需要用户核对的地方：课程名是推断的，或周次写了却认不出、按全周导入。 */
+export function cellWarning(part: Pick<CourseCellPart, 'name' | 'weeks' | 'weeksText' | 'guessed'>): string | null {
+  if (part.guessed === true) return `${part.name} 所在的格子里有多段周次，请核对课程名与周次「${part.weeksText ?? ''}」`;
   if (part.weeks !== null || part.weeksText === null) return null;
   return `${part.name} 的周次「${part.weeksText}」无法识别，按全周导入`;
 }

@@ -1,6 +1,6 @@
 import type { ImportedSchedule } from './apply.ts';
 import { MAX_PERIODS } from '../timetable.ts';
-import { markCourseBlocks, splitCourseCell, unreadWeeksWarning } from './course-cell.ts';
+import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
 import { looksLikeRoom, periodsBeforeMark } from './csv.ts';
 import { attribute, findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells } from './html-grid.ts';
 
@@ -76,6 +76,8 @@ export function parseTimetable(
       .filter((line) => line.length > 0);
     const parts = splitCourseCell(lines, totalWeeks);
     for (const part of parts) {
+      const check = part.guessed === true ? cellWarning(part) : null;
+      if (check !== null) warnings.push(check);
       const room = part.details.find((line) => looksLikeRoom(line)) ?? null;
       // 一格多门课时各自的节次写在块里，单门课以网格与跨行为准
       const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
@@ -122,7 +124,7 @@ export function parseTimetable(
         room: start.room,
         teacher: start.teacher,
       });
-      if (start.weeks === null) warnings.push(unreadWeeksWarning(start) ?? `${start.name} 未标注周次，按全周导入`);
+      if (start.weeks === null) warnings.push(cellWarning(start) ?? `${start.name} 未标注周次，按全周导入`);
     };
 
     for (const cell of sorted.slice(1)) {
