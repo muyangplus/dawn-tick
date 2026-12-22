@@ -3488,6 +3488,38 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       rollbackButton !== null && (rollbackButton.textContent ?? '').includes('回滚到正式版'),
       rollbackButton?.textContent?.trim() ?? '(无)',
     );
+
+    // GitHub 镜像：只在桌面与安卓端显示，非法地址就地报错且不落库
+    const mirrorStore = await openIndexedDbStorage();
+    const mirrorInput = (): HTMLInputElement | null =>
+      view.container.querySelector<HTMLInputElement>('[data-role="github-mirror"]');
+    const mirrorAlert = (): string =>
+      document.getElementById(`${mirrorInput()?.id ?? ''}-error`)?.textContent?.trim() ?? '';
+    const enterMirror = async (value: string): Promise<void> => {
+      const box = mirrorInput();
+      if (box === null) return;
+      setInputValue(box, value);
+      await flush(6);
+      blurInput(box);
+      await flush(16);
+    };
+    await enterMirror('http://mirror.example.com');
+    const storedInvalid = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    check(
+      'GitHub 镜像填 http 地址时显示错误且不保存',
+      mirrorAlert().includes('https://') && storedInvalid === '' && mirrorInput()?.value === 'http://mirror.example.com',
+      `提示=${mirrorAlert() || '(无)'} 落库=${storedInvalid || '(无)'}`,
+    );
+    await enterMirror('https://mirror.example.com/');
+    const mirrorSaved = await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
+    const storedMirror = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    check(
+      'GitHub 镜像填 https 地址后规范化保存，错误消失',
+      mirrorSaved && storedMirror === 'https://mirror.example.com' && mirrorAlert() === '',
+      `提示=${mirrorAlert() || '(无)'} 落库=${storedMirror || '(无)'}`,
+    );
+    await enterMirror('');
+    await waitFor(() => mirrorInput()?.value === '', 40);
     updatePrimary?.click();
     await waitFor(() => updateTaskSnapshot().status === 'failed', 40);
     await flush(6);

@@ -12,6 +12,7 @@
 
 import type { VersionFile, VersionFiles } from './assets-mirror.ts';
 import { assetsFileUrl, assetsVersionUrl, parseAssetsVersion } from './assets-mirror.ts';
+import { mirroredUrl } from './github-mirror.ts';
 import { MIRRORS, type DownloadSource } from './download-source.ts';
 import { errorMessage } from './errors.ts';
 import { appUpdateCopy } from '../copy/app-update.ts';
@@ -29,6 +30,8 @@ export interface ProbeOptions {
   timeoutMs?: number;
   /** 当前更新渠道：决定读 assets 仓库的 dev/beta/release 哪个分支 */
   feed?: 'dev' | 'beta' | 'release';
+  /** GitHub 镜像地址；空串或缺省时只探测直连 */
+  mirror?: string;
   /** 时钟注入：单测用它构造确定性的耗时 */
   now?: () => number;
 }
@@ -46,6 +49,8 @@ export interface SourceProbe {
   url: string | null;
   /** 探测方式：真实资产分块下载 > 仓库可达性（旧版还有 version.json） */
   kind?: 'asset' | 'version' | 'reachability';
+  /** 结果来自 GitHub 镜像 */
+  mirrored?: boolean;
   /** 资产探测实际读到的字节数（用于显示 256KB） */
   bytes?: number;
 }
@@ -164,14 +169,35 @@ function reachabilityUrls(source: DownloadSource): string[] {
 }
 
 /**
- * 探测一个源：请求渠道分支的 version.json，再用其中便携包装载 256KB。
- * version.json 拿不到（Gitee 镜像未同步）时退化成「仓库可达」并标记 degraded。
+ * 配置了镜像时，GitHub 的直连与镜像并发探测：镜像能取到产物就用镜像的结果，与下载时先走镜像一致。
+ * 测速数据不会被安装，这里不验签。
  */
 export async function probeSource(
   source: DownloadSource,
   fetchImpl: typeof fetch,
   options: ProbeOptions = {},
 ): Promise<SourceProbe> {
+  if (source !== 'github' || options.mirror === undefined || options.mirror === '') {
+    return probeRoute(source, fetchImpl, options, null);
+  }
+  const [mirrored, direct] = await Promise.all([
+    probeRoute(source, fetchImpl, options, options.mirror),
+    probeRoute(source, fetchImpl, options, null),
+  ]);
+  return mirrored.ok ? mirrored : direct;
+}
+
+/**
+ * 探测一个源：请求渠道分支的 version.json，再用其中便携包装载 256KB。
+ * version.json 拿不到（Gitee 镜像未同步）时退化成「仓库可达」并标记 degraded。
+ */
+async function probeRoute(
+  source: DownloadSource,
+  fetchImpl: typeof fetch,
+  options: ProbeOptions,
+  mirror: string | null,
+): Promise<SourceProbe> {
+  const route = (url: string): string => (mirror === null ? url : (mirroredUrl(mirror, url) ?? url));
   const now = options.now ?? Date.now;
   const started = now();
   const deadline = started + (options.timeoutMs ?? PROBE_TIMEOUT_MS);
@@ -193,13 +219,14 @@ export async function probeSource(
     latencyMs: Math.max(0, now() - started),
     error: ok ? null : lastError,
     url,
+    ...(mirror === null ? {} : { mirrored: true }),
     ...(extra.kind === undefined ? {} : { kind: extra.kind }),
     ...(extra.bytes === undefined ? {} : { bytes: extra.bytes }),
   });
 
   // ① version.json + 便携包 256KB：与真实下载同一条 raw 链路
   const feed = options.feed ?? PROBE_FEED;
-  const versionUrl = assetsVersionUrl(source, feed);
+  const versionUrl = route(assetsVersionUrl(source, feed));
   try {
     const parsed = parseAssetsVersion(await requestJson(fetchImpl, versionUrl, remainingOf(deadline, now)));
     if (!parsed.ok) {
@@ -209,7 +236,7 @@ export async function probeSource(
       if (file === null) {
         fail(versionUrl, new Error(appUpdateCopy.probe.noProbeFile));
       } else {
-        const assetUrl = assetsFileUrl(source, feed, file.name);
+        const assetUrl = route(assetsFileUrl(source, feed, file.name));
         const chunk = await probeAssetChunk(assetUrl, fetchImpl, {
           timeoutMs: remainingOf(deadline, now),
           now,
@@ -221,6 +248,9 @@ export async function probeSource(
   } catch (cause: unknown) {
     fail(versionUrl, cause);
   }
+
+  // 镜像只看能否取到产物，仓库可达性由直连那一路判断
+  if (mirror !== null) return done(false, false, lastUrl);
 
   // ② 退化：仓库可达即视为可尝试（Gitee 镜像还没同步时标记 degraded）
   for (const url of reachabilityUrls(source)) {

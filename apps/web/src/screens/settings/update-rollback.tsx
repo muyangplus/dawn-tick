@@ -11,6 +11,7 @@ import {
   type UpdateDownloadState,
   type UpdatePlatform,
 } from '../../lib/update-download.ts';
+import { withMirrorUrls } from '../../update.ts';
 import { createUpdateHost } from '../../lib/update-install.ts';
 import { loadRollbackReleases, pickRollbackTarget } from '../../lib/update-preferences.ts';
 import { UpdateProgress } from '../../components/update/update-progress.tsx';
@@ -24,13 +25,15 @@ export interface RollbackDialogProps {
   platform: UpdatePlatform;
   /** 本机当前版本：标题与说明里展示 */
   current: string;
+  /** GitHub 镜像地址；空串为直连 */
+  mirror: string;
 }
 
 /**
  * 回滚到正式版：取发布列表 → 纯函数挑最新正式版 → 走 `runUpdateDownload` 下载校验安装。
  * 回滚是一次性动作，关掉对话框就作废（取消下载），与后台更新任务不同。
  */
-export function RollbackDialog({ open, onClose, platform, current }: RollbackDialogProps) {
+export function RollbackDialog({ open, onClose, platform, current, mirror }: RollbackDialogProps) {
   const [download, setDownload] = useState<UpdateDownloadState>(INITIAL_UPDATE_STATE);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +70,7 @@ export function RollbackDialog({ open, onClose, platform, current }: RollbackDia
       const target = pickRollbackTarget(await loadRollbackReleases(), platform);
       if (generation.current !== token) return;
       if (target.kind === 'none') throw new Error(target.reason);
-      const plan = planUpdateDownload(target.manifest, platform);
+      const plan = planUpdateDownload(withMirrorUrls(target.manifest, mirror), platform);
       if (plan.kind !== 'download') throw new Error(updateSettingsCopy.rollbackNoPackage);
       const controller = new AbortController();
       running.current = controller;

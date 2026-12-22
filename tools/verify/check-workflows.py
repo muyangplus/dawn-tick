@@ -48,6 +48,9 @@ PUBLISH_VERSION_JSON_REQUIRED = [
     '--tag="$TAG"',
     '--commit="$BUILD_SHA"',
     '--out=out',
+    # 客户端经镜像取清单时要验签
+    'node tools/release/sign-manifest.mjs --out=out',
+    'UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}',
     # 校验清单覆盖全部产物（含 version.json）：`sha256sum * > SHA256SUMS.txt`
     'SHA256SUMS.txt',
 ]

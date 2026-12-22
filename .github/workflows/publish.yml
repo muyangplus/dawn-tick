@@ -335,7 +335,7 @@ jobs:
             echo "CHANGELOG.md 没有对应段落，回退自动生成"
           fi
 
-      - name: 重命名并生成校验和
+      - name: 重命名并生成更新清单
         run: |
           set -euo pipefail
           mkdir -p out
@@ -393,6 +393,15 @@ jobs:
             "${notes_arg[@]}" \
             --out=out
 
+      # 私钥只给这一步；客户端内置公钥后，缺私钥或不配套会让所有渠道的发布在这里中止
+      - name: 签名更新清单
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node tools/release/sign-manifest.mjs --out=out
+
+      - name: 生成校验和
+        run: |
+          set -euo pipefail
           cd out
           # 合并校验文件：一行一个产物的 sha256，客户端下载安装包后整表取摘要校验
           sha256sum * > SHA256SUMS.txt

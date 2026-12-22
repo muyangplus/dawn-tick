@@ -1,5 +1,6 @@
 import { downloadChunked, type DownloadProgress } from './chunked-download.ts';
 import { errorMessage } from './errors.ts';
+import { logWarn } from '../log.ts';
 import {
   digestMatches,
   parseChecksums,
@@ -115,6 +116,30 @@ function shortened(digest: string): string {
   return `${digest.slice(0, 12)}…`;
 }
 
+/**
+ * 有镜像时先走镜像，失败或校验不符再从原始地址整包重下，两边的内容不会拼在一起。
+ * 校验值先从清单或原始地址取到，取不到就不下载。
+ */
+async function downloadWithMirror(
+  target: UpdateDownloadTarget,
+  host: UpdateDownloadHost,
+  signal: AbortSignal | undefined,
+  fetchVerified: (url: string, trustedDigest: string | null) => Promise<Uint8Array>,
+  onRestart: () => void,
+): Promise<Uint8Array> {
+  if (target.mirrorUrl === undefined || target.mirrorUrl === null) return fetchVerified(target.url, null);
+  const expected = await expectedDigest(target, host, signal);
+  if (expected === null) throw new Error(updateTaskCopy.noChecksum);
+  try {
+    return await fetchVerified(target.mirrorUrl, expected);
+  } catch (cause: unknown) {
+    if (isCancelled(signal)) throw cause;
+    logWarn('update', '镜像下载失败，改为直连', { message: errorMessage(cause) });
+    onRestart();
+    return fetchVerified(target.url, expected);
+  }
+}
+
 /** 只下载+校验+写盘：后台任务走到这里，装不装由用户点「安装」决定。 */
 export async function prepareUpdateDownload(options: RunUpdateDownloadOptions): Promise<UpdateDownloadState> {
   return runUpdateFlow(options, 'prepare');
@@ -146,23 +171,27 @@ async function runUpdateFlow(
   // Gitee raw 不带 CORS 头，WebView 的 fetch 会被浏览器拦掉
   const fetchImpl = options.fetchImpl ?? host.fetchImpl;
   try {
-    const bytes = await downloadBytes({
-      url: plan.target.url,
-      ...(plan.target.size === null ? {} : { totalBytes: plan.target.size }),
-      ...(signal === undefined ? {} : { signal }),
-      ...(fetchImpl === undefined ? {} : { fetchImpl }),
-      onProgress: (progress) => {
-        options.onProgress?.(progress);
-        emit({ type: 'progress', received: progress.received, total: progress.total ?? plan.target.size });
-      },
-    });
-    emit({ type: 'verify' });
-    const expected = await expectedDigest(plan.target, host, signal);
-    if (expected === null) throw new Error(updateTaskCopy.noChecksum);
-    const actual = await sha256Hex(bytes);
-    if (!digestMatches(actual, expected)) {
-      throw new Error(updateTaskCopy.checksumMismatch(shortened(expected), shortened(actual)));
-    }
+    const fetchVerified = async (url: string, trustedDigest: string | null): Promise<Uint8Array> => {
+      const bytes = await downloadBytes({
+        url,
+        ...(plan.target.size === null ? {} : { totalBytes: plan.target.size }),
+        ...(signal === undefined ? {} : { signal }),
+        ...(fetchImpl === undefined ? {} : { fetchImpl }),
+        onProgress: (progress) => {
+          options.onProgress?.(progress);
+          emit({ type: 'progress', received: progress.received, total: progress.total ?? plan.target.size });
+        },
+      });
+      emit({ type: 'verify' });
+      const expected = trustedDigest ?? (await expectedDigest(plan.target, host, signal));
+      if (expected === null) throw new Error(updateTaskCopy.noChecksum);
+      const actual = await sha256Hex(bytes);
+      if (!digestMatches(actual, expected)) {
+        throw new Error(updateTaskCopy.checksumMismatch(shortened(expected), shortened(actual)));
+      }
+      return bytes;
+    };
+    const bytes = await downloadWithMirror(plan.target, host, signal, fetchVerified, () => emit({ type: 'restart' }));
     emit({ type: 'install' });
     const path = await host.write(plan.target.fileName, bytes);
     if (mode === 'prepare') {

@@ -26,6 +26,8 @@ import { appUpdateCopy } from '../copy/app-update.ts';
 /** 产物仓库：与主仓库分开，避免产物把主仓库撑大，也绕开 Gitee Releases 限制。 */
 export const ASSETS_REPO = 'muyangplus/dawn-tick-assets';
 export const ASSETS_VERSION_FILE = 'version.json';
+/** 带签名的 version.json：经镜像取清单时读它 */
+export const SIGNED_VERSION_FILE = 'version.signed.json';
 export const CHECKSUMS_FILE = 'SHA256SUMS.txt';
 export const ASSETS_VERSION_SCHEMA = 2;
 
@@ -73,6 +75,11 @@ export function assetsRawBase(source: DownloadSource): string {
 /** 渠道分支的 version.json 地址：客户端取源的第一个请求。 */
 export function assetsVersionUrl(source: DownloadSource, feed: UpdateChannel): string {
   return `${assetsRawBase(source)}/${ASSETS_BRANCH[feed]}/${ASSETS_VERSION_FILE}`;
+}
+
+/** 渠道分支的已签名清单地址。 */
+export function assetsSignedVersionUrl(source: DownloadSource, feed: UpdateChannel): string {
+  return `${assetsRawBase(source)}/${ASSETS_BRANCH[feed]}/${SIGNED_VERSION_FILE}`;
 }
 
 /** 渠道分支下某个文件的绝对地址：下载、校验文件都用它拼。 */

@@ -16,6 +16,7 @@
  *   SHA256SUMS.txt（发布步骤已生成）
  *   README.md（本脚本生成，说明文件用途与下载入口）
  *   version.json（发布步骤已生成：v2，客户端取源、下载与校验的唯一清单）
+ *   version.signed.json（发布步骤已生成：version.json 加签名，客户端经镜像取清单时读它）
  *
  * 本脚本不再生成 mirror.json：只校验并原样复制 version.json，保证 GitHub Release
  * 与 assets 仓库用的是同一份清单。校验失败（缺文件、体积 / SHA256 不符、schema
@@ -37,10 +38,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readPublicKeys, verifySignedManifest } from './sign-manifest.mjs';
 import {
   CHECKSUMS_FILE,
   PLATFORM_KEYS,
   PLATFORM_SUFFIXES,
+  SIGNED_VERSION_FILE,
   VERSION_JSON_FILE,
   VERSION_SCHEMA,
   sha256File,
@@ -69,7 +72,7 @@ export function selectAssets(dir) {
   return readdirSync(dir)
     .filter((name) => {
       if (!statSync(join(dir, name)).isFile()) return false;
-      if (name === CHECKSUMS_FILE || name === VERSION_FILE) return true;
+      if (name === CHECKSUMS_FILE || name === VERSION_FILE || name === SIGNED_VERSION_FILE) return true;
       return ASSET_SUFFIXES.some((suffix) => name.endsWith(suffix));
     })
     .sort()
@@ -168,6 +171,20 @@ export function loadVersionJson(dir) {
   return validateVersionJson(readVersionJson(dir), selectAssets(dir));
 }
 
+/** 客户端内置公钥后，签名清单必须存在、与 version.json 一致且能验过。 */
+export function checkSignedVersion(dir, publicKeys = readPublicKeys()) {
+  if (publicKeys.length === 0) return;
+  let envelope;
+  try {
+    envelope = JSON.parse(readFileSync(join(dir, SIGNED_VERSION_FILE), 'utf8'));
+  } catch {
+    throw new Error(`缺少有效的 ${SIGNED_VERSION_FILE}（先运行 tools/release/sign-manifest.mjs）`);
+  }
+  if (!verifySignedManifest(envelope, readFileSync(join(dir, VERSION_FILE)), publicKeys)) {
+    throw new Error(`${SIGNED_VERSION_FILE} 与 ${VERSION_FILE} 不一致或签名无效`);
+  }
+}
+
 /** 把 token 从任意文本里抹掉：git 报错常回显带凭据的远端地址。 */
 export function redact(text, token) {
   if (typeof token !== 'string' || token === '') return text;
@@ -245,6 +262,7 @@ export function publishAssets({
   repo = DEFAULT_ASSETS_REPO,
   dryRun = false,
   run = runGit,
+  publicKeys = readPublicKeys(),
 }) {
   if (token === '' && !dryRun) {
     console.log('未配置 ASSETS_TOKEN，跳过 assets 仓库同步（GitHub Release 已照常发布）');
@@ -252,6 +270,7 @@ export function publishAssets({
   }
   const branch = channelBranch(channel);
   const manifest = loadVersionJson(outDir);
+  checkSignedVersion(outDir, publicKeys);
   if (manifest.channel !== channel) {
     throw new Error(`${VERSION_FILE} 的渠道 ${manifest.channel} 与本次渠道 ${channel} 不一致`);
   }

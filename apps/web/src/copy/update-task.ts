@@ -10,12 +10,15 @@ export const updateTaskCopy = {
   releaseTimeout: '查询更新发布超时',
   manifestInvalid: '更新清单格式不正确',
   manifestInvalidDetail: (detail: string) => `更新清单格式不正确（${detail}）`,
+  signatureMismatch: '更新清单签名不符',
+  noSignatureSupport: '当前环境不支持验证签名',
   channelMismatch: (manifestChannel: string, feed: string) =>
     `清单渠道 ${manifestChannel} 与查询渠道 ${feed} 不一致，已忽略`,
   queryFailed: '查询失败',
   bothSourcesFailed: (first: string, firstError: string, second: string, secondError: string) =>
     `${first}：${firstError}；${second}：${secondError}`,
   offline: '当前环境无法联网检查更新',
+  mirroredSource: (source: string) => `${source} 镜像`,
 
   // 安装包选择（update-download-plan.ts）
   noAndroidPackage: '这次发布没有提供 Android 安装包',
