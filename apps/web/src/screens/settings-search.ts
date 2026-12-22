@@ -8,6 +8,7 @@ import { mcpCopy } from '../copy/mcp.ts';
 import { aboutCopy } from '../copy/settings-about.ts';
 import { aiCopy } from '../copy/settings-ai.ts';
 import { appearanceCopy } from '../copy/settings-appearance.ts';
+import { globalShortcutsCopy } from '../copy/settings-global-shortcuts.ts';
 import { settingsPageCopy } from '../copy/settings-page.ts';
 import { quietHoursCopy } from '../copy/settings-quiet-hours.ts';
 import { remindersCopy } from '../copy/settings-reminders.ts';
@@ -23,7 +24,13 @@ import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 import { updateSettingsCopy } from '../copy/update-settings.ts';
 import { canConfigureStorage } from '../storage-config.ts';
-import { canUseWidget, hasMobileWidgets, isAutoStartSupported, supportsNightlyPreview } from '../lib/capabilities.ts';
+import {
+  canUseGlobalShortcuts,
+  canUseWidget,
+  hasMobileWidgets,
+  isAutoStartSupported,
+  supportsNightlyPreview,
+} from '../lib/capabilities.ts';
 
 /** 要打开的一项设置：页面、分组，以及分组内的名称（滚动定位用）。 */
 export interface SettingTarget {
@@ -64,6 +71,7 @@ function settingsIndex(): GroupIndex[] {
       appearanceCopy.themeModeLabel,
       appearanceCopy.motionLabel,
       ...(isAutoStartSupported() ? [startupCopy.autoStartLabel, startupCopy.startHiddenLabel] : []),
+      ...(canUseGlobalShortcuts() ? [globalShortcutsCopy.enableLabel] : []),
     ]),
     page('timetable', groups.timetable, [
       timetableSettingsCopy.viewDaysLabel,

@@ -20,6 +20,7 @@ export * from './reminders.ts';
 export * from './nightly-preview.ts';
 export * from './quiet-hours.ts';
 export * from './github-mirror.ts';
+export * from './global-shortcut.ts';
 export * from './holidays.ts';
 export * from './search.ts';
 export * from './backup.ts';
