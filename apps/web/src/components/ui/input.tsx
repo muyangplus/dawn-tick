@@ -61,11 +61,16 @@ export function Input({
   );
 }
 
-export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea({
+  className,
+  ref,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> | undefined }) {
   const field = useFieldControl();
   useRegisterFieldControl(field);
   return (
     <textarea
+      ref={ref}
       className={cn(fieldBase, 'min-h-20 py-2', className)}
       {...props}
       id={props.id ?? field?.id}
