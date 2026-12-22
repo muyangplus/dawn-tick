@@ -99,7 +99,7 @@ export function eventColumnsOf(
   const endAt = clock === null ? null : dateWallClockToEpoch(fields.date, clock.endTime, timeZone);
   const isLab = fields.kind === 'lab';
   const isExam = fields.kind === 'exam';
-  const linked = !isExam && fields.courseId !== null;
+  const linked = fields.courseId !== null;
   const repeat = isLab && fields.weeks !== null && fields.weeks.length > 0;
   return {
     type: eventTypeFor(fields.kind, linked),
@@ -108,7 +108,7 @@ export function eventColumnsOf(
     on_date: fields.date,
     start_at: startAt,
     end_at: endAt,
-    due_at: !isLab && (fields.kind === 'homework' || linked) ? (custom ? (endAt ?? startAt) : startAt) : null,
+    due_at: !isLab && !isExam && (fields.kind === 'homework' || linked) ? (custom ? (endAt ?? startAt) : startAt) : null,
     subject: linked ? fields.courseId : null,
     location: isExam || isLab ? fields.location : null,
     seat_no: isExam ? fields.seatNo : null,
@@ -160,7 +160,7 @@ const FIELD_SCHEMA = {
   time: schema.time('时刻（作业为截止时刻），默认 09:00'),
   startTime: schema.time('开始时刻；与 endTime 一起给出时按起止时间显示，传空串取消'),
   endTime: schema.time('结束时刻'),
-  courseId: schema.string('关联的课程 id（考试不关联）；传空串取消关联'),
+  courseId: schema.string('关联的课程 id；传空串取消关联'),
   location: schema.string('地点（考试与实验）；传空串清空'),
   seatNo: schema.string('考试座位号；传空串清空'),
   note: schema.string('备注；传空串清空'),
@@ -298,7 +298,7 @@ function effectiveValues(
     ['时间', whenText(fields, slots)],
     ['节次', isLab ? `第 ${fields.periodStart}-${fields.periodEnd} 节` : '无'],
     ['重复', isLab && fields.weeks !== null ? `${describeWeeks(weeksToMask(fields.weeks))} ${WEEKDAY(fields.dayOfWeek)}` : '不重复'],
-    ['关联课程', text(isExam ? null : courseName)],
+    ['关联课程', text(courseName)],
     ['地点', text(isExam || isLab ? fields.location : null)],
     ['座位号', text(isExam ? fields.seatNo : null)],
     ['备注', text(fields.note)],
@@ -355,7 +355,7 @@ export const createEventAction = defineAction<AiCoreContext, EventWrite>({
       dayOfWeek: null,
     };
     const fields = overlay(base, args, semester);
-    const courseName = await courseNameOf(context, semester, fields.kind === 'exam' ? null : fields.courseId);
+    const courseName = await courseNameOf(context, semester, fields.courseId);
     const advance = optInt(args, 'advanceMinutes', -1, MAX_ADVANCE) ?? DEFAULT_ADVANCE;
     return { semester, fields, advance, courseName, slots: await listTimeSlots(context.storage, semester.id) };
   },
@@ -410,7 +410,7 @@ export const updateEventAction = defineAction<AiCoreContext, EventUpdate>({
       dayOfWeek: row.as_day_of_week,
     };
     const fields = overlay(base, args, semester);
-    const courseName = await courseNameOf(context, semester, fields.kind === 'exam' ? null : fields.courseId);
+    const courseName = await courseNameOf(context, semester, fields.courseId);
     // 原来关联的课程可能已删，只用来显示，查不到不报错
     const beforeCourse = (await listManagedCourses(context.storage, semester.id)).find((item) => item.id === base.courseId);
     return {

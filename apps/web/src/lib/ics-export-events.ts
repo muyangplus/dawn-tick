@@ -2,6 +2,7 @@ import {
   addDays,
   dateWallClockToEpoch,
   expandEventDates,
+  isStepRow,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
@@ -95,7 +96,7 @@ export function collectEventExtras(
 ): CollectedEvents {
   const result: CollectedEvents = { events: [], rows: 0, skipped: 0, signMarkers: 0 };
   for (const row of rows) {
-    if (row.type === 'reschedule') continue;
+    if (row.type === 'reschedule' || isStepRow(row)) continue;
     if (row.type === 'holiday' || row.type === 'workday' || row.type === 'makeup') {
       result.signMarkers += 1;
       continue;

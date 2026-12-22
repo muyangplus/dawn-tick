@@ -6,9 +6,12 @@ import {
   formatTime,
   maskToWeeks,
   MAX_WEEKS,
+  saveEventSteps,
   setReminder,
+  uuidv7,
   type EventRow,
   type ReminderRow,
+  type StepInput,
   type Storage,
 } from '@dawn-tick/core';
 import { todoFormCopy } from '../copy/todo-form.ts';
@@ -116,6 +119,31 @@ export async function createEventWithReminder(
   return id;
 }
 
+/** 新步骤；id 在表单里就定下，保存失败后重试不会重复写入。 */
+export function newStep(title = ''): StepInput {
+  return { id: uuidv7(), title, done: false };
+}
+
+/** 给刚建的条目写步骤：写失败时撤掉条目，重试不会多出一条。 */
+export async function addStepsOrUndo(
+  storage: Storage,
+  created: { id: string; userId: string; semesterId: string | null },
+  steps: readonly StepInput[],
+): Promise<void> {
+  if (steps.length === 0) return;
+  try {
+    await saveEventSteps(storage, created, steps);
+  } catch (cause: unknown) {
+    await deleteEvent(storage, created.id).catch(() => undefined);
+    throw cause;
+  }
+}
+
+/** 作业可以拆步骤；改成别的类型后，已有的步骤仍能查看和删除。 */
+export function showsSteps(form: Pick<TodoFormState, 'kind' | 'steps'>): boolean {
+  return form.kind === 'homework' || form.steps.length > 0;
+}
+
 /** 待办表单的全部输入。 */
 export interface TodoFormState {
   kind: EventFormKind;
@@ -129,6 +157,7 @@ export interface TodoFormState {
   location: string;
   seatNo: string;
   note: string;
+  steps: StepInput[];
   countdown: boolean;
   manualDone: boolean;
   // 实验：只这一次 / 每周重复
@@ -177,6 +206,7 @@ export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: nu
     location: '',
     seatNo: '',
     note: '',
+    steps: [],
     labRepeat: false,
     labWeekday: 1,
     labPeriodStart: '1',
@@ -207,15 +237,26 @@ export function todoFormForCreate(kind: EventFormKind): Partial<TodoFormState> {
  */
 export function todoFormOnCreate(
   previous: TodoFormState,
-  context: { kind: EventFormKind; today: string; defaultDate: string; afterEdit: boolean; totalWeeks: number | null },
+  context: {
+    kind: EventFormKind;
+    today: string;
+    defaultDate: string;
+    afterEdit: boolean;
+    totalWeeks: number | null;
+    /** 从课程详情新建时预选的课程 */
+    courseId?: string | null;
+  },
 ): TodoFormState {
   const { kind, today, totalWeeks } = context;
-  if (context.afterEdit) return blankTodoForm(kind, today, totalWeeks);
+  const linked = context.courseId === undefined || context.courseId === null ? {} : { courseId: context.courseId };
+  if (context.afterEdit) return { ...blankTodoForm(kind, today, totalWeeks), ...linked };
   return {
     ...previous,
     ...todoFormForCreate(kind),
     dueDate: previous.dueDate === context.defaultDate ? today : previous.dueDate,
     labWeeks: clampWeeks(previous.labWeeks, totalWeeks),
+    steps: kind === 'homework' ? previous.steps : [],
+    ...linked,
   };
 }
 
@@ -229,7 +270,7 @@ export function kindOfEvent(row: EventRow): EventFormKind {
  */
 export function todoFormFromEvent(
   row: EventRow,
-  context: { timeZone: string; totalWeeks: number | null; now: number },
+  context: { timeZone: string; totalWeeks: number | null; now: number; steps?: readonly EventRow[] },
 ): TodoFormState {
   const anchor = row.start_at ?? row.due_at;
   return {
@@ -245,6 +286,7 @@ export function todoFormFromEvent(
     location: row.location ?? '',
     seatNo: row.seat_no ?? '',
     note: row.note ?? '',
+    steps: (context.steps ?? []).map((step) => ({ id: step.id, title: step.title, done: step.done === 1 })),
     customTime: row.start_time !== null && row.end_time !== null,
     startTime: row.start_time ?? '19:00',
     endTime: row.end_time ?? '21:00',

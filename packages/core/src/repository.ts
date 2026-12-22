@@ -1,5 +1,6 @@
 import { DEFAULT_COURSE_COLOR } from './colors.ts';
 import { builtinHolidays, builtinWorkdays } from './holidays.ts';
+import { groupSteps, isStepRow } from './event-steps.ts';
 import { hasWeek } from './weeks.ts';
 import { cachedRead, type ReuseOptions } from './read-cache.ts';
 import type { Storage } from './storage.ts';
@@ -179,7 +180,10 @@ export interface SemesterSnapshot {
   slots: TimeSlotRow[];
   courses: CourseRow[];
   schedules: CourseScheduleRow[];
+  /** 不含步骤 */
   events: EventRow[];
+  /** 条目 id → 它的步骤 */
+  steps: Map<string, EventRow[]>;
 }
 
 export async function loadSemesterSnapshot(storage: Storage, semesterId: string): Promise<SemesterSnapshot | undefined> {
@@ -201,9 +205,10 @@ export async function loadSemesterSnapshot(storage: Storage, semesterId: string)
   const events = eventRows.filter(
     (row) =>
       alive(row) &&
+      !isStepRow(row) &&
       (row.semester_id === semesterId || (typeof row.ref_schedule_id === 'string' && scheduleIds.has(row.ref_schedule_id))),
   );
-  return { semester, slots, courses, schedules, events };
+  return { semester, slots, courses, schedules, events, steps: groupSteps(eventRows) };
 }
 
 /** 学期快照；返回值可能被多处共用，只读。 */

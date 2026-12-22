@@ -366,3 +366,18 @@ test('C13 只有一个时刻的关联待办：过点仍未完成，时间显示�
   const past = buildTimeline(makeData({ todos: [ranged] }), '2026-10-13', NOW_NOON).find((entry) => entry.key === 'todo-e-range');
   assert.equal(past?.autoDone, true, '有结束时间的到点仍自动完成');
 });
+
+test('时间线：有步骤的作业显示完成进度，全部勾完不自动完成作业', () => {
+  const homework = eventRowOf({ id: 'hw', type: 'homework', title: '课程论文', on_date: '2026-10-13', manual_done: 1 });
+  const step = (id: string, done: 0 | 1): EventRow => eventRowOf({ id, parent_id: 'hw', title: id, done });
+  const rowOf = (steps: EventRow[]) =>
+    buildTimeline(
+      makeData({ todos: [homework], steps: new Map(steps.length === 0 ? [] : [['hw', steps]]) }),
+      '2026-10-13',
+      Date.UTC(2026, 9, 13, 0, 0, 0),
+    ).find((item) => item.key === 'todo-hw');
+  assert.equal(rowOf([step('a', 1), step('b', 0), step('c', 0)])?.detail, '步骤 1 / 3');
+  assert.equal(rowOf([])?.detail, '');
+  const all = rowOf([step('a', 1), step('b', 1)]);
+  assert.deepEqual([all?.detail, all?.done, all?.completed], ['步骤 2 / 2', false, false]);
+});

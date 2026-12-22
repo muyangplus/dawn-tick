@@ -1,4 +1,4 @@
-import type { Storage } from '@dawn-tick/core';
+import { isStepRow, type EventRow, type Storage } from '@dawn-tick/core';
 
 /** 删除确认句里要用到的行数：按当前库里的可见行统计。 */
 
@@ -69,7 +69,7 @@ export async function countForSemester(storage: Storage, semesterId: string): Pr
     courses: courses.length,
     schedules: schedules.length,
     slots: slots.length,
-    events: events.length,
+    events: events.filter((row) => !isStepRow(row as unknown as EventRow)).length,
     reminders: reminders.length,
   };
 }
