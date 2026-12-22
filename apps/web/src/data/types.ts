@@ -108,5 +108,5 @@ export interface AppData {
 export interface CourseDetail {
   course: CourseRow | undefined;
   schedules: CourseScheduleRow[];
-  reminder: ReminderRow | undefined;
+  reminders: ReminderRow[];
 }

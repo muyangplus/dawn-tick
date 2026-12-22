@@ -252,6 +252,33 @@ test('update_settings 的 quietHours 规整星期：排序并去重', async () =
   assert.deepEqual(patch.quietHours, { enabled: true, mode: 'defer', rules: [{ days: [1, 3, 7], start: '22:00', end: '07:00' }] });
 });
 
+test('update_settings 可改每晚预告的开关与时间', async () => {
+  const host = fakeHost();
+  const patch = { nightlyPreview: true, nightlyPreviewTime: '22:30' };
+  assert.deepEqual(await parse('update_settings', patch, host), patch);
+  await assert.rejects(parse('update_settings', { nightlyPreview: 'on' }, host), argError(/nightlyPreview 应为 true 或 false/));
+  const current = (await invoke('get_settings', {}, host)) as Record<string, unknown>;
+  assert.deepEqual([current['nightlyPreview'], current['nightlyPreviewTime']], [false, '21:00']);
+});
+
+test('update_settings 可改上课静音与进度，按课程关闭的名单不开放', async () => {
+  const host = fakeHost();
+  const patch = { classMute: true, classProgress: true };
+  assert.deepEqual(await parse('update_settings', patch, host), patch);
+  for (const key of ['classMute', 'classProgress']) {
+    await assert.rejects(parse('update_settings', { [key]: 1 }, host), argError(new RegExp(`${key} 应为 true 或 false`)), key);
+  }
+  await assert.rejects(parse('update_settings', { classMuteExcluded: ['c1'] }, host));
+  const current = (await invoke('get_settings', {}, host)) as Record<string, unknown>;
+  assert.deepEqual([current['classMute'], current['classProgress']], [false, false]);
+});
+
+test('update_settings 的 nightlyPreviewTime 不合法时在确认前拒绝', async () => {
+  for (const time of ['25:00', '9:00', '晚上九点']) {
+    await assert.rejects(parse('update_settings', { nightlyPreviewTime: time }, fakeHost()), argError(/HH:MM/), time);
+  }
+});
+
 test('update_settings 的 timeZone 校验 IANA 名称', async () => {
   assert.deepEqual(await parse('update_settings', { timeZone: 'Asia/Tokyo' }, fakeHost()), { timeZone: 'Asia/Tokyo' });
   await assert.rejects(parse('update_settings', { timeZone: 'Mars/Olympus' }, fakeHost()), argError(/无效的时区/));

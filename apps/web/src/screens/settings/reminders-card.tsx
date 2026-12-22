@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDateTime, type AppSettings } from '@dawn-tick/core';
-import { isAndroidApp, isDesktopApp } from '../../lib/capabilities.ts';
+import { hasClassMode, isAndroidApp, isDesktopApp, supportsNightlyPreview } from '../../lib/capabilities.ts';
 import {
   isIgnoringBatteryOptimizations,
   requestIgnoreBatteryOptimizations,
@@ -16,6 +16,7 @@ import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import type { NotifyPermissionApi } from './use-notify-permission.ts';
+import { ClassModeSection } from './class-mode-section.tsx';
 import { QuietHoursField } from './quiet-hours-field.tsx';
 
 export interface RemindersCardProps {
@@ -195,6 +196,33 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
           )}
         </span>
       </SettingsSection>
+      {hasClassMode() && <ClassModeSection settings={settings} onPatch={onPatch} />}
+      {supportsNightlyPreview() && (
+        <SettingsSection title={remindersCopy.nightlyLabel}>
+          <SwitchField
+            label={remindersCopy.nightlySwitch}
+            description={isDesktopApp() ? remindersCopy.nightlyDescriptionDesktop : remindersCopy.nightlyDescription}
+            checked={settings.nightlyPreview}
+            onCheckedChange={(checked) => void onPatch({ nightlyPreview: checked })}
+            ariaLabel={remindersCopy.nightlySwitch}
+            dataRole="nightly-preview-switch"
+          />
+          {settings.nightlyPreview && (
+            <Field label={remindersCopy.nightlyTimeLabel}>
+              <Input
+                type="time"
+                className="w-28"
+                aria-label={remindersCopy.nightlyTimeLabel}
+                value={settings.nightlyPreviewTime}
+                onChange={(event) => {
+                  // 清空或没输完时不写
+                  if (/^\d{2}:\d{2}$/.test(event.target.value)) void onPatch({ nightlyPreviewTime: event.target.value });
+                }}
+              />
+            </Field>
+          )}
+        </SettingsSection>
+      )}
       <SettingsSection>
         <QuietHoursField value={settings.quietHours} onChange={(quietHours) => onPatch({ quietHours })} />
       </SettingsSection>

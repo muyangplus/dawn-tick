@@ -14,8 +14,8 @@ import { reminderCopy } from '../copy/reminder.ts';
 /** 通知/托盘上的动作标识。 */
 export type ReminderActionId = 'snooze' | 'done' | 'mute';
 
-/** 提醒类别：课前（课程）与四类日程。 */
-export type ReminderKind = 'class' | 'todo' | 'homework' | 'exam' | 'lab';
+/** 提醒类别：课前（课程）、四类日程与每晚预告。 */
+export type ReminderKind = 'class' | 'todo' | 'homework' | 'exam' | 'lab' | 'preview';
 
 export const SNOOZE_MINUTES = 10;
 export const MUTE_MINUTES = 60;
@@ -41,6 +41,8 @@ const ACTIONS_BY_KIND: Record<ReminderKind, readonly ReminderActionId[]> = {
   homework: ACTION_IDS,
   exam: ACTION_IDS,
   lab: ACTION_IDS,
+  // 预告不对应具体条目，没有动作，也不进 Windows 托盘菜单
+  preview: [],
 };
 
 export interface ReminderAction {
@@ -48,7 +50,7 @@ export interface ReminderAction {
   label: string;
 }
 
-const KIND_VALUES: readonly ReminderKind[] = ['class', 'todo', 'homework', 'exam', 'lab'];
+const KIND_VALUES: readonly ReminderKind[] = ['class', 'todo', 'homework', 'exam', 'lab', 'preview'];
 
 /** 把原生/持久化里的字符串归一成已知的提醒类别；未知返回 null。 */
 export function normalizeReminderKind(value: unknown): ReminderKind | null {

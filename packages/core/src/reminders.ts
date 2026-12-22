@@ -58,12 +58,12 @@ function active(reminder: ReminderRow): boolean {
   return reminder.enabled === 1 && reminder.deleted_at === null;
 }
 
-function findRule(
+function findRules(
   reminders: readonly ReminderRow[],
   targetType: ReminderTargetType,
   targetId: string,
-): ReminderRow | undefined {
-  return reminders.find((row) => active(row) && row.target_type === targetType && row.target_id === targetId);
+): ReminderRow[] {
+  return reminders.filter((row) => active(row) && row.target_type === targetType && row.target_id === targetId);
 }
 
 function holidayDates(dayKinds: readonly ExpandDayKind[]): Set<string> {
@@ -103,7 +103,7 @@ function toOccurrence(
  * 条目的各次开始时刻。实验按「自定义时间 → 起始节次 → 存下的开始时刻」取钟点，再按周次逐次展开；
  * 重复的作业逐周展开；其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
  */
-function eventAnchors(event: EventRow, input: ReminderInput, timeZone: string): number[] {
+export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semester' | 'timeSlots'>, timeZone: string): number[] {
   const single = event.start_at ?? event.due_at;
   if (event.type === 'lab' && event.on_date !== null) {
     const clock =
@@ -128,45 +128,58 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
   const timeZone = input.timeZone ?? DEFAULT_TIME_ZONE;
   const out: ReminderOccurrence[] = [];
   /** 先过勿扰再看窗口：顺延后才到点的提醒也要排上 */
-  const place = (item: ReminderOccurrence): void => {
-    const triggerAt =
-      input.quietHours === undefined
-        ? item.triggerAt
-        : applyQuietHours(item.triggerAt, item.startsAt, input.quietHours, timeZone);
-    if (triggerAt !== null && inWindow(triggerAt)) out.push({ ...item, triggerAt });
+  const shift = (item: ReminderOccurrence): number | null =>
+    input.quietHours === undefined
+      ? item.triggerAt
+      : applyQuietHours(item.triggerAt, item.startsAt, input.quietHours, timeZone);
+  /** 开始前一天或更早就响的提醒带上日期时间，几次提醒看得出差别 */
+  const withDate = (item: ReminderOccurrence): ReminderOccurrence => {
+    const date = formatDate(item.startsAt, timeZone);
+    if (formatDate(item.triggerAt, timeZone) === date) return item;
+    const [, month, day] = date.split('-').map(Number);
+    return { ...item, detail: `${month}月${day}日 ${formatTime(item.startsAt, timeZone)} · ${item.detail}` };
+  };
+  /** 同一次开始的多条提醒：提前量相同，或顺延到同一时刻的，只响提前量最小的一条 */
+  const place = (rules: readonly ReminderRow[], make: (rule: ReminderRow) => ReminderOccurrence): void => {
+    const byTrigger = new Map<number, ReminderOccurrence>();
+    for (const rule of rules) {
+      const item = make(rule);
+      const triggerAt = shift(item);
+      if (triggerAt === null || !inWindow(triggerAt)) continue;
+      const placed = byTrigger.get(triggerAt);
+      if (placed === undefined || item.advanceMinutes < placed.advanceMinutes) byTrigger.set(triggerAt, { ...item, triggerAt });
+    }
+    for (const item of byTrigger.values()) out.push(withDate(item));
   };
 
   for (const occurrence of input.occurrences) {
     if (occurrence.cancelled) continue;
-    const rule =
-      findRule(input.reminders, 'schedule', occurrence.scheduleId) ??
-      findRule(input.reminders, 'course', occurrence.courseId);
-    if (rule === undefined) continue;
-    const source: ReminderOccurrence['source'] = rule.target_type === 'schedule' ? 'schedule' : 'course';
-    const item = toOccurrence(
-      rule,
-      source,
-      occurrence.courseId,
-      occurrence.courseName,
-      [occurrence.room, `第 ${occurrence.periodStart} 节`].filter((part) => part !== null && part.length > 0).join(' · '),
-      occurrence.startAt,
+    const own = findRules(input.reminders, 'schedule', occurrence.scheduleId);
+    const source: ReminderOccurrence['source'] = own.length > 0 ? 'schedule' : 'course';
+    const rules = own.length > 0 ? own : findRules(input.reminders, 'course', occurrence.courseId);
+    const detail = [occurrence.room, `第 ${occurrence.periodStart} 节`]
+      .filter((part) => part !== null && part.length > 0)
+      .join(' · ');
+    place(rules, (rule) =>
+      toOccurrence(rule, source, occurrence.courseId, occurrence.courseName, detail, occurrence.startAt),
     );
-    place(item);
   }
 
   const holidays = holidayDates(input.dayKinds ?? []);
   for (const event of input.events) {
     if (event.deleted_at !== null) continue;
     if (!REMINDABLE_EVENT_TYPES.has(event.type)) continue;
-    const rule = findRule(input.reminders, 'event', event.id);
-    if (rule === undefined) continue;
+    const rules = findRules(input.reminders, 'event', event.id);
+    if (rules.length === 0) continue;
     const detail = event.location ?? EVENT_DETAIL[event.type] ?? '日程';
     const anchors = eventAnchors(event, input, timeZone);
     for (const anchor of anchors) {
       const date = !isRepeating(event) && event.on_date !== null ? event.on_date : formatDate(anchor, timeZone);
-      if (rule.skip_holidays === 1 && holidays.has(date)) continue;
       if (isRepeating(event) && isDoneOn(event, date, input.semester)) continue;
-      place(toOccurrence(rule, 'event', event.id, event.title, detail, anchor));
+      place(
+        rules.filter((rule) => rule.skip_holidays !== 1 || !holidays.has(date)),
+        (rule) => toOccurrence(rule, 'event', event.id, event.title, detail, anchor),
+      );
     }
   }
 

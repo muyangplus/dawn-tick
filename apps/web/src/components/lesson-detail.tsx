@@ -10,6 +10,7 @@ import { adjustmentSummary } from '../screens/timetable/lesson-adjustment.ts';
 import { formatPeriodRange } from '../lib/format.ts';
 import type { CourseEventItem } from '../lib/course-events.ts';
 import { ReminderForm } from './reminder-form.tsx';
+import { CourseMuteField } from './course-mute-field.tsx';
 import { toast } from './ui/toaster.tsx';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
 
@@ -28,6 +29,8 @@ export interface LessonDetailProps {
   adjustment?: EventRow | null;
   /** 「修改调整」：带着原记录打开调课弹窗；缺省时只能删除 */
   onEditAdjust?: (event: EventRow) => void;
+  /** 上课自动静音的课程开关；没有开启这项功能时不给 */
+  mute?: { excluded: readonly string[]; onChange: (excluded: string[]) => Promise<void> } | undefined;
   /** 这门课未完成的作业与考试，按时间升序 */
   events?: readonly CourseEventItem[];
   onOpenEvent?: (event: EventRow) => void;
@@ -46,6 +49,7 @@ export function LessonDetail({
   onAdjust,
   adjustment = null,
   onEditAdjust,
+  mute,
   events = [],
   onOpenEvent,
   onAddEvent,
@@ -93,7 +97,7 @@ export function LessonDetail({
       title: lessonCopy.deleteCourseTitle,
       description: DELETE(name, [
         `${lessonCopy.schedulesPart} ${COUNT('schedule', detail.schedules.length)}`,
-        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminder === undefined ? 0 : 1)}`,
+        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminders.length)}`,
       ]),
       confirmLabel: lessonCopy.deleteCourseConfirm,
     });
@@ -249,6 +253,9 @@ export function LessonDetail({
 
       {detail.course !== undefined && (
         <ReminderForm storage={storage} userId={userId} courseId={detail.course.id} onChanged={onChanged} />
+      )}
+      {detail.course !== undefined && mute !== undefined && (
+        <CourseMuteField courseId={detail.course.id} {...mute} />
       )}
 
       {(detail.course?.note ?? '') !== '' && (

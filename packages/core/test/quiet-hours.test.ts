@@ -114,3 +114,41 @@ test('computeReminders 套用勿扰：顺延改 triggerAt，跳过则不出现',
   const late = computeReminders({ ...base, now: at('2026-11-17T06:55:00+08:00'), quietHours: quiet() });
   assert.equal(late[0]?.triggerAt, at('2026-11-17T07:00:00+08:00'));
 });
+
+test('computeReminders：几次提醒顺延到同一时刻只留提前量最小的一条', () => {
+  const rules = [60, 30, 45].map((minutes) => ({ ...RULE, id: `r-${minutes}`, advance_minutes: minutes }));
+  const base = { events: [], now: at('2026-11-16T20:00:00+08:00'), timeZone: SH, quietHours: quiet() };
+  const early = [lessonAt('2026-11-17T07:20:00+08:00')];
+  for (const reminders of [rules, [...rules].reverse()]) {
+    const items = computeReminders({ ...base, occurrences: early, reminders });
+    assert.deepEqual(items.map((item) => [item.reminderId, item.triggerAt]), [['r-30', at('2026-11-17T07:00:00+08:00')]]);
+  }
+  // 07:50 的课：提前 60 分钟的顺延到 07:00，其余不在勿扰里，照常各响一次
+  const later = computeReminders({ ...base, occurrences: [lessonAt('2026-11-17T07:50:00+08:00')], reminders: rules });
+  assert.deepEqual(
+    later.map((item) => [item.reminderId, item.triggerAt]),
+    [
+      ['r-60', at('2026-11-17T07:00:00+08:00')],
+      ['r-45', at('2026-11-17T07:05:00+08:00')],
+      ['r-30', at('2026-11-17T07:20:00+08:00')],
+    ],
+  );
+});
+
+test('computeReminders：日期前缀看顺延后的触发日', () => {
+  const base = { events: [], now: at('2026-11-16T20:00:00+08:00'), timeZone: SH, quietHours: quiet() };
+  const detailOf = (startIso: string, minutes: number, quietHours = quiet()) =>
+    computeReminders({
+      ...base,
+      quietHours,
+      occurrences: [lessonAt(startIso)],
+      reminders: [{ ...RULE, advance_minutes: minutes }],
+    }).map((item) => [item.triggerAt, item.detail.includes('11月17日 08:00')]);
+  // 周一 23:00 顺延到周二 07:00，与上课同一天
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 540), [[at('2026-11-17T07:00:00+08:00'), false]]);
+  // 周一 21:00 不在勿扰里，仍是前一天响
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 660), [[at('2026-11-16T21:00:00+08:00'), true]]);
+  // 周一 20:30 顺延到当晚 22:00，还是前一天
+  const evening = quiet({ rules: [{ days: [1], start: '20:00', end: '22:00' }] });
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 690, evening), [[at('2026-11-16T22:00:00+08:00'), true]]);
+});

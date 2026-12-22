@@ -31,6 +31,11 @@ export const remindersCopy = {
   leadAria: (minutes: number) => `提前 ${COUNT('minute', minutes)}`,
   leadOption: (minutes: number) => COUNT('minute', minutes),
   leadCustomAria: '自定义提前分钟',
+  nightlyLabel: '每晚预告',
+  nightlySwitch: '每晚预告明天安排',
+  nightlyDescription: '第一节课、考试、实验与要交的作业',
+  nightlyDescriptionDesktop: '需要晓刻在后台运行',
+  nightlyTimeLabel: '预告时间',
   upcoming: (count: number, next?: { time: string; title: string }) =>
     next === undefined
       ? `接下来 7 天待提醒 ${COUNT('reminder', count)}`

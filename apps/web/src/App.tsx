@@ -48,6 +48,8 @@ import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirst
 import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
+import { useClassSessions } from './app/use-class-sessions.ts';
+import { hasClassMode } from './lib/capabilities.ts';
 import { useUpdateBadge } from './lib/update-badge.ts';
 import { fail } from './copy/common.ts';
 import { shareTargetCopy } from './copy/share-target.ts';
@@ -125,6 +127,7 @@ export function App() {
     }
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
+  useClassSessions(data, settings, session.fallback);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
@@ -493,6 +496,14 @@ export function App() {
             : (data.reschedules.find((row) => row.id === detail.cell.adjustId) ?? null)
         }
         onEditAdjust={actions.openAdjustEdit}
+        mute={
+          hasClassMode() && settings.classMute
+            ? {
+                excluded: settings.classMuteExcluded,
+                onChange: (classMuteExcluded) => session.patch({ classMuteExcluded }),
+              }
+            : undefined
+        }
         events={courseEventsOf(data, detail.cell.courseId, Date.now())}
         onOpenEvent={actions.openEvent}
         onAddEvent={(kind) => actions.addCourseEvent(detail.cell.courseId, kind)}

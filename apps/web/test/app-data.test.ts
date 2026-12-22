@@ -15,6 +15,7 @@ import {
   dayOfWeek,
   formatDate,
   readSettings,
+  setReminders,
   saveEventSteps,
   setEventDone,
   validatedStorage,
@@ -36,6 +37,7 @@ import {
   buildGrid,
   buildTimelineData,
   loadAppData,
+  loadCourseDetail,
   loadHolidays,
   lessonShown,
   loadSemesterContext,
@@ -699,6 +701,20 @@ test('翻页复用学期快照：库没写过不再整表读，写过之后重�
   const fresh = await loadAppData(storage, settings, { windowStart: today, reuseSnapshot: true });
   assert.ok(bodyReads().length > 0, '写过之后重新读');
   assert.ok(fresh.courses.some((item) => item.name === '大学物理'));
+});
+
+test('课程详情带出本课程的全部提醒，不含已删除与别的对象的', async () => {
+  const storage = await open('detail-reminders');
+  const semester = await createSemester(storage, { userId: USER_ID, name: '测试学期', startDate: '2026-09-07', timeZone: TIME_ZONE });
+  const course = await createCourse(storage, { semesterId: String(semester['id']), name: '高等数学' });
+  const other = await createCourse(storage, { semesterId: String(semester['id']), name: '大学英语' });
+  const target = { userId: USER_ID, targetType: 'course' as const, targetId: String(course['id']) };
+  assert.deepEqual((await loadCourseDetail(storage, target.targetId)).reminders, []);
+  await setReminders(storage, { ...target, advances: [5, 10, 30] });
+  await setReminders(storage, { ...target, advances: [10, 30] });
+  await setReminders(storage, { ...target, targetId: String(other['id']), advances: [15] });
+  const { reminders } = await loadCourseDetail(storage, target.targetId);
+  assert.deepEqual(reminders.map((row) => row.advance_minutes).sort((left, right) => left - right), [10, 30]);
 });
 
 test('作业的步骤不进待办列表与删除学期的计数，按作业归到 steps', async () => {
