@@ -117,6 +117,11 @@ Run-Check '变更日志结构' {
     if ($LASTEXITCODE -ne 0) { throw "exit=$LASTEXITCODE`n$out" }
     ($out.Trim() -split "`n" | Select-Object -Last 1)
 }
+Run-Check '文档链接、路径与索引' {
+    $out = node tools/verify/check-docs.mjs 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "exit=$LASTEXITCODE`n$out" }
+    ($out.Trim() -split "`n" | Select-Object -Last 1)
+}
 
 Section '5. 设计令牌与无障碍'
 Run-Check '对比度与触控尺寸' {
