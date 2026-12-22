@@ -12,6 +12,7 @@ import {
   loadExpandInput,
   loadSemester,
 } from '../repository.ts';
+import { isStepRow } from '../event-steps.ts';
 import { builtinHolidayName, builtinWorkdayName } from '../holidays.ts';
 import { searchAll } from '../search.ts';
 import type { Storage } from '../storage.ts';
@@ -117,7 +118,7 @@ export function dateSpan(args: AiArgs): { from: string; to: string } {
 }
 
 async function liveEvents(storage: Storage): Promise<EventRow[]> {
-  return (await storage.collection<EventRow>('events').getAll()).filter((row) => row.deleted_at === null);
+  return (await storage.collection<EventRow>('events').getAll()).filter((row) => row.deleted_at === null && !isStepRow(row));
 }
 
 const semesterArg = { semesterId: schema.string('学期 id；不填为当前学期') };

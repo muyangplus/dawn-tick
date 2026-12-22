@@ -34,6 +34,7 @@ export function appDataOf(overrides: Partial<AppData> = {}): AppData {
     todos: [],
     labs: [],
     countdowns: [],
+    steps: new Map(),
     reschedules: [],
   };
   return Object.assign(base, overrides);

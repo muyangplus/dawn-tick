@@ -1,6 +1,7 @@
 // 事件（日程、待办、调课、假期）与提醒。
 import type { Storage } from '../storage.ts';
-import type { EventNature, EventType, HolidaySource, ReminderTargetType } from '../types.ts';
+import { isStepRow } from '../event-steps.ts';
+import type { EventNature, EventRow, EventType, HolidaySource, ReminderTargetType } from '../types.ts';
 import {
   context,
   insert,
@@ -29,6 +30,7 @@ export interface CreateEventInput {
   parentId?: string | null;
   source?: HolidaySource | null;
   asDayOfWeek?: number | null;
+  done?: boolean;
   /** 开启倒计时：在倒计时卡片里显示剩余天数 */
   countdown?: boolean;
   /** 需要手动确认完成：不自动完成，过期也留在待办列表 */
@@ -66,7 +68,7 @@ export async function createEvent(
     all_day: 0,
     location: input.location ?? null,
     note: input.note ?? null,
-    done: 0,
+    done: input.done === true ? 1 : 0,
     countdown: input.countdown === true ? 1 : 0,
     manual_done: input.manualDone === true ? 1 : 0,
     nature: input.nature ?? null,
@@ -103,6 +105,47 @@ export async function updateEvent(
   options: WriteOptions = {},
 ): Promise<Row> {
   return patch(context(storage, options), 'events', id, changes);
+}
+
+/** 表单里的一个步骤；id 由表单生成，重复保存不会多出一条。 */
+export interface StepInput {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** 把条目的步骤改成给定的列表：缺的补上，多的删掉，空标题忽略。 */
+export async function saveEventSteps(
+  storage: Storage,
+  parent: { id: string; userId: string; semesterId: string | null },
+  steps: readonly StepInput[],
+  options: WriteOptions = {},
+): Promise<void> {
+  const ctx = context(storage, options);
+  const wanted = steps.map((step) => ({ ...step, title: step.title.trim() })).filter((step) => step.title.length > 0);
+  const rows = (await storage.collection<EventRow>('events').getAll()).filter(
+    (row) => row.deleted_at === null && isStepRow(row) && row.parent_id === parent.id,
+  );
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const keep = new Set(wanted.map((step) => step.id));
+  await removeEventsDeep(ctx, rows.filter((row) => !keep.has(row.id)) as unknown as Row[]);
+  // 同一次添加的步骤依次错开 1 毫秒，读出时才能保持先后
+  let stamp = Math.max(ctx.now(), ...rows.map((row) => row.created_at + 1));
+  for (const step of wanted) {
+    const done = step.done ? 1 : 0;
+    const row = current.get(step.id);
+    if (row === undefined) {
+      const createdAt = stamp;
+      stamp += 1;
+      await createEvent(
+        storage,
+        { userId: parent.userId, semesterId: parent.semesterId, parentId: parent.id, type: 'todo', title: step.title, done: step.done },
+        { id: () => step.id, now: () => createdAt },
+      );
+    } else if (row.title !== step.title || row.done !== done) {
+      await patch(ctx, 'events', step.id, { title: step.title, done });
+    }
+  }
 }
 
 export interface CreateRescheduleInput {

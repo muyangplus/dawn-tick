@@ -31,6 +31,7 @@
 | `makeup` | 调休补课 | `on_date`、`as_day_of_week`、`source` |
 | `workday` | 上课日 | `on_date`、`source` |
 
+- 作业的步骤是 `parent_id` 指向该作业的 `todo` 行，只用 `title` 与 `done`。读取条目时用 `isStepRow` 排除。
 - 调课动作写入时只使用 `move` 与 `cancel`；`move` 必须有 `new_date`。
 - 假期来源的优先级为 `manual`、`from_school`、`builtin`。
 - `countdown`、`manual_done` 与 `show_in_timetable` 取 0 或 1。

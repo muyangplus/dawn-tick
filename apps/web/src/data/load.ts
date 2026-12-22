@@ -64,6 +64,7 @@ function emptyAppData(input: { timeZone: string; today: string }): AppData {
     todos: [],
     labs: [],
     countdowns: [],
+    steps: new Map(),
     reschedules: [],
   };
 }
@@ -177,6 +178,7 @@ export async function loadAppData(
     todos: picked.todos,
     labs,
     countdowns: picked.countdowns,
+    steps: snapshot.steps,
     reschedules: picked.reschedules,
   };
 }
