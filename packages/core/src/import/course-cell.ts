@@ -20,8 +20,12 @@ export interface CourseCellPart {
   guessed?: boolean;
 }
 
-/** 写在课程名同一行的周次，如「高等数学(1-8周)」；「30周年」不是周次。 */
-const NAME_WITH_WEEKS = /^(.*?\S)\s*[(（[【{｛]?\s*(第?\d[\d,，、\-~～—–第]*\s*[)）\]】]?\s*[(（[【]?周(?!年|边|学时|岁).*)$/;
+/** 写在课程名同一行的周次，如「高等数学(1-8周)」；周次后面还有别的文字（「30周年」「第3周测验」）就是课程名。 */
+const NAME_WITH_WEEKS =
+  /^(.*?\S)\s*[(（[【{｛]?\s*(第?\d[\d,，、\-~～—–第]*\s*[)）\]】]?\s*[(（[【]?周[\d\s,，、\-~～—–|单双周节第()（）[\]【】{}｛｝]*)$/;
+
+/** 课程名不会更长，过长的行不拿来匹配。 */
+const MAX_NAME_LINE = 80;
 
 /** 网页单元格里用分隔行标出各课程块：正方每门课一个 `timetable_con`，强智用 `<hr>`。 */
 export function markCourseBlocks(html: string): string {
@@ -38,7 +42,7 @@ export function markCourseBlocks(html: string): string {
 function partsOf(name: string, rest: readonly string[], totalWeeks: number): CourseCellPart[] {
   const weekLines = rest.filter((line) => looksLikeWeeks(line));
   if (weekLines.length === 0) {
-    const inline = NAME_WITH_WEEKS.exec(name);
+    const inline = name.length > MAX_NAME_LINE ? null : NAME_WITH_WEEKS.exec(name);
     if (inline !== null && parseWeeksText(inline[2] as string) !== null) {
       return [partOf((inline[1] as string).replace(/\s*[(（[【][^)）\]】]*节[)）\]】]$/, ''), rest, [inline[2] as string], totalWeeks)];
     }
