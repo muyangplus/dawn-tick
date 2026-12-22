@@ -60,35 +60,38 @@ function ScheduleActions(ctx: ScheduleCardContext) {
         <ChevronRight className="size-4" aria-hidden />
       </Button>
 
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-ink">
-        <CalendarClock className="size-4 shrink-0" aria-hidden />
-        <span className="truncate">{dateLabel(viewDate, data.timeZone)}</span>
-        {holidayName !== undefined && (
-          <span className="shrink-0 text-xs font-normal text-muted">{scheduleCopy.holidayBadge(holidayName)}</span>
-        )}
-      </span>
+      {/* 窄屏放不下时日期、统计与菜单整组换到第二行，日期文字不压缩 */}
+      <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-2 text-sm font-semibold text-ink">
+          <CalendarClock className="size-4 shrink-0" aria-hidden />
+          <span>{dateLabel(viewDate, data.timeZone)}</span>
+          {holidayName !== undefined && (
+            <span className="shrink-0 text-xs font-normal text-muted">{scheduleCopy.holidayBadge(holidayName)}</span>
+          )}
+        </span>
 
-      {/* 统计并入顶部日期行：不再放页脚，也不提供手动刷新（数据变化本来就会自动刷新） */}
-      <span className="text-xs text-muted" data-role="schedule-stats">
-        {scheduleCopy.stats(data.week, data.todayLessons.length, data.todos.length)}
-      </span>
+        {/* 统计并入顶部日期行：不再放页脚，也不提供手动刷新（数据变化本来就会自动刷新） */}
+        <span className="min-w-0 flex-1 text-right text-xs text-muted" data-role="schedule-stats">
+          {scheduleCopy.stats(data.week, data.todayLessons.length, data.todos.length)}
+        </span>
 
-      <ActionMenu label={scheduleCopy.addMenu} icon={Plus} items={addItems} />
+        <ActionMenu label={scheduleCopy.addMenu} icon={Plus} items={addItems} />
 
-      <ActionMenu
-        label={scheduleCopy.moreMenu}
-        icon={MoreHorizontal}
-        items={[
-          // 调课不属于新增动作：留在「⋯」里，四个新增动作统一在「＋」
-          { label: scheduleCopy.adjust, onSelect: () => onOpenAdjust(null) },
-          holidayName === undefined
-            ? { label: scheduleCopy.setHoliday, onSelect: () => void actions.setHoliday(viewDate) }
-            : { label: scheduleCopy.setWorkday, onSelect: () => void actions.setWorkday(viewDate) },
-          { label: scheduleCopy.holidayRange, onSelect: () => setRangeOpen(true) },
-          { label: scheduleCopy.cancelDay, onSelect: () => void actions.cancelDayLessons(viewDate) },
-          { label: scheduleCopy.moveDay, onSelect: () => void actions.moveDayLessons(viewDate) },
-        ]}
-      />
+        <ActionMenu
+          label={scheduleCopy.moreMenu}
+          icon={MoreHorizontal}
+          items={[
+            // 调课不属于新增动作：留在「⋯」里，四个新增动作统一在「＋」
+            { label: scheduleCopy.adjust, onSelect: () => onOpenAdjust(null) },
+            holidayName === undefined
+              ? { label: scheduleCopy.setHoliday, onSelect: () => void actions.setHoliday(viewDate) }
+              : { label: scheduleCopy.setWorkday, onSelect: () => void actions.setWorkday(viewDate) },
+            { label: scheduleCopy.holidayRange, onSelect: () => setRangeOpen(true) },
+            { label: scheduleCopy.cancelDay, onSelect: () => void actions.cancelDayLessons(viewDate) },
+            { label: scheduleCopy.moveDay, onSelect: () => void actions.moveDayLessons(viewDate) },
+          ]}
+        />
+      </div>
 
       <Dialog open={rangeOpen} onOpenChange={setRangeOpen}>
         <DialogContent title={scheduleCopy.rangeTitle} description={scheduleCopy.rangeDescription(MAX_HOLIDAY_RANGE_DAYS)}>
