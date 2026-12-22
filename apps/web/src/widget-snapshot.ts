@@ -1,4 +1,4 @@
-import { addDays, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
+import { addDays, weekOfDate, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
 import type { AppData } from './data.ts';
 import { parseHex } from './design/contrast.ts';
 import { resolveTokens } from './design/tokens.ts';
@@ -34,6 +34,16 @@ export interface WidgetLesson {
   endsAt: number;
 }
 
+/** 某一天的课；没课的日子也有一项，小组件据此区分「没课」与「快照没覆盖到」。 */
+export interface WidgetDay {
+  /** 快照时区的日期 `YYYY-MM-DD`。 */
+  date: string;
+  /** 当天所属周次，早于第 1 周时为 1。 */
+  week: number;
+  /** 按开始时间升序，不含停课。 */
+  lessons: WidgetLesson[];
+}
+
 export interface WidgetGridLesson {
   title: string;
   room: string | null;
@@ -60,8 +70,11 @@ export interface WidgetSnapshot {
   background: AppSettings['widgetBackground'];
   /** 主题语义色（含卡面底色与强调色）；旧版快照可能没有该字段，Android 侧回退内置常量。 */
   colors?: WidgetColors | null;
-  /** 正在上的那一节课：有它时前端显示剩余时间，没有时看 next */
+  /** 从写入当天起连续 7 天的课：小组件按显示时刻自己选今天、正在上与下一节。 */
+  days: WidgetDay[];
+  /** 写入时刻正在上的课；`current` / `next` / `today` 供没有 `days` 的旧版 APK 读取。 */
   current: WidgetLesson | null;
+  /** 写入时刻的下一节课；新版 APK 在 7 天内都没课时也用它。 */
   next: WidgetLesson | null;
   today: WidgetLesson[];
   grid: WidgetGridLesson[];
@@ -117,6 +130,9 @@ export function buildWidgetColors(settings: AppSettings): WidgetColors {
   };
 }
 
+/** 快照覆盖的天数（含写入当天）：几天不打开应用，小组件仍能显示当天的课。 */
+export const WIDGET_SNAPSHOT_DAYS = 7;
+
 /** Android 主屏小组件读取的快照，避免小组件侧重复实现课表逻辑。 */
 export function buildWidgetSnapshot(
   data: AppData,
@@ -128,6 +144,15 @@ export function buildWidgetSnapshot(
     room: item.room,
     startsAt: item.startAt,
     endsAt: item.endAt,
+  });
+
+  const days = Array.from({ length: WIDGET_SNAPSHOT_DAYS }, (_, offset): WidgetDay => {
+    const date = addDays(data.today, offset);
+    return {
+      date,
+      week: data.semester === null ? data.week : Math.max(1, weekOfDate(date, data.semester.start_date)),
+      lessons: (data.lessonsByDate.get(date) ?? []).map(toLesson).sort((left, right) => left.startsAt - right.startsAt),
+    };
   });
 
   // 一周概览只放本周（今天所在的周一至周日）实际要上的课：别周的虚线课与已调走的原位置都不进
@@ -158,6 +183,7 @@ export function buildWidgetSnapshot(
     timeZone: data.timeZone,
     background: settings.widgetBackground,
     colors: buildWidgetColors(settings),
+    days,
     current: data.currentLesson === undefined ? null : toLesson(data.currentLesson),
     next: data.nextLesson === undefined ? null : toLesson(data.nextLesson),
     today: data.todayLessons.map(toLesson),

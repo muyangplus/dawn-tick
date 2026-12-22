@@ -164,9 +164,9 @@ object WidgetRenderer {
             accentIds = intArrayOf(R.id.widget_count),
         )
         val capacity = rowCapacity(context, appWidgetId, maxRows = 3, countDp = COUNT_DP)
-        val current = snapshot?.current
-        val next = snapshot?.next
-        val primary = current?.takeIf { it.startsAt > 0 } ?: next?.takeIf { it.startsAt > 0 }
+        val now = System.currentTimeMillis()
+        val current = snapshot?.let { WidgetClock.current(it, now) }
+        val primary = current ?: snapshot?.let { WidgetClock.next(it, now) }
         views.setTextViewText(
             R.id.widget_label,
             context.getString(if (current != null) R.string.widget_in_class else R.string.widget_next_label),
@@ -178,7 +178,8 @@ object WidgetRenderer {
             }
             primary == null -> {
                 views.setTextViewText(R.id.widget_count, "")
-                listOf(context.getString(R.string.widget_no_lesson))
+                val stale = snapshot != null && WidgetClock.isStale(snapshot, now)
+                listOf(context.getString(if (stale) R.string.widget_stale else R.string.widget_no_lesson))
             }
             else -> {
                 views.setTextViewText(
@@ -189,7 +190,7 @@ object WidgetRenderer {
                         WidgetText.countdown(context, primary.startsAt)
                     },
                 )
-                listOf(WidgetText.lessonLine(primary.startsAt, primary.endsAt, primary.title, primary.room))
+                listOf(WidgetText.lessonLine(primary, WidgetClock.zoneOf(snapshot)))
             }
         }
         fillRows(views, intArrayOf(R.id.widget_row1, R.id.widget_row2, R.id.widget_row3), capacity, texts)
@@ -215,23 +216,26 @@ object WidgetRenderer {
             mutedIds = intArrayOf(R.id.widget_header, R.id.widget_empty),
         )
         val capacity = rowCapacity(context, appWidgetId, maxRows = rowIds.size, countDp = 0)
-        val lessons = snapshot?.today.orEmpty()
+        val today = snapshot?.let { WidgetClock.today(it, System.currentTimeMillis()) }
+        val lessons = today?.lessons.orEmpty()
+        val zone = WidgetClock.zoneOf(snapshot)
         fillRows(
             views,
             rowIds,
             capacity,
-            lessons.map { WidgetText.lessonLine(it.startsAt, it.endsAt, it.title, it.room) },
+            lessons.map { WidgetText.lessonLine(it, zone) },
         )
         views.setTextViewText(
             R.id.widget_header,
             when {
                 read.failed -> context.getString(R.string.widget_read_error)
                 snapshot == null -> context.getString(R.string.widget_no_data)
-                else -> context.getString(R.string.widget_today_header, snapshot.week)
+                today == null -> context.getString(R.string.widget_stale)
+                else -> context.getString(R.string.widget_today_header, today.week)
             },
         )
-        // 没有快照或读取失败时不显示「今天没有课」，避免和标题矛盾
-        val showEmpty = lessons.isEmpty() && !read.failed && snapshot != null
+        // 没有快照、读取失败或快照没覆盖到今天时不显示「今天没有课」，避免和标题矛盾
+        val showEmpty = today != null && lessons.isEmpty() && !read.failed
         views.setViewVisibility(R.id.widget_empty, if (showEmpty) View.VISIBLE else View.GONE)
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context))
         return views
@@ -317,7 +321,7 @@ object WidgetRenderer {
         val nearest = exams.firstOrNull()
         views.setTextViewText(
             R.id.widget_exam_days,
-            if (nearest == null) "" else WidgetText.daysLeft(context, nearest.startAt),
+            if (nearest == null) "" else WidgetText.daysLeft(context, nearest.startAt, WidgetClock.zoneOf(snapshot)),
         )
         val texts = when {
             read.failed -> listOf(context.getString(R.string.widget_read_error))
