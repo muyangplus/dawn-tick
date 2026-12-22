@@ -2,6 +2,7 @@
 
 缺少 PyYAML 时跳过（退出码 0），不阻断验证流程。
 """
+import re
 import sys
 from pathlib import Path
 
@@ -59,6 +60,18 @@ PUBLISH_ARTIFACT_NAME_REQUIRED = [
 ]
 
 
+# 第三方 action 一律固定到提交号，行尾注明对应版本；标签可以被上游改指向别的提交
+PINNED_ACTION = re.compile(r'uses:\s+[\w./-]+@[0-9a-f]{40}\s+#\s+\S+')
+
+
+def check_pinned_actions(name: str, text: str) -> list:
+    return [
+        f'{name}:{number} action 没有固定到提交号: {line.strip()}'
+        for number, line in enumerate(text.splitlines(), 1)
+        if re.match(r'\s*(-\s+)?uses:\s', line) and 'uses: ./' not in line and not PINNED_ACTION.search(line)
+    ]
+
+
 def check_publish_notes(text: str) -> list:
     problems = [f'publish.yml 缺少发布说明比较基准的约束: {item}' for item in PUBLISH_NOTES_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少 Full Changelog 链接: {item}' for item in PUBLISH_FULL_CHANGELOG_REQUIRED if item not in text]
@@ -88,6 +101,8 @@ def main() -> int:
         except yaml.YAMLError as error:
             failures.append(f'{name} 语法错误: {error}')
             continue
+
+        failures.extend(check_pinned_actions(name, text))
 
         triggers = data.get(True) or data.get('on') or {}
         trigger_names = set(triggers if isinstance(triggers, list) else triggers.keys())

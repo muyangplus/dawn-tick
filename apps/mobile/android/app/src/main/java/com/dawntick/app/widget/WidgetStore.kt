@@ -63,6 +63,8 @@ data class WidgetColors(
 data class WidgetSnapshot(
     val updatedAt: Long,
     val week: Int,
+    /** [grid] 所在周的周一；旧快照为空，见 [WidgetClock.week]。 */
+    val weekStart: String,
     /** 课表时区：日期与时刻都按它换算，见 [WidgetClock.zoneOf]。 */
     val timeZone: String,
     val background: String,
@@ -74,6 +76,9 @@ data class WidgetSnapshot(
     val next: WidgetLesson?,
     val today: List<WidgetLesson>,
     val grid: List<WidgetGridLesson>,
+    /** 下一周的周次与课；旧快照没有，周次为 0。 */
+    val nextWeek: Int,
+    val nextGrid: List<WidgetGridLesson>,
     val exams: List<WidgetExam>,
 )
 
@@ -261,24 +266,6 @@ object WidgetStore {
             }
         }
 
-        val grid = mutableListOf<WidgetGridLesson>()
-        root.optJSONArray("grid")?.let { array ->
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                grid.add(
-                    WidgetGridLesson(
-                        title = item.optString("title"),
-                        room = item.optString("room").ifEmpty { null },
-                        color = item.optString("color"),
-                        dayOfWeek = item.optInt("dayOfWeek", 1),
-                        periodStart = item.optInt("periodStart", 1),
-                        periodEnd = item.optInt("periodEnd", 1),
-                        cancelled = item.optBoolean("cancelled", false),
-                    ),
-                )
-            }
-        }
-
         val exams = mutableListOf<WidgetExam>()
         root.optJSONArray("exams")?.let { array ->
             for (index in 0 until array.length()) {
@@ -297,6 +284,7 @@ object WidgetStore {
         return WidgetSnapshot(
             updatedAt = root.optLong("updatedAt", 0L),
             week = root.optInt("week", 0),
+            weekStart = root.optString("weekStart", ""),
             timeZone = root.optString("timeZone", ""),
             background = root.optString("background", "light"),
             colors = root.optJSONObject("colors")?.let { parseColors(it) },
@@ -304,7 +292,9 @@ object WidgetStore {
             current = root.optJSONObject("current")?.let { parseLesson(it) },
             next = root.optJSONObject("next")?.let { parseLesson(it) },
             today = parseLessons(root.optJSONArray("today")),
-            grid = grid,
+            grid = parseGrid(root.optJSONArray("grid")),
+            nextWeek = root.optInt("nextWeek", 0),
+            nextGrid = parseGrid(root.optJSONArray("nextGrid")),
             exams = exams,
         )
     }
@@ -312,6 +302,23 @@ object WidgetStore {
     private fun parseLessons(array: JSONArray?): List<WidgetLesson> {
         if (array == null) return emptyList()
         return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { parseLesson(it) } }
+    }
+
+    private fun parseGrid(array: JSONArray?): List<WidgetGridLesson> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { item ->
+                WidgetGridLesson(
+                    title = item.optString("title"),
+                    room = if (item.isNull("room")) null else item.optString("room").ifEmpty { null },
+                    color = item.optString("color"),
+                    dayOfWeek = item.optInt("dayOfWeek", 1),
+                    periodStart = item.optInt("periodStart", 1),
+                    periodEnd = item.optInt("periodEnd", 1),
+                    cancelled = item.optBoolean("cancelled", false),
+                )
+            }
+        }
     }
 
     private fun parseLesson(item: JSONObject): WidgetLesson = WidgetLesson(

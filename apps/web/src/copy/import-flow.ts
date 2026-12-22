@@ -45,7 +45,7 @@ export const importFlowCopy = {
   filterNote: '批量选择只作用于可见行',
   noConflicts: '没有冲突项',
   warningSeparator: '；',
-  confirm: '确认导入',
+  confirm: (selected: number) => (selected > 0 ? `导入 ${COUNT('schedule', selected)}` : '导入'),
   previewBack: '返回',
   columns: {
     pick: '选',

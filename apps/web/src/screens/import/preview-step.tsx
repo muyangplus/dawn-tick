@@ -97,7 +97,7 @@ export function PreviewStep({ flow }: PreviewStepProps) {
             disabled={flow.selected.size === 0}
             onClick={() => void flow.confirm()}
           >
-            {importFlowCopy.confirm}
+            {importFlowCopy.confirm(flow.selected.size)}
           </Button>
           <Button variant="ghost" className="w-full tablet:w-auto" onClick={flow.back}>
             {importFlowCopy.previewBack}

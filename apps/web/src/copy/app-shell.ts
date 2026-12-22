@@ -13,7 +13,7 @@ export const appShellCopy = {
   sidebarSubtitle: (semester: string, week: number) => `${semester} · ${weekLabel(week)}`,
   windowAria: (range: string, week: number) => `查看窗口 ${range} · ${weekLabel(week)}`,
   courseDetailTitle: '课程详情',
-  courseNotFound: '找不到这门课',
+  courseNotFound: '找不到这门课，可能已被删除。请从课表重新选择',
 
   storageKind: {
     indexeddb: '浏览器 IndexedDB',

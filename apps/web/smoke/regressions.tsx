@@ -352,7 +352,7 @@ async function importWeeksCases(check: Check): Promise<void> {
   setPresetOverride(null);
   const maxWeekAfterImport = async (storage: Storage, container: HTMLElement): Promise<number> => {
     await waitFor(() => container.querySelector('[data-role="import-preview"]') !== null, 40);
-    clickByText(container, '确认导入');
+    clickByText(container, '导入 1 条');
     await waitFor(() => (container.textContent ?? '').includes('导入完成'), 40);
     const rows = await liveRows<CourseScheduleRow>(storage, 'course_schedules');
     return Math.max(0, ...rows.flatMap((row) => maskToWeeks(row.weeks_mask, 30)));

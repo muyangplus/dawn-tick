@@ -79,9 +79,9 @@
     <string name="system_link_unsupported">只支持 http 与 https 链接</string>
 
     <!-- 密钥存储 -->
-    <string name="secret_missing_value">缺少 value</string>
+    <string name="secret_missing_value">没有可加密的内容</string>
     <string name="secret_encrypt_failed">加密失败：%1$s</string>
-    <string name="secret_missing_ciphertext">缺少 ciphertext</string>
+    <string name="secret_missing_ciphertext">已保存的密码不完整，请重新输入</string>
     <string name="secret_ciphertext_invalid">密文格式无效</string>
     <string name="secret_decrypt_failed">解密失败：%1$s</string>
 

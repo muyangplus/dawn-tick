@@ -491,7 +491,7 @@ test('可单独修改某节课次的时间', async () => {
   await assert.rejects(() => updateTimeSlot(storage, third.id, { startTime: '25:00' }), /超出范围/);
   await assert.rejects(() => updateTimeSlot(storage, third.id, { startTime: '十点' }), /HH:MM/);
 
-  const evening = await updateTimeSlot(storage, third.id, { startTime: '19:30' });
+  const evening = await updateTimeSlot(storage, third.id, { startTime: '19:30', endTime: '20:15' });
   assert.equal(evening['section'], 'night', '时段归属随开始时间更新');
 });
 
@@ -759,14 +759,44 @@ test('追加节次过零点时拒绝且不写入', async () => {
   assert.equal((await slotTimes(storage)).length, 1);
 });
 
-test('修改节次：起止倒置或过零点时拒绝，先改开始再改结束可以', async () => {
+test('修改节次：结束不晚于开始时拒绝，只给一端时与库里的另一端比较', async () => {
   const storage = await seededStorage();
-  await assert.rejects(updateTimeSlot(storage, 'ts-3', { startTime: '11:00', endTime: '10:00' }));
-  await updateTimeSlot(storage, 'ts-3', { startTime: '19:30' });
-  await updateTimeSlot(storage, 'ts-3', { endTime: '20:15' });
-  await updateTimeSlot(storage, 'ts-3', { startTime: '23:00', endTime: '23:45' });
-  await assert.rejects(updateTimeSlot(storage, 'ts-3', { endTime: '00:15' }), /零点/);
-  assert.deepEqual((await slotTimes(storage))[2], [3, '23:00', '23:45']);
+  await updateTimeSlot(storage, 'ts-3', { startTime: '10:00', endTime: '10:45' });
+  const before = await storage.collection('time_slots').get('ts-3');
+  for (const changes of [
+    { startTime: '11:00', endTime: '10:00' },
+    { startTime: '11:00', endTime: '11:00' },
+    { startTime: '19:30' },
+    { startTime: '10:45' },
+    { endTime: '10:00' },
+    { endTime: '09:30' },
+    { endTime: '00:15' },
+  ]) {
+    await assert.rejects(updateTimeSlot(storage, 'ts-3', changes), JSON.stringify(changes));
+    assert.deepEqual(await storage.collection('time_slots').get('ts-3'), before, JSON.stringify(changes));
+  }
+});
+
+test('修改节次：起止一起给可以跨时段，单改一端只要先后正确也可以', async () => {
+  const storage = await seededStorage();
+  const evening = await updateTimeSlot(storage, 'ts-3', { startTime: '19:30', endTime: '20:15' });
+  assert.equal(evening['section'], 'night');
+  await updateTimeSlot(storage, 'ts-3', { startTime: '19:20' });
+  await updateTimeSlot(storage, 'ts-3', { endTime: '20:05' });
+  assert.deepEqual((await slotTimes(storage))[2], [3, '19:20', '20:05']);
+});
+
+test('修改节次：只改备注不校验起止时间', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const slots = storage.collection<Row>('time_slots');
+  const row = await slots.get('ts-3');
+  assert.ok(row !== undefined);
+  // 旧版本留下的倒置时间
+  await slots.put({ ...row, start_time: '19:30', end_time: '10:45' });
+  const updated = await updateTimeSlot(storage, 'ts-3', { label: '大课间后' });
+  assert.equal(updated['label'], '大课间后');
+  assert.deepEqual((await slotTimes(storage))[2], [3, '19:30', '10:45']);
 });
 
 test('调课改到某一节后该节不能删除，撤销调课后可以', async () => {

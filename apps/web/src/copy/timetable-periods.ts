@@ -40,6 +40,7 @@ export const periodsCopy = {
   period: (periodNo: number) => `第 ${periodNo} 节`,
   startAria: (periodNo: number) => `第 ${periodNo} 节开始时间`,
   endAria: (periodNo: number) => `第 ${periodNo} 节结束时间`,
+  clockUnsaved: '结束时间要晚于开始时间，改好后自动保存',
   removeAria: (periodNo: number) => `删除第 ${periodNo} 节`,
   removing: '正在删除节次…',
   periodInUse: (periodNo: number, count: number) =>
