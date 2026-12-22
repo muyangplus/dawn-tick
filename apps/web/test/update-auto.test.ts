@@ -87,7 +87,8 @@ test('一键更新：安装版下载校验后自动交给安装器，无需再�
     assert.equal(final.installed, true, '下载完成后自动安装');
     assert.deepEqual(calls.writes, ['DawnTick-update.exe']);
     assert.deepEqual(calls.installs, ['C:\\Temp\\DawnTick-update.exe']);
-    assert.equal(final.message, updateTaskCopy.installerLaunched);
+    assert.equal(final.message, updateTaskCopy.installerRestarting);
+    assert.equal(calls.exits, 1, '安装程序启动后退出应用');
   } finally {
     reset();
   }

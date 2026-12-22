@@ -3489,6 +3489,15 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       rollbackButton?.textContent?.trim() ?? '(无)',
     );
 
+    const autoDownloadSwitch = view.container.querySelector<HTMLElement>('[data-role="auto-download-update"]');
+    check(
+      '桌面安装版显示「自动下载更新」开关，默认开',
+      autoDownloadSwitch !== null &&
+        (autoDownloadSwitch.matches('[aria-checked="true"]') ||
+          autoDownloadSwitch.querySelector('[aria-checked="true"]') !== null),
+      autoDownloadSwitch?.outerHTML.slice(0, 160) ?? '(无)',
+    );
+
     // GitHub 镜像：只在桌面与安卓端显示，非法地址就地报错且不落库
     const mirrorStore = await openIndexedDbStorage();
     const mirrorInput = (): HTMLInputElement | null =>
@@ -3762,16 +3771,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   (releaseSlowChunk as (() => void) | null)?.();
   await flush(8);
   check(
-    '后台下载完成后设备页给出「安装」入口',
+    '后台下载完成后设备页给出「重启并更新」入口',
     updateTaskSnapshot().status === 'ready' &&
-      (view.container.querySelector('[data-role="update-task-install"]')?.textContent ?? '').includes('安装'),
+      (view.container.querySelector('[data-role="update-task-install"]')?.textContent ?? '').includes('重启并更新'),
     view.container.querySelector('[data-role="update-task-install"]')?.textContent?.trim() ?? '(无)',
   );
   requestUpdatePrompt(backgroundPrompt);
   await flush(2);
   check(
-    '再次打开更新弹窗：同一任务已就绪，主按钮变为「安装更新」',
-    (document.querySelector('[data-role="update-primary"]')?.textContent ?? '').includes('安装更新') &&
+    '再次打开更新弹窗：同一任务已就绪，主按钮变为「重启并更新」',
+    (document.querySelector('[data-role="update-primary"]')?.textContent ?? '').includes('重启并更新') &&
       (document.querySelector('[data-role="update-status"]')?.textContent ?? '').includes(updateTaskCopy.installerReady),
     document.querySelector('[data-role="update-primary"]')?.textContent?.trim() ?? '(无)',
   );

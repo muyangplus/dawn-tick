@@ -11,6 +11,7 @@ import {
   installUpdateTask,
   isUpdateTaskBusy,
   retryUpdateTask,
+  setBeforeUpdateExit,
   startBackgroundUpdate,
   subscribeUpdateTask,
   updateTaskSnapshot,
@@ -155,9 +156,91 @@ test('ready 后安装：交给平台安装器，重复点击不再触发', async
   assert.deepEqual(calls.installs, ['C:\\data\\DawnTick-update.exe']);
   assert.equal(updateTaskSnapshot().installed, true);
   assert.equal(updateTaskSnapshot().status, 'ready');
-  assert.equal(updateTaskSnapshot().message, updateTaskCopy.installerLaunched);
+  assert.equal(updateTaskSnapshot().message, updateTaskCopy.installerRestarting);
   await installUpdateTask();
   assert.equal(calls.installs.length, 1, '已安装过就不再重复启动安装器');
+});
+
+/** 按发生顺序记下保存、安装与退出。 */
+function orderedHost(patch: Partial<UpdateDownloadHost> = {}): { host: UpdateDownloadHost; order: string[] } {
+  const order: string[] = [];
+  const host: UpdateDownloadHost = {
+    ...fakeHost().host,
+    install: async () => {
+      order.push('install');
+      return { needsPermission: false };
+    },
+    exitForUpdate: async () => {
+      order.push('exit');
+    },
+    ...patch,
+  };
+  setBeforeUpdateExit(async () => {
+    order.push('save');
+  });
+  return { host, order };
+}
+
+test('Windows 安装版：先保存，再启动安装程序，最后退出', async (t) => {
+  reset();
+  t.after(() => setBeforeUpdateExit(null));
+  const { host, order } = orderedHost();
+  await startBackgroundUpdate(manifest(), { ...WINDOWS, host });
+  assert.deepEqual(order, []);
+  await installUpdateTask();
+  assert.deepEqual(order, ['save', 'install', 'exit']);
+});
+
+test('退出前保存失败：照常安装并退出', async (t) => {
+  reset();
+  t.after(() => setBeforeUpdateExit(null));
+  const { host, order } = orderedHost();
+  setBeforeUpdateExit(async () => {
+    throw new Error('disk full');
+  });
+  await startBackgroundUpdate(manifest(), { ...WINDOWS, host });
+  await installUpdateTask();
+  assert.deepEqual(order, ['install', 'exit']);
+  assert.equal(updateTaskSnapshot().installed, true);
+});
+
+test('安装程序已启动但退出失败：仍算已安装', async (t) => {
+  reset();
+  t.after(() => setBeforeUpdateExit(null));
+  const { host } = orderedHost({
+    exitForUpdate: async () => {
+      throw new Error('exit blocked');
+    },
+  });
+  await startBackgroundUpdate(manifest(), { ...WINDOWS, host });
+  await installUpdateTask();
+  assert.equal(updateTaskSnapshot().status, 'ready');
+  assert.equal(updateTaskSnapshot().installed, true);
+  assert.equal(updateTaskSnapshot().message, updateTaskCopy.installerRestarting);
+});
+
+test('安装程序启动失败：不退出', async (t) => {
+  reset();
+  t.after(() => setBeforeUpdateExit(null));
+  const { host, order } = orderedHost({
+    install: async () => {
+      throw new Error('blocked');
+    },
+  });
+  await startBackgroundUpdate(manifest(), { ...WINDOWS, host });
+  await installUpdateTask();
+  assert.equal(updateTaskSnapshot().status, 'failed');
+  assert.deepEqual(order, ['save']);
+});
+
+test('Android 安装：不保存页面也不退出', async (t) => {
+  reset();
+  t.after(() => setBeforeUpdateExit(null));
+  const { host, order } = orderedHost();
+  await startBackgroundUpdate(manifest(), { platform: 'android', host });
+  await installUpdateTask();
+  assert.deepEqual(order, ['install']);
+  assert.equal(updateTaskSnapshot().message, updateTaskCopy.installerLaunched);
 });
 
 test('便携版后台任务：下 zip，目标与文案标出「退出后替换」', async () => {
