@@ -99,6 +99,8 @@ function settingsIndex(): GroupIndex[] {
       transferCopy.exportBackup,
       transferCopy.importBackup,
       transferCopy.exportIcs,
+      transferCopy.exportSemesterImageButton,
+      transferCopy.exportSemesterPdfButton,
     ]),
     device('backup', devicesCopy.groupBackup, [snapshotsCopy.snapshotOnStart, snapshotsCopy.snapshotDaily, snapshotsCopy.keepLabel]),
     device('update', devicesCopy.groupUpdate, [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),
