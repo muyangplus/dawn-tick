@@ -367,7 +367,8 @@ export type LanClientEvent =
   | { type: 'failed'; error: string }
   | { type: 'reset' }
   | { type: 'expire'; now: number }
-  | { type: 'refresh'; token: string; expiresAt: number };
+  /** `peer` 给了就一并更新：对方换了 IP / 端口，令牌仍属于同一台 */
+  | { type: 'refresh'; token: string; expiresAt: number; peer?: PeerAddress };
 
 export function reduceLanClient(state: LanClientState, event: LanClientEvent): LanClientState {
   switch (event.type) {
@@ -383,7 +384,11 @@ export function reduceLanClient(state: LanClientState, event: LanClientEvent): L
       if (state.session === null) return state;
       return {
         ...state,
-        session: { ...state.session, token: event.token, expiresAt: event.expiresAt },
+        session: {
+          peer: event.peer ?? state.session.peer,
+          token: event.token,
+          expiresAt: event.expiresAt,
+        },
         error: null,
       };
     case 'expire':
