@@ -570,3 +570,54 @@ test('A20 局域网同步不带本机设置与 WebDAV 地址/用户名', async (
   assert.equal(await target.readMeta('webdav_url'), undefined);
   assert.equal(await target.readMeta('theme'), 'dark');
 });
+
+/** 直接发一次带令牌的请求，返回状态码、响应体与更新后的令牌列表。 */
+async function tokenRequest(
+  storage: Storage,
+  tokens: TrustedToken[],
+  path: string,
+  token: string,
+): Promise<{ status: number; token: string; tokens: TrustedToken[] }> {
+  const method = path === '/export' ? 'GET' : 'POST';
+  const query = path === '/export' ? 'scope=timetable' : '';
+  const reply = await handleLanRequest(
+    { storage, pairing: null, tokens, now: NOW },
+    { method, path, query, authorization: `Bearer ${token}`, body: '' },
+  );
+  const body = JSON.parse(reply.body) as { token?: string };
+  return { status: reply.status, token: body.token ?? '', tokens: reply.tokens ?? tokens };
+}
+
+test('B7 刷新的响应丢了，拿旧令牌再刷新一次仍然成功', async () => {
+  const storage = createStorage();
+  const issued = issueTrustedToken('手机', NOW);
+  const lost = await tokenRequest(storage, [issued.record], '/pair/refresh', issued.token);
+  assert.equal(lost.status, 200);
+  const again = await tokenRequest(storage, lost.tokens, '/pair/refresh', issued.token);
+  assert.equal(again.status, 200);
+  assert.equal(again.tokens.length, 1, '还是同一台设备，不多出一条');
+  const used = await tokenRequest(storage, again.tokens, '/export', again.token);
+  assert.equal(used.status, 200);
+  assert.equal((await tokenRequest(storage, used.tokens, '/export', issued.token)).status, 401, '新令牌用过后旧的作废');
+  assert.equal((await tokenRequest(storage, used.tokens, '/export', lost.token)).status, 401, '丢掉的那枚不能用');
+});
+
+test('B7 新旧令牌都能取消配对，取消后两枚都失效', async () => {
+  const storage = createStorage();
+  for (const pick of ['old', 'new'] as const) {
+    const issued = issueTrustedToken('手机', NOW);
+    const refreshed = await tokenRequest(storage, [issued.record], '/pair/refresh', issued.token);
+    const revoked = await tokenRequest(storage, refreshed.tokens, '/pair/revoke', pick === 'old' ? issued.token : refreshed.token);
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(revoked.tokens, []);
+  }
+});
+
+test('B7 旧令牌哈希可缺省，格式不对的整条丢弃', () => {
+  const { record } = issueTrustedToken('手机', NOW);
+  const previous = { ...record, previousHash: hashToken('旧') };
+  assert.deepEqual(parseTrustedTokens([record]), [record]);
+  assert.deepEqual(parseTrustedTokens(JSON.parse(JSON.stringify([previous]))), [previous]);
+  const kept = parseTrustedTokens([record, { ...previous, previousHash: '不是哈希' }]);
+  assert.ok(kept === null || kept.every((item) => item.previousHash === undefined));
+});

@@ -72,3 +72,13 @@ test('fail() 统一「发生了什么 + 原因 + 下一步」句式', () => {
   assert.equal(fail('载入失败', '', '请重试；').text, '载入失败：请重试。');
   assert.equal(fail('', '库里没有数据', '请先创建学期').text, '操作没有完成：库里没有数据。请先创建学期。');
 });
+
+test('B2 扩展错误码按主码判定损坏，锁与 IO 的扩展码不算', () => {
+  // SQLite 扩展码 = 主码 | 次码 << 8：267 = CORRUPT_VTAB（11），261 = BUSY_RECOVERY（5），266 = IOERR_READ（10）
+  const coded = (code: number, text: string): Error => new Error(`error returned from database: (code: ${code}) ${text}`);
+  assert.equal(isCorruptDatabase(coded(267, 'vtable constructor failed')), true);
+  assert.equal(isCorruptDatabase(coded(26, 'notadb')), true);
+  assert.equal(isCorruptDatabase(coded(261, 'database is locked')), false);
+  assert.equal(isCorruptDatabase(coded(266, 'disk I/O error')), false);
+  assert.equal(isCorruptDatabase(coded(1, 'no such table: x')), false);
+});

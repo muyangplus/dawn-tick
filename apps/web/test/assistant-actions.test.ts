@@ -1248,3 +1248,26 @@ test('delete_adjustment：只接受调课与调休记录', async () => {
   await rejectsArg(seeded.context, 'delete_adjustment', { id: makeup.id }, `找不到调整记录 ${makeup.id}`);
   assert.equal((await reload(seeded.storage, todo.id)).deleted_at, null);
 });
+
+test('C14 实验按节次取起止时刻，作息表缺这一节时退回所给时刻', () => {
+  const slots = [
+    { period_no: 3, start_time: '10:00', end_time: '10:45' },
+    { period_no: 4, start_time: '10:55', end_time: '11:40' },
+  ];
+  const lab = fieldsOf({ kind: 'lab', date: '2026-03-11', time: '09:00', periodStart: 3, periodEnd: 4 });
+  const known = eventColumnsOf(lab, 'sem-1', TIME_ZONE, slots);
+  assert.deepEqual([known['start_at'], known['end_at']], [shanghai('2026-03-11', '10:00'), shanghai('2026-03-11', '11:40')]);
+  assert.deepEqual([known['start_time'], known['end_time']], [null, null], '不当成自定义时间');
+  const unknown = eventColumnsOf({ ...lab, periodEnd: 9 }, 'sem-1', TIME_ZONE, slots);
+  assert.deepEqual([unknown['start_at'], unknown['end_at']], [shanghai('2026-03-11', '09:00'), null]);
+});
+
+test('C15 update_event 预览只列真的会变的字段', async () => {
+  const seeded = await seed();
+  const lab = await createOne(seeded, { kind: 'lab', title: '物理实验', date: '2026-03-10', periodStart: 3, periodEnd: 4, weeks: [2, 3] });
+  const same = await call(seeded.context, 'update_event', { id: lab.id, title: '物理实验' });
+  assert.match(same.preview, /没有改动/);
+  const { preview } = await call(seeded.context, 'update_event', { id: lab.id, weeks: [2, 4] });
+  assert.match(preview, /重复 [^；]*2-3[^；]* → [^；]*2[^；]*4/);
+  assert.doesNotMatch(preview, /标题|日期|节次|地点|提醒/);
+});
