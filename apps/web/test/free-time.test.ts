@@ -36,7 +36,7 @@ const SLOTS: TimeSlotRow[] = [
 type Schedules = SemesterSnapshot['schedules'];
 
 function mine(schedules: Schedules = [], events: EventRow[] = [], semester: Partial<SemesterRow> = {}): SemesterSnapshot {
-  return { semester: semesterRow(semester), slots: SLOTS, courses: [courseRow('c-1', '高等数学')], schedules, events };
+  return { semester: semesterRow(semester), slots: SLOTS, courses: [courseRow('c-1', '高等数学')], schedules, events, steps: new Map() };
 }
 
 interface PeerInput {
