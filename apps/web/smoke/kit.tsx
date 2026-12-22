@@ -368,6 +368,19 @@ export async function openSettingsGroup(container: HTMLElement, title: string): 
   return false;
 }
 
+/** 移动端「＋」→「导入课表」：设置页没有「＋」，先回到课表；结束时停在设置页并开着导入弹窗。 */
+export async function openImportFromAdd(container: HTMLElement): Promise<void> {
+  clickByText(container, '课表');
+  await flush(12);
+  container.querySelector<HTMLElement>('button[aria-label="添加"]')?.click();
+  await flush(10);
+  const item = [...document.querySelectorAll<HTMLElement>('[data-role="add-actions"] button')].find(
+    (button) => (button.textContent ?? '').trim() === '导入课表',
+  );
+  item?.click();
+  await flush(16);
+}
+
 /** 点顶部的「周 / 日」页签：Radix Tabs 在 mousedown 时切页，光 click 不生效。 */
 export function clickTab(container: HTMLElement, label: string): boolean {
   const tab = [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(

@@ -69,7 +69,7 @@ import { loadServers } from '../src/mcp/servers.ts';
 import { mcpCopy } from '../src/copy/mcp.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
-import { ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
+import { loadConversation, loadIndex } from '../src/assistant/chat-store.ts';
 import { listSnapshots } from '../src/backup.ts';
 import { aiCopy } from '../src/copy/settings-ai.ts';
 import { addMenuCopy } from '../src/copy/home-add-menu.ts';
@@ -145,6 +145,7 @@ import {
   hasLabel,
   installCanvas2dStub,
   mount,
+  openImportFromAdd,
   openSettingsGroup,
   PAGE_MIXED_DUPLICATE_SAMPLE,
   PAGE_NO_DUPLICATE_SAMPLE,
@@ -172,6 +173,8 @@ import {
   waitFor,
 } from './kit.tsx';
 import { runRegressions } from './regressions.tsx';
+import { runAiSettingsCases } from './ai-settings.tsx';
+import { runAssistantCases } from './assistant.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -526,7 +529,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   check('快捷键 T 回到以今天开头的窗口', windowStartOf() === todayText, windowStartOf());
   // 快捷键说明只在侧栏保留一处，且方向键是「平移一屏」不是「切周」
   // 冒烟跑在移动端断点（不渲染侧栏），这里单独挂一次侧栏核对文案
-  const sidebar = mount(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" />);
+  let sidebarAssistant = 0;
+  const sidebar = mount(
+    <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => (sidebarAssistant += 1)} />,
+  );
   await flush(4);
   const sidebarText = sidebar.container.querySelector('[data-role="app-sidebar"]')?.textContent ?? '';
   check(
@@ -538,6 +544,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (item) => (item.textContent ?? '').trim() === '帮助',
   );
   check('桌面侧栏在设置/设备同一导航体系内提供「帮助」', sidebarHelp !== undefined, sidebarText.slice(0, 60));
+  const sidebarEntry = sidebar.container.querySelector<HTMLElement>('[data-role="open-assistant"]');
+  sidebarEntry?.click();
+  check(
+    '桌面侧栏有 AI 助手入口，点击打开助手',
+    (sidebarEntry?.textContent ?? '').trim() === assistantPanelCopy.title && sidebarAssistant === 1,
+    `${sidebarEntry?.textContent ?? '(无)'} 点击=${sidebarAssistant}`,
+  );
+  sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} />);
+  await flush(4);
+  check('渠道不提供 AI 时侧栏没有助手入口', sidebar.container.querySelector('[data-role="open-assistant"]') === null, '');
   sidebar.root.unmount();
   sidebar.container.remove();
 
@@ -2097,14 +2113,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(12);
   // 课程管理在「学期设置」分组里：先点进该组
   await openSettingsGroup(view.container, '学期设置');
-  const settingsActions = view.container.querySelector<HTMLElement>('[data-role="settings-actions"]');
   check(
-    '设置页顶部只留导入课表（数据类动作迁到设备页）',
-    settingsActions !== null &&
-      (settingsActions.textContent ?? '').includes('导入课表') &&
-      !(settingsActions.textContent ?? '').includes('导出备份') &&
-      !(settingsActions.textContent ?? '').includes('检查更新'),
-    (settingsActions?.textContent ?? '(无)').trim(),
+    '设置页顶部没有快捷动作行，也没有「＋」',
+    settingsNav(view.container) !== null &&
+      view.container.querySelector('[data-role="settings-actions"]') === null &&
+      view.container.querySelector('button[aria-label="添加"]') === null,
+    (view.container.querySelector('[data-role="settings-actions"]')?.textContent ?? '').trim(),
   );
   const pendingOnSettings = view.container.querySelector<HTMLElement>('[data-role="pending-restart"]');
   check(
@@ -2112,10 +2126,15 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     pendingOnSettings !== null && (pendingOnSettings.textContent ?? '').includes('项改动待重启'),
     pendingOnSettings?.textContent?.trim() ?? '(无)',
   );
-  if (settingsActions !== null && clickByText(settingsActions, '导入课表')) await flush(12);
-  check('快捷动作直接打开导入向导', document.querySelector('[aria-label="导入步骤"]') !== null, '');
+  await openImportFromAdd(view.container);
+  check(
+    '「＋」的导入课表直接打开导入向导',
+    document.querySelector('[role="dialog"] [aria-label="导入步骤"]') !== null && settingsNav(view.container) !== null,
+    '',
+  );
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(8);
+  await openSettingsGroup(view.container, '学期设置');
   const courseImport = view.container.querySelector('[data-role="course-import"]');
   const importSummary = view.container.querySelector('[aria-label="导入课表"]');
   if (importSummary instanceof window.HTMLElement) importSummary.click();
@@ -3943,7 +3962,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   check(
     '设备页有局域网同步：对方地址、配对码与范围勾选',
     view.container.querySelector('[data-role="lan-sync"]') !== null &&
-      (view.container.querySelector('[data-role="lan-sync-title"]')?.textContent ?? '').includes('局域网同步') &&
+      [...view.container.querySelectorAll('h2')].some((title) => title.textContent === '局域网同步') &&
       view.container.querySelector('[data-role="lan-sync-peer"]') !== null &&
       view.container.querySelector('[data-role="lan-sync-pair-code"]') !== null &&
       view.container.querySelector('input[aria-label="同步 课表"]') !== null &&
@@ -4663,12 +4682,20 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '',
   );
 
+  const mainPadding = (): string => view.container.querySelector('[data-role="app-main"]')?.className ?? '';
+  const hasFab = (): boolean => view.container.querySelector('button[aria-label="添加"]') !== null;
+  check(
+    '设备页没有「＋」：主区底部只按底部栏留白',
+    mainPadding().includes('--dt-bottom-nav') && !mainPadding().includes('--dt-bottom-fab') && !hasFab(),
+    `「＋」=${hasFab()}`,
+  );
+  if (clickByText(view.container, '课表')) await flush(12);
   check(
     '主区底部留白按底部栏与悬浮按钮高度计算',
-    (view.container.querySelector('[data-role="app-main"]')?.className ?? '').includes('--dt-bottom-nav') &&
-      (view.container.querySelector('[data-role="app-main"]')?.className ?? '').includes('--dt-bottom-fab'),
-    '',
+    mainPadding().includes('--dt-bottom-nav') && mainPadding().includes('--dt-bottom-fab') && hasFab(),
+    `「＋」=${hasFab()}`,
   );
+  if (clickByText(view.container, '设备与同步')) await flush(12);
 
   // 导出/导入入口已下沉到「本地存储」分组：先进入该组再点
   await openDeviceGroup('本地存储');
@@ -7084,7 +7111,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         container.querySelector<HTMLElement>('[data-role="bottom-nav"] button[aria-current="true"]')?.textContent ?? ''
       ).trim();
     const onSettingsPage = (container: HTMLElement): boolean =>
-      container.querySelector('[data-role="settings-actions"]') !== null;
+      settingsNav(container) !== null;
     const onTimetable = (container: HTMLElement): boolean =>
       currentNav(container) === '课表' && container.querySelector('[data-role="help-view"]') === null;
     const openDialogs = (): number => document.querySelectorAll('[role="dialog"]').length;
@@ -7162,9 +7189,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     // ③ 导入弹窗：Esc 先退一步，退到第一步再关弹窗，弹窗关掉不离开设置页
     clickByText(backRoot, '设置');
     await flush(12);
-    const importButton = backRoot.querySelector<HTMLElement>('[data-role="settings-actions"] button');
-    importButton?.click();
-    await flush(12);
+    await openImportFromAdd(backRoot);
     const compactStep = (): string =>
       document.querySelector('[role="dialog"] [data-role="step-compact"]')?.textContent?.trim() ?? '';
     const stepOne = compactStep();
@@ -7193,8 +7218,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     );
 
     // ④ 普通弹窗（课程详情以外的确认/表单）：Esc 只关弹窗，不顺带离开页面
-    importButton?.click();
-    await flush(12);
+    await openImportFromAdd(backRoot);
     const reopened = openDialogs() === 1;
     await pressEsc(12);
     check(
@@ -7675,7 +7699,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         'AI 未配置时助手面板给出提示与「去设置」，不出现输入框',
         panel() !== null &&
           notConfigured !== null &&
-          (notConfigured.textContent ?? '').includes(assistantPanelCopy.notConfigured) &&
+          (notConfigured.textContent ?? '').includes(assistantPanelCopy.notConfigured([aiCopy.missingItem.baseUrl, aiCopy.missingItem.model])) &&
           [...notConfigured.querySelectorAll('button')].some(
             (button) => (button.textContent ?? '').trim() === assistantPanelCopy.openAiSettings,
           ) &&
@@ -7900,7 +7924,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         `确认框=${restoreAsked} 记录=${restoredNote} 快照=${snapshotsBefore}→${snapshotsAfter} 学期=${doomedBack === undefined ? '无此行' : `deleted_at=${doomedBack.deleted_at}`} 待办=${todoBack === undefined ? '无' : '有'}`,
       );
 
-      // 助手导入课表：只有助手发起的那次打开带原文；之后从设置页「导入课表」打开是普通导入
+      // 助手导入课表：只有助手发起的那次打开带原文；之后从「＋」打开是普通导入
       importRound = true;
       const importInput = panel()?.querySelector<HTMLTextAreaElement>('[data-role="assistant-input"]') ?? null;
       if (importInput !== null) {
@@ -7928,13 +7952,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       );
       importDialog()?.querySelector<HTMLElement>('button[aria-label="关闭"]')?.click();
       const importClosed = await waitFor(() => importDialog() === null, 30);
-      const settingsImport = chatApp.container.querySelector<HTMLElement>('[data-role="settings-actions"]');
-      if (settingsImport !== null && clickByText(settingsImport, '导入课表')) await flush(12);
+      await openImportFromAdd(chatApp.container);
       const channelShown = await waitFor(() => (importDialog()?.querySelector('[data-role="channel-card"]') ?? null) !== null, 30);
       check(
-        '关掉后再点设置页「导入课表」：回到普通的渠道选择，不再带助手的原文',
-        importClosed && settingsImport !== null && channelShown && prefillBox() === null,
-        `已关=${importClosed} 按钮=${settingsImport !== null} 渠道卡=${channelShown} 粘贴框=${prefillBox()?.value.length ?? '无'}`,
+        '关掉后再点「＋」导入课表：回到普通的渠道选择，不再带助手的原文',
+        importClosed && channelShown && prefillBox() === null,
+        `已关=${importClosed} 渠道卡=${channelShown} 粘贴框=${prefillBox()?.value.length ?? '无'}`,
       );
       document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await flush(8);
@@ -8013,7 +8036,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       const lateEntries = entryRoles();
       check(
         '助手：请求进行中点「停止」，迟到的回复不进对话、计划不出卡片、不再请求下一步',
-        stopSent && stopped && lateEntries.join('/') === 'assistant-user' && lateCalls === 1 &&
+        stopSent && stopped && lateEntries.join('/') === 'assistant-user/assistant-note' && lateCalls === 1 &&
+          (panel()?.querySelector('[data-role="assistant-note"]')?.textContent ?? '').includes(assistantPanelCopy.stopped) &&
+          panel()?.querySelector('[data-role="assistant-retry"]') !== null &&
           panel()?.querySelector('[data-role="assistant-step"]') === null && !panelText().includes('迟到的总结') &&
           panel()?.querySelector('[data-role="assistant-send"]') !== null,
         `已发=${stopSent} 停止=${stopped} 条目=${lateEntries.join('/') || '(无)'} 调用=${lateCalls}`,
@@ -8053,10 +8078,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       await flush(24);
       await dismissChannelNotice();
       await openAssistant(multiApp);
-      const lateRestored = await waitFor(() => entryRoles().join('/') === 'assistant-user' && panelText().includes('这次会被停止'), 30);
+      const lateRestored = await waitFor(() => entryRoles().join('/') === 'assistant-user/assistant-note' && panelText().includes('这次会被停止'), 30);
       check(
-        '助手：重开应用后读回上一次的对话（停止的那句还在），不显示示例',
-        lateRestored && examples().length === 0 && has('[data-role="assistant-new"]'),
+        '助手：重开应用后读回上一次的对话（停止的那句还在，仍可重试），不显示示例',
+        lateRestored && examples().length === 0 && has('[data-role="assistant-new"]') && has('[data-role="assistant-retry"]'),
         `条目=${entryRoles().join('/') || '(无)'} 示例=${examples().length}`,
       );
 
@@ -8128,7 +8153,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       check(
         '助手：关掉面板再打开，对话与排版都还在',
         panelClosed &&
-          entryRoles().join('/') === 'assistant-user/assistant-note/assistant-assistant' &&
+          entryRoles().join('/') === 'assistant-user/assistant-assistant' &&
           (panel()?.querySelector('[data-role="assistant-assistant"] strong')?.textContent ?? '') === '本周',
         `关闭=${panelClosed} 条目=${entryRoles().join('/') || '(无)'}`,
       );
@@ -8139,7 +8164,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       await flush(24);
       await dismissChannelNotice();
       await openAssistant(multiApp);
-      const reloaded = await waitFor(() => entryRoles().join('/') === 'assistant-user/assistant-note/assistant-assistant', 30);
+      const reloaded = await waitFor(() => entryRoles().join('/') === 'assistant-user/assistant-assistant', 30);
       check(
         '助手：重开应用后对话从本机读回（上次失败的「重试」不再出现）',
         reloaded &&
@@ -8153,14 +8178,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       await flush(12);
       const clearedEntries = chatEntries();
       multiApp.root.unmount();
-      const storedChat = JSON.parse((await assistantStore.readMeta(ASSISTANT_CHAT_META_KEY)) ?? 'null') as {
-        entries?: unknown[];
-        history?: unknown[];
-      } | null;
+      const storedIndex = await loadIndex(assistantStore, 'unused', 0);
+      const storedChat = await loadConversation(assistantStore, storedIndex.items[0]?.id ?? '');
       check(
-        '助手：「新对话」同时清空本机存档',
-        clearedEntries === 0 && storedChat !== null && storedChat.entries?.length === 0 && storedChat.history?.length === 0,
-        `条目=${clearedEntries} 存档=${storedChat === null ? '无' : `${storedChat.entries?.length}/${storedChat.history?.length}`}`,
+        '助手：「新对话」后停在空对话，上一段留在对话列表与本机存档里',
+        clearedEntries === 0 &&
+          storedIndex.activeId === null &&
+          storedIndex.items[0]?.title === firstExample &&
+          storedChat.entries.length === 2 &&
+          storedChat.history.length === 2,
+        `条目=${clearedEntries} 当前=${storedIndex.activeId ?? '(新对话)'} 列表=${storedIndex.items.map((item) => item.title).join('|')} 存档=${storedChat.entries.length}/${storedChat.history.length}`,
       );
 
       // —— 外部服务（MCP）：设置 → AI 里添加；助手调用前出确认框，允许、始终允许、拒绝与停止 ——
@@ -8542,6 +8569,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   }
 
   await runRegressions(check);
+  await runAiSettingsCases(check);
+  await runAssistantCases(check);
 
   return results;
 }

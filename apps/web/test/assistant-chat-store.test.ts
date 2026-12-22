@@ -3,16 +3,28 @@ import assert from 'node:assert/strict';
 import type { AiPlanStep } from '@dawn-tick/core';
 import { createStorage } from '@dawn-tick/core/testing';
 import {
+  CONVERSATION_LIMIT,
   EMPTY_CHAT,
+  EMPTY_INDEX,
   STORED_ENTRY_LIMIT,
-  loadStoredChat,
+  conversationKey,
+  deleteConversation,
+  loadConversation,
+  loadIndex,
+  parseIndex,
   parseStoredChat,
-  saveStoredChat,
+  removeItem,
+  renameItem,
+  saveConversation,
+  saveIndex,
   toStored,
+  touchItem,
+  type ConversationIndex,
+  type ConversationItem,
   type StoredChat,
 } from '../src/assistant/chat-store.ts';
 import type { ChatEntry, PlanCard } from '../src/assistant/panel-model.ts';
-import { ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
+import { ASSISTANT_CHAT_INDEX_META_KEY, ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
 
 function step(id: string, risk: AiPlanStep['risk'] = 'write'): AiPlanStep {
   return { id, action: 'create_event', args: { title: id }, params: { title: id, parsed: true }, preview: `预览 ${id}`, risk };
@@ -194,31 +206,131 @@ test('parseStoredChat：多余字段忽略', () => {
   assert.deepEqual(parsed.entries[0], entry(1, 'user', 1));
 });
 
-// ---- 读写 app_meta ----
+test('parseStoredChat：停止、失败与用完步骤的标记读回；认不得的标记去掉，不作废整段', () => {
+  const chat = sampleChat();
+  chat.entries = [
+    { ...entry(1, 'assistant', 1), state: 'stopped' },
+    { ...entry(2, 'note', 1), state: 'failed' },
+    { ...entry(3, 'assistant', 1), state: 'exhausted' },
+  ];
+  assert.deepEqual(roundTrip(toStored(chat))?.entries, chat.entries);
+  const raw = JSON.parse(JSON.stringify(toStored(chat))) as { entries: Array<Record<string, unknown>> };
+  raw.entries[0]!['state'] = 'paused';
+  const parsed = parseStoredChat(raw);
+  assert.equal(parsed?.entries.length, 3);
+  assert.equal('state' in parsed!.entries[0]!, false);
+});
 
-test('保存再读取：经 app_meta 往返，params 去掉', async () => {
+test('parseStoredChat：已放弃、已撤回的状态与执行前的快照编号读回', () => {
+  const chat = sampleChat();
+  chat.cards = [card('a', 1, { status: 'dismissed', checked: false }), card('b', 1, { status: 'restored', checked: false, snapshotId: 'backup:1' })];
+  assert.deepEqual(
+    roundTrip(toStored(chat))?.cards.map((item) => [item.status, item.snapshotId]),
+    [
+      ['dismissed', undefined],
+      ['restored', 'backup:1'],
+    ],
+  );
+});
+
+// ---- 单段对话的读写 ----
+
+test('保存再读取：经 app_meta 往返，params 去掉，各段互不影响', async () => {
   const storage = createStorage();
   const chat = sampleChat();
-  await saveStoredChat(storage, chat);
-  const raw = await storage.readMeta(ASSISTANT_CHAT_META_KEY);
+  await saveConversation(storage, 'a', chat);
+  await saveConversation(storage, 'b', EMPTY_CHAT);
+  const raw = await storage.readMeta(conversationKey('a'));
   assert.ok(raw !== undefined);
   assert.equal(raw.includes('"parsed"'), false, '落盘内容不含 params');
-  const loaded = await loadStoredChat(storage);
-  assert.deepEqual(loaded, toStored(chat));
+  assert.deepEqual(await loadConversation(storage, 'a'), toStored(chat));
+  assert.deepEqual(await loadConversation(storage, 'b'), EMPTY_CHAT);
+  await deleteConversation(storage, 'a');
+  assert.equal(await storage.readMeta(conversationKey('a')), undefined);
+  assert.deepEqual(await loadConversation(storage, 'a'), EMPTY_CHAT);
 });
 
 test('读取：没存过、JSON 损坏或结构不对时回落为空对话', async () => {
   const storage = createStorage();
-  assert.deepEqual(await loadStoredChat(storage), EMPTY_CHAT);
-  await storage.writeMeta(ASSISTANT_CHAT_META_KEY, '{ 不是 JSON');
-  assert.deepEqual(await loadStoredChat(storage), EMPTY_CHAT);
-  await storage.writeMeta(ASSISTANT_CHAT_META_KEY, JSON.stringify({ ...toStored(sampleChat()), version: 9 }));
-  assert.deepEqual(await loadStoredChat(storage), EMPTY_CHAT);
+  assert.deepEqual(await loadConversation(storage, 'x'), EMPTY_CHAT);
+  await storage.writeMeta(conversationKey('x'), '{ 不是 JSON');
+  assert.deepEqual(await loadConversation(storage, 'x'), EMPTY_CHAT);
+  await storage.writeMeta(conversationKey('x'), JSON.stringify({ ...toStored(sampleChat()), version: 9 }));
+  assert.deepEqual(await loadConversation(storage, 'x'), EMPTY_CHAT);
 });
 
-test('保存空对话后读回为空对话（「新对话」）', async () => {
+// ---- 对话列表 ----
+
+function item(id: string, updatedAt = 1): ConversationItem {
+  return { id, title: `标题 ${id}`, updatedAt };
+}
+
+const indexOf = (...ids: string[]): ConversationIndex => ({ version: 1, activeId: ids[0] ?? null, items: ids.map((id) => item(id)) });
+
+test('touchItem：新的放最前并设为当前；用过的提到最前、只改时间，标题不变', () => {
+  const added = touchItem(indexOf('a'), item('b', 5));
+  assert.deepEqual(added, { version: 1, activeId: 'b', items: [item('b', 5), item('a')] });
+  const used = touchItem(added, { id: 'a', title: '新标题', updatedAt: 9 });
+  assert.deepEqual(used, { version: 1, activeId: 'a', items: [item('a', 9), item('b', 5)] });
+});
+
+test('renameItem：去掉首尾空白，空名称不改，顺序与当前对话不变', () => {
+  const index = indexOf('a', 'b');
+  assert.deepEqual(renameItem(index, 'b', ' 考试安排 ').items, [item('a'), { ...item('b'), title: '考试安排' }]);
+  assert.equal(renameItem(index, 'b', '考试安排').activeId, 'a');
+  assert.deepEqual(renameItem(index, 'b', '  '), index);
+  assert.deepEqual(renameItem(index, 'x', '新'), index);
+});
+
+test('removeItem：删掉当前对话后停在新对话，删别的不影响当前', () => {
+  assert.deepEqual(removeItem(indexOf('a', 'b'), 'a'), { version: 1, activeId: null, items: [item('b')] });
+  assert.deepEqual(removeItem(indexOf('a', 'b'), 'b'), indexOf('a'));
+});
+
+test('parseIndex：坏项去掉，当前对话不在列表里时停在新对话，结构不对返回 null', () => {
+  assert.deepEqual(parseIndex({ version: 1, activeId: 'a', items: [item('a'), null, { id: 'b' }, { ...item('c'), updatedAt: '1' }] }), indexOf('a'));
+  assert.equal(parseIndex({ version: 1, activeId: 'x', items: [item('a')] })?.activeId, null);
+  assert.equal(parseIndex({ version: 1, activeId: 3, items: [] })?.activeId, null);
+  for (const value of [null, [], 'x', { version: 2, items: [] }, { version: 1, items: {} }]) assert.equal(parseIndex(value), null);
+});
+
+test('saveIndex：最多留 50 段，超出的旧对话连正文一起删', async () => {
+  assert.equal(CONVERSATION_LIMIT, 50);
   const storage = createStorage();
-  await saveStoredChat(storage, sampleChat());
-  await saveStoredChat(storage, EMPTY_CHAT);
-  assert.deepEqual(await loadStoredChat(storage), EMPTY_CHAT);
+  const ids = Array.from({ length: 52 }, (_, order) => `c${order}`);
+  for (const id of ids) await saveConversation(storage, id, sampleChat());
+  const saved = await saveIndex(storage, indexOf(...ids));
+  assert.deepEqual(saved.items.map((one) => one.id), ids.slice(0, 50));
+  assert.deepEqual(await loadIndex(storage, 'unused', 1), saved);
+  assert.ok((await storage.readMeta(conversationKey('c49'))) !== undefined);
+  assert.equal(await storage.readMeta(conversationKey('c50')), undefined);
+  assert.equal(await storage.readMeta(conversationKey('c51')), undefined);
+});
+
+test('loadIndex：没存过或损坏时为空列表', async () => {
+  const storage = createStorage();
+  assert.deepEqual(await loadIndex(storage, 'new', 1), EMPTY_INDEX);
+  for (const raw of ['{ 坏', '[]', '{"version":3}']) {
+    await storage.writeMeta(ASSISTANT_CHAT_INDEX_META_KEY, raw);
+    assert.deepEqual(await loadIndex(storage, 'new', 1), EMPTY_INDEX, raw);
+  }
+});
+
+test('loadIndex：旧版的一段对话转进列表并设为当前，只转一次，旧键留空', async () => {
+  const storage = createStorage();
+  const legacy = toStored({ ...sampleChat(), entries: [{ ...entry(1, 'user', 1), text: '下周有考试吗' }] });
+  await storage.writeMeta(ASSISTANT_CHAT_META_KEY, JSON.stringify(legacy));
+  const first = await loadIndex(storage, 'legacy', 77);
+  assert.deepEqual(first, { version: 1, activeId: 'legacy', items: [{ id: 'legacy', title: '下周有考试吗', updatedAt: 77 }] });
+  assert.deepEqual(await loadConversation(storage, 'legacy'), legacy);
+  assert.equal(await storage.readMeta(ASSISTANT_CHAT_META_KEY), '');
+  assert.deepEqual(await loadIndex(storage, 'again', 99), first);
+});
+
+test('loadIndex：旧版存档为空或损坏时不进列表', async () => {
+  for (const raw of [JSON.stringify(EMPTY_CHAT), '{ 坏', JSON.stringify({ version: 1 })]) {
+    const storage = createStorage();
+    await storage.writeMeta(ASSISTANT_CHAT_META_KEY, raw);
+    assert.deepEqual(await loadIndex(storage, 'legacy', 1), EMPTY_INDEX, raw);
+  }
 });
