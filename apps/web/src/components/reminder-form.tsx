@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BellRing, Trash2 } from 'lucide-react';
-import { deleteReminder, listRemindersFor, setReminder, type Storage } from '@dawn-tick/core';
+import { deleteReminder, listRemindersFor, REMINDER_ADVANCE_MAX, setReminder, type Storage } from '@dawn-tick/core';
 import { Button } from './ui/button.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
 import { SwitchField } from './ui/controls.tsx';
@@ -154,7 +154,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
                 id="advance-minutes"
                 type="number"
                 min={1}
-                max={1440}
+                max={REMINDER_ADVANCE_MAX}
                 className={cn('w-24')}
                 value={advance}
                 onChange={(event) => setAdvance(Number(event.target.value))}
