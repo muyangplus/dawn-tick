@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { QuickActionsPlugin } from '../src/lib/plugins.ts';
+import { QUICK_ACTION_EVENT } from '../src/lib/native.ts';
 import { QUICK_ACTIONS, connectQuickActions, normalizeQuickAction, type QuickAction } from '../src/lib/quick-actions.ts';
 import { clearLogs, logEntries } from '../src/log.ts';
 
@@ -248,6 +249,40 @@ test('没有插件时安静结束；缺省加载在非安卓环境同样如此',
   await flush();
   assert.deepEqual(seen, []);
   assert.deepEqual(logEntries(), []);
+});
+
+test('桌面端：听全局快捷键事件，未知动作忽略，停止后注销且不再执行', async (t) => {
+  const scope = globalThis as Record<string, unknown>;
+  const handlers: Array<(event: unknown) => void> = [];
+  const listens: unknown[] = [];
+  const unlistened: number[] = [];
+  scope['window'] = globalThis;
+  scope['__TAURI_INTERNALS__'] = {
+    transformCallback: (callback: (event: unknown) => void) => handlers.push(callback) - 1,
+    invoke: async (command: string, args: { event: string; eventId: number }) => {
+      if (command === 'plugin:event|listen') return void listens.push(args.event);
+      if (command === 'plugin:event|unlisten') unlistened.push(args.eventId);
+      return undefined;
+    },
+  };
+  scope['__TAURI_EVENT_PLUGIN_INTERNALS__'] = { unregisterListener: () => undefined };
+  t.after(() => {
+    for (const key of ['window', '__TAURI_INTERNALS__', '__TAURI_EVENT_PLUGIN_INTERNALS__']) delete scope[key];
+  });
+  const seen: QuickAction[] = [];
+  const stop = connectQuickActions((action) => seen.push(action), async () => assert.fail('桌面端不加载安卓插件'));
+  // 事件模块是动态导入的
+  for (let round = 0; round < 50 && listens.length === 0; round += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  await flush();
+  assert.deepEqual(listens, [QUICK_ACTION_EVENT]);
+  handlers[0]!({ event: QUICK_ACTION_EVENT, id: 1, payload: 'todo' });
+  handlers[0]!({ event: QUICK_ACTION_EVENT, id: 1, payload: 'show' });
+  assert.deepEqual(seen, ['todo']);
+  stop();
+  handlers[0]!({ event: QUICK_ACTION_EVENT, id: 1, payload: 'todo' });
+  await flush();
+  assert.deepEqual(seen, ['todo']);
+  assert.equal(unlistened.length, 1);
 });
 
 /* ---------- 跨语言静态核对：资源与类名写错时，Web 侧测试和类型检查都发现不了 ---------- */
