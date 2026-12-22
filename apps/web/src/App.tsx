@@ -15,6 +15,7 @@ import { LessonDetail } from './components/lesson-detail.tsx';
 import { SearchDialog } from './components/search-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
+import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
@@ -307,9 +308,10 @@ export function App() {
   const semester = data.semester;
   /** 日模式显示的日期：默认今天（开「不显示周末」时顺延到下一个工作日），夹在学期内 */
   const dayRange = dayRangeOf(semester);
-  const viewDay = clampDayDate(session.dayDate ?? defaultDayDate(data.today, settings.hideWeekends), dayRange);
-  const canPrevDay = stepDay(viewDay, -1, { hideWeekends: settings.hideWeekends, range: dayRange }) !== null;
-  const canNextDay = stepDay(viewDay, 1, { hideWeekends: settings.hideWeekends, range: dayRange }) !== null;
+  const viewDay = clampDayDate(session.dayDate ?? defaultDayDate(data.today, settings.hideWeekends, data.makeupDays), dayRange);
+  const dayStepOptions = { hideWeekends: settings.hideWeekends, range: dayRange, makeupDays: data.makeupDays };
+  const canPrevDay = stepDay(viewDay, -1, dayStepOptions) !== null;
+  const canNextDay = stepDay(viewDay, 1, dayStepOptions) !== null;
   // 周模式与日模式同一份边界口径：第 1 周与最后一周的 ‹ › 置灰（Q6：停在学期边界）
   const weekStepOptions = { days: settings.viewDays, range: dayRange, hideWeekends: settings.hideWeekends };
   const canPrevWeek = stepWindow(data.windowStart, -1, weekStepOptions) !== null;
@@ -500,6 +502,10 @@ export function App() {
             <PendingRestartBar compact />
           </div>
         )}
+        {/* 切页时只藏不卸载：「稍后」要在这次运行里一直有效 */}
+        <div className="empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
+          <MakeupPromptBar storage={screenStorage} data={data} onChanged={session.refresh} />
+        </div>
         <main
           className={cn(
             'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',

@@ -18,6 +18,8 @@ export function appDataOf(overrides: Partial<AppData> = {}): AppData {
     lessonsByDate: new Map(),
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     semester: null,
     semesters: [],
     slots: [],

@@ -16,20 +16,37 @@ import { DangerDialog, FormDialog } from '../../components/ui/dialog.tsx';
 import { semestersCopy } from '../../copy/settings-semesters.ts';
 import { countForSemester, type SemesterCounts } from '../../delete-counts.ts';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 
 export interface NewSemesterFormProps {
   storage: Storage;
   userId: string;
   settings: AppSettings;
+  semesters: readonly SemesterRow[];
+  /** 默认沿用当前学期的节次表 */
+  activeSemesterId: string | null;
   onChanged: () => void;
 }
 
-/** 新建学期：沿用原来「学期设置」卡里的折叠表单，成功后清空名称等待下一次新建。 */
-export function NewSemesterForm({ storage, userId, settings, onChanged }: NewSemesterFormProps) {
+/** 节次表选「默认节次」时的取值；学期 id 不会是它 */
+const DEFAULT_SLOTS = 'default';
+
+/** 新建学期：折叠表单，成功后清空名称等待下一次新建。 */
+export function NewSemesterForm({
+  storage,
+  userId,
+  settings,
+  semesters,
+  activeSemesterId,
+  onChanged,
+}: NewSemesterFormProps) {
   const [semesterName, setSemesterName] = useState('');
   const [semesterStart, setSemesterStart] = useState('');
   const [semesterWeeks, setSemesterWeeks] = useState(20);
+  /** 没选过为 null，跟随当前学期 */
+  const [pickedSlots, setPickedSlots] = useState<string | null>(null);
+  const slotsSource = semesters.find((row) => row.id === (pickedSlots ?? activeSemesterId));
   const { busy, run } = useAction();
 
   async function addSemester(): Promise<void> {
@@ -46,13 +63,16 @@ export function NewSemesterForm({ storage, userId, settings, onChanged }: NewSem
           startDate: semesterStart,
           totalWeeks: semesterWeeks,
           timeZone: settings.timeZone,
+          ...(slotsSource === undefined ? {} : { timeSlotsFrom: slotsSource.id }),
         });
         logInfo('timetable', '学期已新建', {
           name: semesterName.trim(),
           startDate: semesterStart,
           totalWeeks: semesterWeeks,
+          slotsFrom: slotsSource?.id ?? null,
         });
         setSemesterName('');
+        setPickedSlots(null);
         onChanged();
       },
     });
@@ -80,6 +100,25 @@ export function NewSemesterForm({ storage, userId, settings, onChanged }: NewSem
             onChange={(event) => setSemesterWeeks(Number(event.target.value))}
           />
         </Field>
+        {semesters.length > 0 && (
+          <Field label={semestersCopy.slotsLabel}>
+            <Select value={slotsSource?.id ?? DEFAULT_SLOTS} onValueChange={setPickedSlots}>
+              <SelectTrigger aria-label={semestersCopy.slotsLabel}>
+                <span className="truncate">
+                  {slotsSource === undefined ? semestersCopy.slotsDefault : semestersCopy.slotsFrom(slotsSource.name)}
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                {semesters.map((row) => (
+                  <SelectItem key={row.id} value={row.id}>
+                    {semestersCopy.slotsFrom(row.name)}
+                  </SelectItem>
+                ))}
+                <SelectItem value={DEFAULT_SLOTS}>{semestersCopy.slotsDefault}</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <Button variant="primary" size="sm" loading={busy} onClick={() => void addSemester()}>
           {semestersCopy.createButton}
         </Button>

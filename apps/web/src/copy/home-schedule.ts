@@ -54,6 +54,20 @@ export const scheduleCopy = {
   settingWorkday: '正在设为非假日…',
   workdaySet: '已设为非假日',
   workdayFailed: '设为非假日失败',
+  settingMakeup: '正在设置补课…',
+  makeupSet: (date: string, weekday: string) => `${date} 按${weekday}的课表上课`,
+  makeupSkipped: '已设为不补课',
+  makeupFailed: '设置补课失败',
+  makeupTitle: (weekday: string) => `按${weekday}的课表补课`,
+  makeupSkipTitle: '不补课',
+
+  /** 调休上班日提示 */
+  makeupPromptAria: '调休补课',
+  makeupPrompt: (date: string, reason: string) => `${date} ${reason}，补哪天的课？`,
+  makeupOption: (weekday: string, lessons: number) => `${weekday} · ${lessons === 0 ? '没课' : `${lessons} 次课`}`,
+  makeupSkip: '不补课',
+  makeupLater: '稍后',
+
   rangeTooLong: (max: number) => `请选择不超过 ${max} 天的连续日期`,
   settingRange: '正在设为连续假期…',
   rangeSet: (days: number) => `已把 ${days} 天设为假日`,

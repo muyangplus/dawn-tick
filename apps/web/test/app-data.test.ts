@@ -5,11 +5,13 @@ import {
   DEFAULT_SETTINGS,
   addDays,
   builtinHolidays,
+  builtinWorkdays,
   createCourse,
   createEvent,
   createReschedule,
   createSchedule,
   createSemester,
+  deleteEvent,
   dayOfWeek,
   formatDate,
   readSettings,
@@ -35,7 +37,10 @@ import {
   lessonShown,
   loadSemesterContext,
   weekDateOf,
+  windowDatesFrom,
 } from '../src/data.ts';
+import { writeDayKind } from '../src/screens/cards/day-kind.ts';
+import { eventRowOf } from './kit/app-data.ts';
 import { beforeEach } from 'node:test';
 import { freezeDate } from './kit/clock.ts';
 
@@ -233,19 +238,19 @@ test('默认窗口起点的纯函数：默认跳过周末，关掉后周末原�
   const saturday = '2026-10-17';
   const sunday = '2026-10-18';
   // I-05 起默认「不显示周末」：起点落在周末时顺延到下一个工作日
-  assert.equal(defaultWindowStart(saturday, DEFAULT_SETTINGS), '2026-10-19');
+  assert.equal(defaultWindowStart(saturday, DEFAULT_SETTINGS, undefined), '2026-10-19');
   assert.equal(
-    defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, hideWeekends: true }),
+    defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, hideWeekends: true }, undefined),
     '2026-10-19',
   );
   assert.equal(
-    defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, weekStartsToday: false }),
+    defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, weekStartsToday: false }, undefined),
     '2026-10-12',
   );
-  assert.equal(defaultWindowStart(sunday, { ...DEFAULT_SETTINGS, hideWeekends: true }), '2026-10-19');
-  assert.equal(resolveWindowStart('2026-10-16', { ...DEFAULT_SETTINGS, hideWeekends: true }), '2026-10-16');
+  assert.equal(defaultWindowStart(sunday, { ...DEFAULT_SETTINGS, hideWeekends: true }, undefined), '2026-10-19');
+  assert.equal(resolveWindowStart('2026-10-16', { ...DEFAULT_SETTINGS, hideWeekends: true }, undefined), '2026-10-16');
   // 关掉后周末保持原样，周末列才能出现
-  assert.equal(defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, hideWeekends: false }), saturday);
+  assert.equal(defaultWindowStart(saturday, { ...DEFAULT_SETTINGS, hideWeekends: false }, undefined), saturday);
   assert.equal(resolveWindowStart(sunday, { ...DEFAULT_SETTINGS, hideWeekends: false }), sunday);
 });
 
@@ -367,6 +372,116 @@ test('loadHolidays：内置节假日、手工假日与调休上班日合并', ()
   assert.equal(merged.workdays.includes(builtin), true);
   // 调休上班日按升序
   assert.deepEqual(merged.workdays, [...merged.workdays].sort());
+});
+
+test('loadHolidays：补课日盖过内置假日，记过判定的调休上班日不再列出', () => {
+  const empty = loadHolidays([]);
+  assert.deepEqual([...empty.makeupDays], []);
+  assert.deepEqual(empty.undecidedWorkdays, builtinWorkdays());
+
+  const undecidedAfter = (type: EventRow['type'], date: string): string[] =>
+    loadHolidays([eventRowOf({ type, on_date: date, as_day_of_week: type === 'makeup' ? 4 : null })]).undecidedWorkdays;
+  for (const type of ['holiday', 'workday', 'makeup'] as const) {
+    assert.deepEqual(undecidedAfter(type, '2026-10-10'), empty.undecidedWorkdays.filter((date) => date !== '2026-10-10'), type);
+  }
+  // 当天的待办不算判定；别的日子的判定不影响
+  assert.deepEqual(undecidedAfter('todo', '2026-10-10'), empty.undecidedWorkdays);
+  assert.deepEqual(undecidedAfter('makeup', '2026-10-11'), empty.undecidedWorkdays);
+
+  // 国庆假期里补课：当天不再算假日
+  const covered = loadHolidays([eventRowOf({ type: 'makeup', on_date: '2026-10-06', as_day_of_week: 4 })]);
+  assert.deepEqual([...covered.makeupDays], [['2026-10-06', 4]]);
+  assert.equal(covered.holidayDates.has('2026-10-06'), false);
+  assert.equal(covered.holidayLabels.has('2026-10-06'), false);
+  assert.equal(covered.holidayDates.has('2026-10-05'), true);
+});
+
+test('windowDatesFrom：隐藏周末时补课日另占一列，工作日列数不变', () => {
+  const makeupDays = new Set(['2026-10-10', '2026-10-18']);
+  const from = (start: string, days: number, hideWeekends = true): string[] =>
+    windowDatesFrom(start, { days, hideWeekends, makeupDays });
+  // 窗口中间的补课日
+  assert.deepEqual(from('2026-10-08', 5), [
+    '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-12', '2026-10-13', '2026-10-14',
+  ]);
+  // 紧跟在最后一个工作日后面的周六、周日
+  assert.deepEqual(from('2026-10-09', 1), ['2026-10-09', '2026-10-10']);
+  assert.deepEqual(from('2026-10-16', 1), ['2026-10-16', '2026-10-18']);
+  // 从补课日开始
+  assert.deepEqual(from('2026-10-10', 1), ['2026-10-10', '2026-10-12']);
+  // 最后一个工作日不在周五时不会带上后面的补课日
+  assert.deepEqual(from('2026-10-07', 2), ['2026-10-07', '2026-10-08']);
+  // 不隐藏周末：连续取满天数，不多一列
+  assert.deepEqual(from('2026-10-08', 5, false), [
+    '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12',
+  ]);
+  // 没有补课日
+  assert.deepEqual(windowDatesFrom('2026-10-09', { days: 2, hideWeekends: true }), ['2026-10-09', '2026-10-12']);
+});
+
+test('loadSemesterContext：今天是补课的周六时窗口从今天开始', () => {
+  const context = loadSemesterContext({
+    semester: semesterRow('2026-09-07'),
+    today: '2026-10-10',
+    settings: { ...DEFAULT_SETTINGS, viewDays: 5, hideWeekends: true },
+    makeupDays: new Map([['2026-10-10', 4]]),
+  });
+  assert.equal(context.windowStart, '2026-10-10');
+  assert.deepEqual(context.windowDates, [
+    '2026-10-10', '2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16',
+  ]);
+  assert.deepEqual(context.weekOfDay, [5, 6, 6, 6, 6, 6]);
+});
+
+test('写入补课后课表与时间线都有补的课，删除后恢复', async (t) => {
+  t.mock.timers.setTime(Date.UTC(2026, 9, 8, 1, 0, 0));
+  const storage = await open('flow-makeup');
+  const semester = await createSemester(storage, {
+    userId: USER_ID,
+    name: '补课学期',
+    startDate: '2026-09-07',
+    totalWeeks: 20,
+    timeZone: TIME_ZONE,
+  });
+  const semesterId = String(semester['id']);
+  for (const [name, dow] of [['高等数学', 4], ['艺术鉴赏', 6]] as const) {
+    const course = await createCourse(storage, { semesterId, name });
+    await createSchedule(storage, {
+      courseId: String(course['id']),
+      dayOfWeek: dow,
+      periodStart: 1,
+      periodEnd: 2,
+      weeks: [5],
+    });
+  }
+  const date = '2026-10-10';
+  const settings = { ...DEFAULT_SETTINGS, viewDays: 5, hideWeekends: true };
+  const view = async () => {
+    const data = await loadAppData(storage, settings, { windowStart: '2026-10-05' });
+    return {
+      undecided: data.undecidedWorkdays.includes(date),
+      makeup: data.makeupDays.get(date),
+      columns: data.windowDates.length,
+      lessons: (data.lessonsByDate.get(date) ?? []).map((item) => item.courseName),
+      grid: (data.grid.get(`${date}:1`) ?? []).map((item) => item.name),
+    };
+  };
+  const before = { undecided: true, makeup: undefined, columns: 5, lessons: ['艺术鉴赏'], grid: [] };
+  assert.deepEqual(await view(), before);
+
+  await writeDayKind(storage, { semesterId, dates: [date], type: 'makeup', title: '按周四的课表补课', asDayOfWeek: 4 });
+  assert.deepEqual(await view(), {
+    undecided: false,
+    makeup: 4,
+    columns: 6,
+    lessons: ['高等数学'],
+    grid: ['高等数学'],
+  });
+
+  const record = (await storage.collection<EventRow>('events').getAll()).find((row) => row.on_date === date);
+  assert.ok(record !== undefined);
+  await deleteEvent(storage, record.id);
+  assert.deepEqual(await view(), before);
 });
 
 test('buildGrid：主课次、停课、调课落点、虚线与实验各就各位', async () => {

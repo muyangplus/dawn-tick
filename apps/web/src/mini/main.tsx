@@ -178,7 +178,7 @@ function Mini() {
   const tomorrowEnabled = settings?.tomorrowPreview !== false;
   // 「始终不显示周末」时预告看下一个工作日：周五看周一，不显示周末
   const tomorrowDate = data === null ? '' : addDays(data.today, 1);
-  const previewDate = data === null ? '' : previewDateFor(data.today, settings?.hideWeekends === true);
+  const previewDate = data === null ? '' : previewDateFor(data.today, settings?.hideWeekends === true, data.makeupDays);
   const previewLessons =
     data === null || previewDate === tomorrowDate
       ? tomorrowLessons

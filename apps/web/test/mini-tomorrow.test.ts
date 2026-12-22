@@ -16,6 +16,14 @@ test('预告日期：默认明天，不显示周末时顺延到下一个工作�
   assert.equal(previewDateFor('2026-10-16', false), '2026-10-17');
 });
 
+test('预告日期：明天是补课的周末时不顺延', () => {
+  const makeupDays = new Map([['2026-10-10', 4]]);
+  assert.equal(previewDateFor('2026-10-09', true, makeupDays), '2026-10-10');
+  assert.equal(previewDateFor('2026-10-10', true, makeupDays), '2026-10-12');
+  assert.equal(previewDateFor('2026-10-16', true, makeupDays), '2026-10-19');
+  assert.equal(previewDateFor('2026-10-10', false, makeupDays), '2026-10-11');
+});
+
 test('预告判定：开关、课数与今天的课都上完才显示', () => {
   const base = { enabled: true, todayEnds: [100, 200], tomorrowCount: 1, now: 300 };
   assert.equal(shouldShowTomorrow(base), true);

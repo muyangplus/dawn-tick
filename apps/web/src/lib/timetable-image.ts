@@ -1,5 +1,5 @@
-import { WEEKDAY_LABELS, addDays, dayOfWeek, isWeekend, weekOfDate, type AppSettings } from '@dawn-tick/core';
-import { lessonShown, type AppData, type LessonCell } from '../data.ts';
+import { WEEKDAY_LABELS, dayOfWeek, weekOfDate, type AppSettings } from '@dawn-tick/core';
+import { lessonShown, windowDatesFrom, type AppData, type LessonCell } from '../data.ts';
 import {
   FONT_FAMILY,
   PRESETS,
@@ -79,18 +79,6 @@ export interface TimetableImageModel {
   tokens: ColorTokens;
 }
 
-/** 导出的列日期：从 weekStart 起按视图天数取，跳过周末，与课表窗口口径一致。 */
-function windowDates(weekStartDate: string, settings: AppSettings): string[] {
-  const days = Math.max(1, Math.min(7, settings.viewDays));
-  const dates: string[] = [];
-  for (let offset = 0; dates.length < days && offset < days * 3 + 7; offset += 1) {
-    const date = addDays(weekStartDate, offset);
-    if (settings.hideWeekends && isWeekend(date)) continue;
-    dates.push(date);
-  }
-  return dates;
-}
-
 /** 非法的课程色值退回主题主色，避免导入数据里的脏色值让整页绘制失败。 */
 function safeColor(color: string, fallback: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim().toUpperCase() : fallback;
@@ -112,7 +100,11 @@ export function buildTimetableImageModel(input: {
 }): TimetableImageModel {
   const { data, settings, weekStart } = input;
   const tokens = resolveTokens(settings.themePreset, 'light');
-  const dates = windowDates(weekStart, settings);
+  const dates = windowDatesFrom(weekStart, {
+    days: Math.max(1, Math.min(7, settings.viewDays)),
+    hideWeekends: settings.hideWeekends,
+    makeupDays: data.makeupDays,
+  });
   const semester = data.semester;
   const rowCount = data.slots.length;
   const columnWidth = (TIMETABLE_IMAGE_WIDTH - PADDING * 2 - AXIS_WIDTH) / Math.max(1, dates.length);
