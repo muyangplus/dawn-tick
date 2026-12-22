@@ -12,6 +12,7 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
+  GITHUB_MIRRORS,
   listTimeSlots,
   maskToWeeks,
   setPresetOverride,
@@ -3490,12 +3491,29 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       rollbackButton?.textContent?.trim() ?? '(无)',
     );
 
-    // GitHub 镜像：只在桌面与安卓端显示，非法地址就地报错且不落库
+    // GitHub 镜像：只在桌面与安卓端显示；直连、内置镜像、自定义地址三选一，非法地址就地报错且不落库
     const mirrorStore = await openIndexedDbStorage();
+    const mirrorSelect = (): HTMLElement | null =>
+      view.container.querySelector<HTMLElement>('[data-role="github-mirror-select"]');
+    const mirrorChoice = (): string => (mirrorSelect()?.textContent ?? '').trim();
     const mirrorInput = (): HTMLInputElement | null =>
       view.container.querySelector<HTMLInputElement>('[data-role="github-mirror"]');
     const mirrorAlert = (): string =>
       document.getElementById(`${mirrorInput()?.id ?? ''}-error`)?.textContent?.trim() ?? '';
+    const storedMirror = async (): Promise<string> => (await mirrorStore.readMeta('github_mirror')) ?? '';
+    const mirrorState = async (): Promise<string> =>
+      `选中=${mirrorChoice() || '(无)'} 输入框=${mirrorInput()?.value ?? '(无)'} 提示=${mirrorAlert() || '(无)'} 落库=${(await storedMirror()) || '(空)'}`;
+    /** 打开下拉点中文字完全一致的一项，等保存与重载结束 */
+    const chooseMirror = async (label: string): Promise<boolean> => {
+      mirrorSelect()?.click();
+      await flush(8);
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => (item.textContent ?? '').trim() === label,
+      );
+      option?.click();
+      await flush(16);
+      return option !== undefined;
+    };
     const enterMirror = async (value: string): Promise<void> => {
       const box = mirrorInput();
       if (box === null) return;
@@ -3504,23 +3522,86 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       blurInput(box);
       await flush(16);
     };
+    const { githubMirrorDirect, githubMirrorCustom } = updateSettingsCopy;
+    const firstMirror = GITHUB_MIRRORS[0] ?? '';
+    const lastMirror = GITHUB_MIRRORS.at(-1) ?? '';
+    const mirrorHost = (mirror: string): string => new URL(mirror).host;
+
+    check(
+      'GitHub 镜像默认直连，不显示地址输入框',
+      mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      await mirrorState(),
+    );
+
+    const pickedListed = await chooseMirror(mirrorHost(firstMirror));
+    check(
+      '选内置 GitHub 镜像后直接保存，不显示地址输入框',
+      pickedListed &&
+        mirrorChoice() === mirrorHost(firstMirror) &&
+        mirrorInput() === null &&
+        (await storedMirror()) === firstMirror,
+      await mirrorState(),
+    );
+
+    const pickedCustom = await chooseMirror(githubMirrorCustom);
+    check(
+      'GitHub 镜像从内置改选「自定义地址」后，输入框里是正在用的地址',
+      pickedCustom && mirrorChoice() === githubMirrorCustom && mirrorInput()?.value === firstMirror && mirrorAlert() === '',
+      await mirrorState(),
+    );
+
     await enterMirror('http://mirror.example.com');
-    const storedInvalid = (await mirrorStore.readMeta('github_mirror')) ?? '';
     check(
       'GitHub 镜像填 http 地址时显示错误且不保存',
-      mirrorAlert().includes('https://') && storedInvalid === '' && mirrorInput()?.value === 'http://mirror.example.com',
-      `提示=${mirrorAlert() || '(无)'} 落库=${storedInvalid || '(无)'}`,
+      mirrorAlert().includes('https://') &&
+        mirrorInput()?.value === 'http://mirror.example.com' &&
+        (await storedMirror()) === firstMirror,
+      await mirrorState(),
     );
+
     await enterMirror('https://mirror.example.com/');
-    const mirrorSaved = await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
-    const storedMirror = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
     check(
-      'GitHub 镜像填 https 地址后规范化保存，错误消失',
-      mirrorSaved && storedMirror === 'https://mirror.example.com' && mirrorAlert() === '',
-      `提示=${mirrorAlert() || '(无)'} 落库=${storedMirror || '(无)'}`,
+      'GitHub 镜像填 https 地址后规范化保存，错误消失，仍显示为自定义',
+      mirrorChoice() === githubMirrorCustom &&
+        mirrorInput()?.value === 'https://mirror.example.com' &&
+        mirrorAlert() === '' &&
+        (await storedMirror()) === 'https://mirror.example.com',
+      await mirrorState(),
     );
-    await enterMirror('');
-    await waitFor(() => mirrorInput()?.value === '', 40);
+
+    // 输入框卸载时会补存草稿，非法草稿不能盖掉刚选的内置镜像
+    await enterMirror('http://draft.example.com');
+    const draftKept = mirrorInput()?.value === 'http://draft.example.com' && mirrorAlert() !== '';
+    const pickedOverDraft = await chooseMirror(mirrorHost(lastMirror));
+    check(
+      '留着非法草稿切到内置 GitHub 镜像，保存的是内置镜像',
+      draftKept &&
+        pickedOverDraft &&
+        mirrorChoice() === mirrorHost(lastMirror) &&
+        mirrorInput() === null &&
+        (await storedMirror()) === lastMirror,
+      `草稿=${draftKept} ${await mirrorState()}`,
+    );
+
+    // 合法草稿还没离开输入框就改选，同样以改选的为准
+    await chooseMirror(githubMirrorCustom);
+    const unsavedBox = mirrorInput();
+    if (unsavedBox !== null) setInputValue(unsavedBox, 'https://unsaved.example.com');
+    await flush(6);
+    await chooseMirror(mirrorHost(firstMirror));
+    check(
+      '合法草稿未保存时切到内置 GitHub 镜像，保存的是内置镜像',
+      unsavedBox !== null && mirrorChoice() === mirrorHost(firstMirror) && (await storedMirror()) === firstMirror,
+      await mirrorState(),
+    );
+
+    const pickedDirect = await chooseMirror(githubMirrorDirect);
+    check(
+      'GitHub 镜像选直连后清空已存地址',
+      pickedDirect && mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      await mirrorState(),
+    );
     updatePrimary?.click();
     await waitFor(() => updateTaskSnapshot().status === 'failed', 40);
     await flush(6);

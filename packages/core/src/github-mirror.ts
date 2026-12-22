@@ -20,3 +20,6 @@ export function checkGithubMirror(value: string): string | null {
   if (/[?#\s\\]/.test(mirror)) return '镜像地址不能带空格、? 或 #';
   return null;
 }
+
+/** 设置里可直接选的国内镜像，顺序即显示顺序。收录条件见 `docs/release/distribution.md`。 */
+export const GITHUB_MIRRORS: readonly string[] = ['https://gh-proxy.com'];

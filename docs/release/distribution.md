@@ -69,10 +69,18 @@ node tools/release/publish-assets.mjs --dry-run
 
 ## GitHub 镜像加速
 
-「设置 → 设备与同步 → 更新」可填写镜像地址，只作用于 GitHub 源，默认留空并直连。网页版不提供此项。
+「设备与同步 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。网页版不提供此项。
+
+内置列表是 `packages/core/src/github-mirror.ts` 的 `GITHUB_MIRRORS`。收录前在国内网络直连实测，以下几项都要通过：
+
+- 能取到产物仓库的 `version.signed.json`，内容与原文一致。
+- 能下载产物仓库与 GitHub Release 的安装包，SHA-256 一致。
+- 支持分片下载，或在不支持时返回完整文件。
+
+设置里保存的是地址，移除内置项后，已选它的用户按自定义地址继续使用。
 
 - 镜像需要支持 `<镜像地址>/https://raw.githubusercontent.com/…` 这种写法。
-- 地址只接受 `https`，不能带用户名、密码、查询串或片段。
+- 自定义地址只接受 `https`，不能带用户名、密码、查询串或片段。
 - 更新清单与安装包经过镜像。GitHub API、`SHA256SUMS.txt` 与预设始终直连。
 
 镜像由第三方运营，应用不信任它返回的内容：
