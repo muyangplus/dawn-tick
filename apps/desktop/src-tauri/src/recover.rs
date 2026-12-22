@@ -144,9 +144,10 @@ mod tests {
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true);
-        let pool = sqlx::SqlitePool::connect_with(options).await.expect("建库");
-        sqlx::query(sql).execute(&pool).await.expect("执行 SQL");
-        pool.close().await;
+        use sqlx::Connection as _;
+        let mut conn = sqlx::SqliteConnection::connect_with(&options).await.expect("建库");
+        sqlx::query(sql).execute(&mut conn).await.expect("执行 SQL");
+        conn.close().await.expect("关闭样本库");
     }
 
     /// 空文件、损坏文件都不参与挑选；健康快照里取名字最新的。
