@@ -65,3 +65,27 @@ test('临时回退期间写操作被拦截且提示只读，读操作照常', as
     (cause: unknown) => cause instanceof ReadOnlyStorageError,
   );
 });
+
+test('D2 目标已有数据库：先返回待选择且不当作失败，选定后带着选择再存', async (t) => {
+  const calls: Array<{ command: string; args: unknown }> = [];
+  const scope = globalThis as { __TAURI_INTERNALS__?: unknown; window?: unknown };
+  scope.__TAURI_INTERNALS__ = {
+    invoke: async (command: string, args: { existing: string | null }) => {
+      if (command === 'set_storage_path') calls.push({ command, args });
+      return { dir: 'D:\\dt-data', needsChoice: args.existing === null };
+    },
+  };
+  scope.window = scope;
+  t.after(() => {
+    delete scope.__TAURI_INTERNALS__;
+    delete scope.window;
+  });
+  const asked = await saveStoragePath('D:\\dt-data');
+  assert.equal(asked.error, null);
+  assert.equal(asked.info?.needsChoice, true);
+  assert.equal((await saveStoragePath('D:\\dt-data', 'replace')).info?.needsChoice, false);
+  assert.deepEqual(calls, [
+    { command: 'set_storage_path', args: { path: 'D:\\dt-data', existing: null } },
+    { command: 'set_storage_path', args: { path: 'D:\\dt-data', existing: 'replace' } },
+  ]);
+});
