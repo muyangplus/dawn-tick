@@ -1,16 +1,21 @@
 import {
+  aiConfigProblem,
   createOpenAiCompatibleClient,
+  listAiModels,
   readSettings,
   type AiClient,
   type AiFetch,
+  type AiGetFetch,
   type Storage,
 } from '@dawn-tick/core';
 import { pluginStreamFetch } from './ai-stream.ts';
-import { isAndroidApp, supportsNativeHttp } from './capabilities.ts';
-import { AI_API_KEY_META_KEY, readStoredSecret } from './credentials.ts';
+import { isAndroidApp, isWebApp, supportsNativeHttp } from './capabilities.ts';
+import { readAiKey } from './ai-key.ts';
+import { errorMessage } from './errors.ts';
 import { logWarn } from '../log.ts';
 import { loadPlugin, PLUGIN_NAMES, type AiStreamPlugin } from './plugins.ts';
 import { desktopHttpFetch } from './update-fetch.ts';
+import { providerOf } from './ai-providers.ts';
 import { aiCopy } from '../copy/settings-ai.ts';
 
 let androidFetch: Promise<AiFetch> | null = null;
@@ -33,6 +38,17 @@ export function aiFetch(): AiFetch {
   return globalThis.fetch as unknown as AiFetch;
 }
 
+/** 连不上服务时浏览器只给「Failed to fetch」：换成能照着排查的说明，取消照旧抛出。 */
+async function reachable<T>(signal: AbortSignal | undefined, task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (cause: unknown) {
+    if (signal?.aborted === true || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
+    logWarn('app', 'AI 服务连接失败', { message: errorMessage(cause) });
+    throw new Error(isWebApp() ? aiCopy.unreachableWeb : aiCopy.unreachable(errorMessage(cause)));
+  }
+}
+
 /** 测试注入：替换真实客户端。 */
 let injected: AiClient | undefined;
 
@@ -44,10 +60,27 @@ export function setAiClientForTests(client: AiClient | undefined): void {
 export async function loadAiClient(storage: Storage): Promise<AiClient> {
   if (injected !== undefined) return injected;
   const settings = await readSettings(storage);
-  const secret = await readStoredSecret(storage, AI_API_KEY_META_KEY);
-  if (secret.state === 'error') throw new Error(secret.message ?? aiCopy.keyUnreadable);
-  return createOpenAiCompatibleClient(
-    { baseUrl: settings.aiBaseUrl, model: settings.aiModel, apiKey: secret.password },
-    aiFetch(),
-  );
+  const config = { baseUrl: settings.aiBaseUrl, model: settings.aiModel, apiKey: await usableKey(storage, settings.aiBaseUrl) };
+  const problem = aiConfigProblem(config);
+  if (problem !== null) throw new Error(problem);
+  const send = aiFetch();
+  return createOpenAiCompatibleClient(config, (input, init) => reachable(init.signal, () => send(input, init)));
+}
+
+/** 能发给这个地址的密钥；读不出来或属于别的服务时说明原因。 */
+async function usableKey(storage: Storage, baseUrl: string): Promise<string> {
+  const { secret, usable, foreignOrigin } = await readAiKey(storage, baseUrl);
+  if (secret.state === 'error') throw new Error(aiCopy.keyUnreadable);
+  if (usable === '' && providerOf(baseUrl)?.needsKey === true) {
+    throw new Error(foreignOrigin === null ? aiCopy.keyMissing : aiCopy.keyForeign(foreignOrigin));
+  }
+  return usable;
+}
+
+/** 读取服务提供的模型名称。 */
+export async function loadAiModels(storage: Storage, baseUrl: string, signal?: AbortSignal): Promise<string[]> {
+  const apiKey = await usableKey(storage, baseUrl);
+  // 安卓的流式插件只发 POST，GET 走 CapacitorHttp 接管的全局 fetch
+  const send = (supportsNativeHttp() ? desktopHttpFetch : globalThis.fetch) as unknown as AiGetFetch;
+  return listAiModels({ baseUrl, apiKey }, (input, init) => reachable(init.signal, () => send(input, init)), signal);
 }
