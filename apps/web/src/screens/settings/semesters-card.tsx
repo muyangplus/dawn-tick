@@ -104,7 +104,14 @@ export function SemestersCard({
           ))}
         </ul>
       )}
-      <NewSemesterForm storage={storage} userId={userId} settings={settings} onChanged={onChanged} />
+      <NewSemesterForm
+        storage={storage}
+        userId={userId}
+        settings={settings}
+        semesters={semesters}
+        activeSemesterId={activeSemesterId}
+        onChanged={onChanged}
+      />
       {activeSemesterId !== null && (
         <CourseManager
           storage={storage}
