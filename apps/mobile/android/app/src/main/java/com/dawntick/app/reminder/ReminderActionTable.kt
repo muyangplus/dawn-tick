@@ -18,6 +18,12 @@ internal object ReminderActionTable {
     const val SNOOZE_MINUTES = 10L
     const val MUTE_MINUTES = 60L
 
+    /** 开机后补投的时间窗：更早错过的提醒不再弹出。 */
+    const val BOOT_GRACE_MS = 15 * 60_000L
+
+    /** 到点后动作仍有效的时长，与 TS `ACTION_KEEP_MS` 一致。 */
+    const val ACTION_KEEP_MS = 2 * 60 * 60_000L
+
     private val CLASS_ACTIONS = listOf(SNOOZE, MUTE)
     private val EVENT_ACTIONS = listOf(SNOOZE, DONE, MUTE)
 

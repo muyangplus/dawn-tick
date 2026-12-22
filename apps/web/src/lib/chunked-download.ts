@@ -1,4 +1,3 @@
-import { withTimeout } from './timeout.ts';
 import { appUpdateCopy } from '../copy/app-update.ts';
 /**
  * 并发分片下载引擎（HTTP Range）：把一个安装包切成若干片并发拉取，按序拼接后交给校验。
@@ -18,6 +17,11 @@ export const MAX_CHUNK_CONCURRENCY = 6;
 export const MIN_CHUNK_BYTES = 256 * 1024;
 /** 单片重试 2 次，退避 300ms / 900ms：先躲过一次连接抖动，再躲过一小段拥塞。 */
 export const CHUNK_RETRY_DELAYS_MS: readonly number[] = [300, 900];
+/** 等响应头的上限；读数据时改为「多久没收到字节」，慢速网络只要还在传就不断开。 */
+export const RESPONSE_TIMEOUT_MS = 30_000;
+export const IDLE_TIMEOUT_MS = 30_000;
+/** 读不到流的平台只能整包等，没有「收到字节」可看，给一个总上限。 */
+const WHOLE_BODY_TIMEOUT_MS = 180_000;
 
 /** 聚合后的下载进度：百分比、速度与剩余时间都由已收字节与耗时算出，界面只读这里。 */
 export interface DownloadProgress {
@@ -149,40 +153,118 @@ function normalizeHeaderTotal(value: string | null | undefined): number | null {
   return normalizeTotal(Number(value));
 }
 
-/** 读响应体：逐块回调字节数；取消时先关流，正卡在 `read()` 上的请求也能立刻结束。 */
-async function readBody(
-  response: Response,
-  onBytes: (bytes: number) => void,
-  signal: AbortSignal | undefined,
-): Promise<Uint8Array> {
+/**
+ * 一次请求的生命周期：外层取消或超时都会中止底层请求，放弃的请求不再占连接、也不再计进度。
+ * `within` 给一步操作限时；到点即中止并以 `message` 失败。
+ */
+class Attempt {
+  private readonly controller = new AbortController();
+  private readonly outer: AbortSignal | undefined;
+  private readonly onOuterAbort = (): void => this.controller.abort();
+
+  constructor(outer: AbortSignal | undefined) {
+    this.outer = outer;
+    if (outer?.aborted === true) this.controller.abort();
+    else outer?.addEventListener('abort', this.onOuterAbort, { once: true });
+  }
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  within<T>(task: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      if (isCancelled(this.outer)) {
+        task.catch(() => undefined);
+        reject(cancelled());
+        return;
+      }
+      const timer = setTimeout(() => {
+        reject(new Error(message));
+        this.controller.abort();
+      }, timeoutMs);
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        reject(cancelled());
+      };
+      this.outer?.addEventListener('abort', onAbort, { once: true });
+      const settle = (): void => {
+        clearTimeout(timer);
+        this.outer?.removeEventListener('abort', onAbort);
+      };
+      task.then(
+        (value) => {
+          settle();
+          resolve(value);
+        },
+        (cause: unknown) => {
+          settle();
+          reject(cause);
+        },
+      );
+    });
+  }
+
+  abort(): void {
+    this.controller.abort();
+  }
+
+  /** 不再跟随外层信号；请求已读完或已中止后调用。 */
+  release(): void {
+    this.outer?.removeEventListener('abort', this.onOuterAbort);
+  }
+}
+
+/** 发请求并限时等响应头；超时后才到的响应直接丢弃。 */
+async function openResponse(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  attempt: Attempt,
+  timeoutMessage: string,
+): Promise<Response> {
+  let abandoned = false;
+  const task = fetchImpl(url, { ...init, signal: attempt.signal });
+  void task.then(
+    (response) => {
+      if (abandoned) discardResponse(response);
+    },
+    () => undefined,
+  );
+  try {
+    return await attempt.within(task, RESPONSE_TIMEOUT_MS, timeoutMessage);
+  } catch (cause: unknown) {
+    abandoned = true;
+    throw cause;
+  }
+}
+
+/** 读响应体：逐块回调字节数，超过 `IDLE_TIMEOUT_MS` 没有新字节即失败；取消或失败都会关流。 */
+async function readBody(response: Response, onBytes: (bytes: number) => void, attempt: Attempt): Promise<Uint8Array> {
   const reader =
     response.body !== null && typeof response.body?.getReader === 'function' ? response.body.getReader() : null;
   if (reader === null) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (isCancelled(signal)) throw cancelled();
+    const bytes = new Uint8Array(
+      await attempt.within(response.arrayBuffer(), WHOLE_BODY_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout),
+    );
     onBytes(bytes.length);
     return bytes;
   }
   const chunks: Uint8Array[] = [];
   let received = 0;
-  const onAbort = (): void => {
-    void reader.cancel().catch(() => undefined);
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
   try {
     for (;;) {
-      if (isCancelled(signal)) throw cancelled();
-      const { done, value } = await reader.read();
+      const { done, value } = await attempt.within(reader.read(), IDLE_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout);
       if (done) break;
       if (value === undefined) continue;
       chunks.push(value);
       received += value.length;
       onBytes(value.length);
     }
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
+  } catch (cause: unknown) {
+    void reader.cancel().catch(() => undefined);
+    throw cause;
   }
-  if (isCancelled(signal)) throw cancelled();
   const bytes = new Uint8Array(received);
   let offset = 0;
   for (const chunk of chunks) {
@@ -198,6 +280,13 @@ interface RangeRead {
   bytes: Uint8Array;
 }
 
+/** 服务器忽略 Range 的整包响应：连同它的请求一起交给单流读取，读完由接手方释放。 */
+interface FullRead {
+  kind: 'full';
+  response: Response;
+  attempt: Attempt;
+}
+
 /** 发一次 Range 请求；服务器忽略 Range 返回 200 时把整个响应当单流交回调用方。 */
 async function fetchRange(
   fetchImpl: typeof fetch,
@@ -205,24 +294,27 @@ async function fetchRange(
   range: ChunkRange,
   signal: AbortSignal | undefined,
   onBytes: (bytes: number) => void,
-): Promise<RangeRead | { kind: 'full'; response: Response }> {
+): Promise<RangeRead | FullRead> {
   const headers = new Headers({ range: `bytes=${range.start}-${range.end}` });
-  // 分片请求卡住（原生 HTTP/代理不回调）时不能让整次下载悬着：30s 超时交给重试
-  const response = await withTimeout(
-    fetchImpl(url, signal === undefined ? { headers } : { headers, signal }),
-    30_000,
-    appUpdateCopy.download.chunkTimeout,
-  );
-  if (isCancelled(signal)) throw cancelled();
-  // 200 = 服务器（或中间代理）忽略了 Range：这是「不支持分片」的可靠信号。
-  // 206 即使没带 `Accept-Ranges: bytes` 也证明按范围返回了局部内容，按支持处理。
-  if (response.status === 200) return { kind: 'full', response };
-  if (response.status !== 206) {
-    discardResponse(response);
-    throw new Error(appUpdateCopy.download.httpStatus(response.status));
+  const attempt = new Attempt(signal);
+  let handedOver = false;
+  try {
+    // 分片请求卡住（原生 HTTP/代理不回调）时不能让整次下载悬着：超时交给重试
+    const response = await openResponse(fetchImpl, url, { headers }, attempt, appUpdateCopy.download.chunkTimeout);
+    // 200 = 服务器（或中间代理）忽略了 Range：这是「不支持分片」的可靠信号。
+    // 206 即使没带 `Accept-Ranges: bytes` 也证明按范围返回了局部内容，按支持处理。
+    if (response.status === 200) {
+      handedOver = true;
+      return { kind: 'full', response, attempt };
+    }
+    if (response.status !== 206) {
+      discardResponse(response);
+      throw new Error(appUpdateCopy.download.httpStatus(response.status));
+    }
+    return { kind: 'partial', bytes: await readBody(response, onBytes, attempt) };
+  } finally {
+    if (!handedOver) attempt.release();
   }
-  const bytes = await withTimeout(readBody(response, onBytes, signal), 180_000, appUpdateCopy.download.bodyTimeout);
-  return { kind: 'partial', bytes };
 }
 
 interface EngineContext {
@@ -237,7 +329,7 @@ async function fetchRangeWithRetry(
   fetchImpl: typeof fetch,
   range: ChunkRange,
   context: EngineContext,
-): Promise<RangeRead | { kind: 'full'; response: Response }> {
+): Promise<RangeRead | FullRead> {
   for (let attempt = 0; ; attempt += 1) {
     let attemptBytes = 0;
     try {
@@ -267,38 +359,27 @@ async function downloadSingleStream(
   declaredTotal: number | null,
   startedAt: number,
 ): Promise<Uint8Array> {
-  const response = await withTimeout(
-    fetchImpl(request.url, request.signal === undefined ? {} : { signal: request.signal }),
-    30_000,
-    appUpdateCopy.download.requestTimeout,
-  );
-  if (isCancelled(request.signal)) throw cancelled();
-  if (!response.ok) throw new Error(appUpdateCopy.download.httpStatus(response.status));
-  const headerTotal = normalizeHeaderTotal(response.headers?.get('content-length'));
-  const total = declaredTotal ?? headerTotal;
-  const now = request.now ?? defaultNow;
-  let received = 0;
-  const bytes = await readBody(
-    response,
-    (size) => {
-      received += size;
-      request.onProgress?.(progressOf(received, total, Math.max(0, now() - startedAt)));
-    },
-    request.signal,
-  );
-  // 收尾补一次：既让进度到 100%，也把 content-length 缺失时的总长补齐
-  request.onProgress?.(progressOf(bytes.length, total ?? bytes.length, Math.max(0, now() - startedAt)));
-  return bytes;
+  const attempt = new Attempt(request.signal);
+  try {
+    const response = await openResponse(fetchImpl, request.url, {}, attempt, appUpdateCopy.download.requestTimeout);
+    return await readFullResponse(request, response, attempt, declaredTotal, startedAt);
+  } finally {
+    attempt.release();
+  }
 }
 
-/** 把服务器忽略 Range 时返回的 200 响应当作单流消费：分片探测阶段已经浪费的字节不计入进度。 */
-async function consumeFullResponse(
+/** 整包响应的读取与进度；分片探测阶段已经浪费的字节不计入进度。 */
+async function readFullResponse(
   request: ChunkedDownloadRequest,
   response: Response,
+  attempt: Attempt,
   declaredTotal: number | null,
   startedAt: number,
 ): Promise<Uint8Array> {
-  if (!response.ok) throw new Error(appUpdateCopy.download.httpStatus(response.status));
+  if (!response.ok) {
+    discardResponse(response);
+    throw new Error(appUpdateCopy.download.httpStatus(response.status));
+  }
   const headerTotal = normalizeHeaderTotal(response.headers?.get('content-length'));
   const total = declaredTotal ?? headerTotal;
   const now = request.now ?? defaultNow;
@@ -309,8 +390,9 @@ async function consumeFullResponse(
       received += size;
       request.onProgress?.(progressOf(received, total, Math.max(0, now() - startedAt)));
     },
-    request.signal,
+    attempt,
   );
+  // 收尾补一次：既让进度到 100%，也把 content-length 缺失时的总长补齐
   request.onProgress?.(progressOf(bytes.length, total ?? bytes.length, Math.max(0, now() - startedAt)));
   return bytes;
 }
@@ -377,7 +459,11 @@ export async function downloadChunked(request: ChunkedDownloadRequest): Promise<
   const probe = await fetchRangeWithRetry(fetchImpl, first, context);
   if (probe.kind === 'full') {
     // 常见的不支持 Range 场景：探测片就返回 200，直接消费这个响应，进度与总长都不丢。
-    return consumeFullResponse(request, probe.response, total, startedAt);
+    try {
+      return await readFullResponse(request, probe.response, probe.attempt, total, startedAt);
+    } finally {
+      probe.attempt.release();
+    }
   }
   parts[first.index] = probe.bytes;
 
@@ -385,6 +471,8 @@ export async function downloadChunked(request: ChunkedDownloadRequest): Promise<
     const outcome = await fetchRangeWithRetry(fetchImpl, chunk, context);
     if (outcome.kind === 'full') {
       discardResponse(outcome.response);
+      outcome.attempt.abort();
+      outcome.attempt.release();
       throw new RangeUnsupportedError();
     }
     parts[chunk.index] = outcome.bytes;

@@ -245,8 +245,11 @@ export interface ReminderActionsPlugin {
   }): Promise<void>;
   /** 取消一条提醒：闹钟与已展示的通知一起清掉。 */
   cancel(options: { id: number }): Promise<void>;
-  /** 持久化里的全部提醒（含已展示的），供前端对账；调用方按 `at` 过滤未到点的。 */
-  pending(): Promise<{ reminders?: { id?: number; at?: number }[] }>;
+  /**
+   * 持久化里的全部提醒（含已展示的），供前端对账；调用方按 `at` 过滤未到点的。
+   * `snoozed` 为 true 时 `at` 是贪睡后的时刻，再次 `schedule` 前一直保留。
+   */
+  pending(): Promise<{ reminders?: { id?: number; at?: number; snoozed?: boolean }[] }>;
   /** 通知权限与精确闹钟状态：只报告，不弹系统弹窗。 */
   requestPermissionInfo(): Promise<{ notifications?: string; exactAlarm?: string }>;
   /** 取走进程不在线时堆积的动作；队列空时 `actions` 为空数组。 */
