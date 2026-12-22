@@ -12,7 +12,8 @@ import type { ReminderKind } from './reminder-actions.ts';
  *   下的 `system/SystemActionsPlugin.java`、`widget/WidgetPinPlugin.kt`、
  *   `school/SchoolWindowPlugin.kt`、`widget/WidgetRefreshPlugin.kt`、
  *   `install/ApkInstallerPlugin.kt`、`share/FileSharePlugin.kt`、`lan/LanSyncPlugin.kt`、
- *   `reminder/ReminderActionsPlugin.kt`、`secret/SecretStorePlugin.kt`、`ai/AiStreamPlugin.kt`；
+ *   `reminder/ReminderActionsPlugin.kt`、`secret/SecretStorePlugin.kt`、`ai/AiStreamPlugin.kt`、
+ *   `quick/QuickActionsPlugin.kt`；
  * - 两端对照表见 `apps/mobile/docs/plugins.contract.md`。改方法名或返回字段时三处一起改
  *   （本文件、Java/Kotlin 实现、契约文档），否则 JS 侧只会静默拿到 `undefined`；
  * - `apps/web/test/plugins.test.ts` 静态核对方法名与文档，Android 编译在打包机上另跑。
@@ -30,6 +31,7 @@ export const PLUGIN_NAMES = {
   reminderActions: 'ReminderActions',
   secretStore: 'SecretStore',
   aiStream: 'AiStream',
+  quickActions: 'QuickActions',
 } as const;
 
 /** 插件名联合类型。 */
@@ -63,6 +65,7 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.reminderActions]: ['schedule', 'cancel', 'pending', 'requestPermissionInfo', 'pollActions'],
   [PLUGIN_NAMES.secretStore]: ['encrypt', 'decrypt', 'isAvailable'],
   [PLUGIN_NAMES.aiStream]: ['start', 'cancel'],
+  [PLUGIN_NAMES.quickActions]: ['take'],
 } as const satisfies Record<PluginName, readonly string[]>;
 
 /** 安卓侧的原生系统动作插件（打开链接、电池优化白名单、通知状态）。 */
@@ -303,6 +306,14 @@ export interface AiStreamPlugin {
   /** 断开连接；之后不再推送这个 `id` 的事件。 */
   cancel(options: { id: string }): Promise<void>;
   addListener(eventName: 'aiStream', listener: (event: AiStreamEvent) => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 快捷入口插件（Android）：图标快捷方式与快捷设置磁贴的动作。 */
+export interface QuickActionsPlugin {
+  /** 取走待执行的动作；没有时不带 `action`。取值见 `lib/quick-actions.ts`。 */
+  take(): Promise<{ action?: string }>;
+  /** 应用已打开时又点了快捷入口；事件不带内容，收到后调用 `take`。 */
+  addListener(eventName: 'quickAction', listener: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 /**

@@ -24,6 +24,7 @@ import { Sheet, type FormContainer } from './components/ui/sheet.tsx';
 import { Toaster } from './components/ui/toaster.tsx';
 import { clampDayDate, dayRangeOf, defaultDayDate, stepDay, stepWindow } from './lib/day-nav.ts';
 import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
+import { connectQuickActions, type QuickAction } from './lib/quick-actions.ts';
 import { useBreakpoint, useMediaQuery } from './lib/use-media.ts';
 import { CourseForm } from './screens/course-form.tsx';
 import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
@@ -194,6 +195,26 @@ export function App() {
   /** 首屏出来后，空闲时取回其余界面的代码 */
   const ready = data !== null;
   useEffect(() => (ready ? preloadViews({ assistant: featureVisible('ai') }) : undefined), [ready]);
+  /** 应用外的快捷入口：学期就绪后才接收，冷启动时点的入口由原生侧留着 */
+  const runQuickAction = (action: QuickAction): void => {
+    if (action === 'today') {
+      setView('timetable');
+      session.setMode('today');
+      session.setDayDate(null);
+    } else if (action === 'todo') {
+      // 表单已打开时不重开，避免清掉正在填的内容
+      if (!actions.todoFormOpen) actions.addActions.todo();
+    } else if (isScanAvailable()) {
+      setScanOpen(true);
+    }
+  };
+  const quickActionRef = useRef(runQuickAction);
+  quickActionRef.current = runQuickAction;
+  const canRunQuickAction = data !== null && data.semester !== null;
+  useEffect(
+    () => (canRunQuickAction ? connectQuickActions((action) => quickActionRef.current(action)) : undefined),
+    [canRunQuickAction],
+  );
   /** 助手面板第一次打开才挂载，之后常驻：关掉再开保留没发出的话 */
   const assistantUsed = useRef(false);
   if (actions.assistantOpen) assistantUsed.current = true;
