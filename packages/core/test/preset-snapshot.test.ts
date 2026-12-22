@@ -34,6 +34,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  BUILTIN_HOLIDAYS,
   BUILTIN_PRESET_SCHEMA_VERSION,
   BUILTIN_PRESET_SNAPSHOT,
   BUILTIN_PRESET_VERSION,
@@ -94,15 +95,16 @@ const ORIGINAL_VERSION_SHA256 = sha256OfFile(VERSION_TARGET);
 const ORIGINAL_DIGEST = builtinPresetSourcesDigest();
 
 /**
- * 预设仓库 `dawn-tick-presets` 当前版本（0.2.0）快照的**原文**，存为夹具作「外部基准」。
+ * 预设仓库 `dawn-tick-presets` 当前版本（0.3.0）快照的**原文**，存为夹具作「外部基准」。
  *
  * 里面的 `path`、单条 `sha256`、整份 `hash` 与新增的 `index` 全部是预设仓库
- * `scripts/snapshot.mjs` 在 0.2.0 上真实产出的值（可从 `<预设仓库>/snapshot/presets-0.2.0.json`
- * 逐字核对；文件自身的 sha256 是 `3c659cc600fbb456f6ac3409e861b869103e38f22b910fb281f956011500d39c`）。
+ * `scripts/snapshot.mjs` 在 0.3.0 上真实产出的值（可从 `<预设仓库>/snapshot/presets-0.3.0.json`
+ * 逐字核对；文件自身的 sha256 是 `c95fa3f108da4f3e1f5166b81e23af594a000e284d34706b4372992a35c674be`）。
  * 用自己的实现去签自己的数据是循环论证，只有这份**别人算出来的 hash** 才能证明口径对齐。
  *
  * 要点：
  * - 0.2.0 起 `sources` 的条目带正文（作息的 `periods`、系统的 `detect` 等），在线更新直接取用；
+ * - 0.3.0 起 `sources.holidays` 带法定放假安排，内置放假表直接取自这里；
  * - 顶层多了 `index`（原 `presets/index.json` 的全部信息），它也**参与内容哈希**；
  * - 学校目录合并成 `schools/<校目录>/school.json`，所以 `sources.timetables[].path`
  *   与索引里的 `configPath` / `timetablePath` 语义**不一样**：前者仍是历史契约里的符号路径
@@ -113,11 +115,11 @@ const ORIGINAL_DIGEST = builtinPresetSourcesDigest();
  *   索引的 `metaPath` / `loginPath` 才是指向文件本身的真实路径。
  */
 const PRESET_REPO_SNAPSHOT = JSON.parse(
-  readText(fileURLToPath(new URL('./fixtures/presets-0.2.0.json', import.meta.url))),
+  readText(fileURLToPath(new URL('./fixtures/presets-0.3.0.json', import.meta.url))),
 ) as PresetSnapshot;
 
 /**
- * 内置快照是否还是预设仓库 0.2.0 的原文（为假说明工作区被假数据污染了，见 before 钩子）。
+ * 内置快照是否还是预设仓库 0.3.0 的原文（为假说明工作区被假数据污染了，见 before 钩子）。
  * 判据用外部基准的 hash 写进原文里的那一行（快照是 `JSON.stringify(_, null, 2)` 写的）——
  * 它同时把 `index` 的有无管住了：只加上 index、忘了改 hash 的话这里立刻为假。
  */
@@ -153,7 +155,7 @@ test('前置：内置快照是真实快照（工作区没被假数据污染）',
   assert.equal(
     SNAPSHOT_IS_REAL,
     true,
-    '内置快照不是预设仓库 0.2.0 的原文，说明工作区里留着测试注入的假数据；' +
+    '内置快照不是预设仓库 0.3.0 的原文，说明工作区里留着测试注入的假数据；' +
       '请重跑 node tools/presets/sync-snapshot.mjs --from <预设仓库> 恢复',
   );
 });
@@ -164,7 +166,7 @@ test('内置快照：verifyBuiltinPresetSnapshot() 通过', () => {
   assert.equal(result.reason, undefined);
 });
 
-test('内置快照：逐字段与预设仓库 0.2.0 的真快照一致（含 hash 与 generatedAt）', () => {
+test('内置快照：逐字段与预设仓库 0.3.0 的真快照一致（含 hash 与 generatedAt）', () => {
   // 期望值就是上面那份「外部基准」——由预设仓库的生成器算出来、存为夹具的真快照。
   assert.deepEqual(BUILTIN_PRESET_SNAPSHOT, PRESET_REPO_SNAPSHOT);
   // 版本文件与快照必须同一版本线
@@ -513,6 +515,7 @@ function makeFakePresetRepo(version = '9.9.9'): { root: string; snapshotText: st
         path: `presets/systems/${system.id}/system.json`,
         sha256: `sha256:${'2'.repeat(64)}`,
       })),
+      holidays: [...BUILTIN_HOLIDAYS],
       adapters: { 'demo.js': `sha256:${'f'.repeat(64)}` },
     },
     // 新结构的快照一定内嵌 index（原 presets/index.json 的信息）：假仓库同样带上，
@@ -690,6 +693,27 @@ test('同步脚本：哈希不符的假快照 → 非 0 退出、不写任何文
   } finally {
     rmSync(repo.root, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('同步脚本：快照缺放假安排或为空 → 非 0 退出、不写任何文件', () => {
+  for (const holidays of [undefined, []]) {
+    const repo = makeFakePresetRepo();
+    const outDir = makeTempOutDir('dawn-tick-snapshot-holidays-');
+    try {
+      const { hash: _ignored, ...good } = JSON.parse(repo.snapshotText) as PresetSnapshot;
+      const { holidays: _dropped, ...rest } = good.sources;
+      const broken = sign({ ...good, sources: holidays === undefined ? rest : { ...rest, holidays } });
+      writeFileSync(join(repo.root, 'snapshot', 'presets-9.9.9.json'), JSON.stringify(broken), 'utf8');
+
+      const failure = runExpectingFailure(['--from', repo.root, '--out', outDir]);
+      assert.notEqual(failure.status, 0);
+      assert.match(failure.stderr, /sources\.holidays 应为非空数组/);
+      assert.deepEqual(readdirSync(outDir), []);
+    } finally {
+      rmSync(repo.root, { recursive: true, force: true });
+      rmSync(outDir, { recursive: true, force: true });
+    }
   }
 });
 

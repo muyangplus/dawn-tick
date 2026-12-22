@@ -4,6 +4,7 @@ import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
 import { BackScopeContext, useBackScope } from '../../lib/use-back.ts';
 import { Button } from './button.tsx';
+import { onToaster } from './toaster.tsx';
 import { uiCopy } from '../../copy/ui.ts';
 
 export const Dialog = DialogPrimitive.Root;
@@ -16,6 +17,7 @@ export function DialogContent({
   title,
   description,
   onEscapeKeyDown,
+  onInteractOutside,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & { title: string; description?: string | undefined }) {
   // 弹窗里的步骤（如导入流程）登记在这里：Esc / 返回键先退一步，退到头再关弹窗
@@ -32,6 +34,10 @@ export function DialogContent({
           className,
         )}
         {...props}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (onToaster(event.detail.originalEvent.target)) event.preventDefault();
+        }}
         onEscapeKeyDown={(event) => {
           onEscapeKeyDown?.(event);
           if (!event.defaultPrevented && backScope.handle()) event.preventDefault();

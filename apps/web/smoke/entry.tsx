@@ -14,6 +14,7 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
+  GITHUB_MIRRORS,
   listTimeSlots,
   maskToWeeks,
   MemoryStorage,
@@ -87,7 +88,11 @@ import { addMenuCopy } from '../src/copy/home-add-menu.ts';
 import { ImportFlow } from '../src/screens/import/import-flow-view.tsx';
 import { MiniShell } from '../src/mini/shell.tsx';
 import { ExamWidgetBody } from '../src/mini/exam.tsx';
-import { AppSidebar } from '../src/components/nav.tsx';
+import { AppSidebar, DESKTOP_NAV } from '../src/components/nav.tsx';
+import { PAGE_SHORTCUTS, pageShortcut, shortcutGroups } from '../src/lib/shortcuts.ts';
+import { shortcutsCopy } from '../src/copy/shortcuts.ts';
+import { appDiagnosticsCopy } from '../src/copy/app-diagnostics.ts';
+import { diagnosticsInfoCopy } from '../src/copy/diagnostics-info.ts';
 import { shouldShowTomorrow, tomorrowPreviewLessons } from '../src/mini/tomorrow.ts';
 import { toastSaved } from '../src/screens/settings/file-export.ts';
 import { BUSY_TIMEOUT_MS, busySnapshot, runBusy } from '../src/lib/busy.ts';
@@ -597,6 +602,21 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     container
       .querySelector<HTMLElement>('[data-role="settings-nav-item"][aria-current="page"]')
       ?.getAttribute('data-group') ?? '';
+  /** 点当前分组里的「复制诊断信息」，返回写进剪贴板的内容；剪贴板用完还原 */
+  const copyDiagnostics = async (): Promise<string> => {
+    const original = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let copied = '';
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied = text; } },
+    });
+    view.container.querySelector<HTMLElement>('[data-role="copy-diagnostics"]')?.click();
+    await waitFor(() => copied !== '');
+    await flush(4);
+    if (original === undefined) Reflect.deleteProperty(window.navigator, 'clipboard');
+    else Object.defineProperty(window.navigator, 'clipboard', original);
+    return copied;
+  };
   const gotoSettings = async (): Promise<void> => {
     clickByText(view.container, '设置');
     await flush(12);
@@ -803,18 +823,31 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 't', bubbles: true }));
   await flush(30);
   check('快捷键 T 回到以今天开头的窗口', windowStartOf() === todayText, windowStartOf());
-  // 快捷键说明只在侧栏保留一处，且方向键是「平移一屏」不是「切周」
-  // 冒烟跑在移动端断点（不渲染侧栏），这里单独挂一次侧栏核对文案
+  // 冒烟跑在移动端断点（不渲染侧栏），这里单独挂一次侧栏核对入口
   let sidebarAssistant = 0;
+  let sidebarShortcuts = 0;
   const sidebar = mount(
-    <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => (sidebarAssistant += 1)} />,
+    <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => (sidebarAssistant += 1)} onShortcuts={() => (sidebarShortcuts += 1)} />,
   );
   await flush(4);
   const sidebarText = sidebar.container.querySelector('[data-role="app-sidebar"]')?.textContent ?? '';
+  const shortcutEntries = [...sidebar.container.querySelectorAll<HTMLElement>('[data-role="open-shortcuts"]')];
+  shortcutEntries[0]?.click();
   check(
-    '快捷键说明只在侧栏一处且方向键说法正确',
-    sidebarText.includes('快捷键：/ 搜索 · ← → 平移一屏 · T 回到今天'),
-    sidebarText.slice(-40),
+    '侧栏底部有唯一的快捷键入口，点击打开快捷键',
+    shortcutEntries.length === 1 &&
+      (shortcutEntries[0]?.textContent ?? '').includes(shortcutsCopy.title) &&
+      sidebarShortcuts === 1,
+    `入口 ${shortcutEntries.length} 处，点击=${sidebarShortcuts}`,
+  );
+  const sidebarKeys = [...sidebar.container.querySelectorAll('nav [aria-keyshortcuts]')].map(
+    (item) => `${(item.textContent ?? '').trim()}=${item.getAttribute('aria-keyshortcuts') ?? ''}`,
+  );
+  check(
+    'Alt + 数字的顺序与桌面侧栏一致',
+    DESKTOP_NAV.map((item) => item.id).join('/') === PAGE_SHORTCUTS.join('/') &&
+      sidebarKeys.join('/') === DESKTOP_NAV.map((item) => `${item.label}=${pageShortcut(item.id)}`).join('/'),
+    sidebarKeys.join(' / ') || '(无)',
   );
   const sidebarHelp = [...sidebar.container.querySelectorAll('button')].find(
     (item) => (item.textContent ?? '').trim() === '帮助',
@@ -827,11 +860,35 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (sidebarEntry?.textContent ?? '').trim() === assistantPanelCopy.title && sidebarAssistant === 1,
     `${sidebarEntry?.textContent ?? '(无)'} 点击=${sidebarAssistant}`,
   );
-  sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} />);
+  sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} onShortcuts={() => {}} />);
   await flush(4);
   check('渠道不提供 AI 时侧栏没有助手入口', sidebar.container.querySelector('[data-role="open-assistant"]') === null, '');
   sidebar.root.unmount();
   sidebar.container.remove();
+
+  // 全局快捷键：Alt + 数字切页，? 打开快捷键弹窗，弹窗打开时背景不切页
+  const pressKey = async (init: KeyboardEventInit): Promise<void> => {
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    await flush(16);
+  };
+  const currentPage = (): string =>
+    (view.container.querySelector('[data-role="bottom-nav"] [aria-current="true"]')?.textContent ?? '').trim();
+  const shortcutsDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="shortcuts-dialog"]');
+  await pressKey({ key: '2', code: 'Digit2', altKey: true });
+  check('Alt+2 切到日程', currentPage() === '日程' && windowNav() === null, currentPage());
+  await pressKey({ key: '1', code: 'Digit1', altKey: true });
+  check('Alt+1 切回课表', currentPage() === '课表' && windowNav() !== null, currentPage());
+  await pressKey({ key: '?', code: 'Slash', shiftKey: true });
+  const shortcutRows = shortcutsDialog()?.querySelectorAll('[data-role="shortcut-row"]').length ?? 0;
+  check(
+    '按 ? 打开快捷键弹窗并列出全部快捷键',
+    shortcutRows === shortcutGroups().reduce((sum, group) => sum + group.rows.length, 0),
+    `${shortcutRows} 行`,
+  );
+  await pressKey({ key: '2', code: 'Digit2', altKey: true });
+  check('快捷键弹窗打开时 Alt+2 不切页', shortcutsDialog() !== null && currentPage() === '课表', currentPage());
+  await pressKey({ key: 'Escape', code: 'Escape' });
+  check('Esc 关闭快捷键弹窗，仍在课表页', shortcutsDialog() === null && currentPage() === '课表', currentPage());
 
   // P2-06：周模式与日模式同一份边界口径 —— 第 1 周的「上一屏」置灰、窗口不再越过学期边界
   const navButton = (label: '上一屏' | '下一屏'): HTMLButtonElement | null =>
@@ -3134,6 +3191,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(6);
   await openDeviceGroup('诊断与维护');
   const logBlock = view.container.querySelector('[data-role="log-settings"]');
+  const maintenanceInfo = await copyDiagnostics();
+  check('诊断与维护可复制诊断信息', maintenanceInfo.startsWith(diagnosticsInfoCopy.heading), maintenanceInfo.slice(0, 40) || '(空)');
   // 诊断日志弹窗：直接查看/复制，不依赖文件导出（安卓导出失败时的兜底）
   const diagnosticsOpen = view.container.querySelector<HTMLElement>('[data-role="diagnostics-open"]');
   diagnosticsOpen?.click();
@@ -3145,6 +3204,31 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       diagnosticsDialog.querySelector('[data-role="diagnostics-log-copy"]') !== null &&
       diagnosticsDialog.querySelector('[data-role="diagnostics-log-text"]') !== null,
     diagnosticsDialog === null ? '(未打开弹窗)' : '',
+  );
+  // 弹窗打开时的提示：挂在 body 才不会被蒙版盖住，点它也不算点了弹窗外面
+  diagnosticsDialog?.querySelector<HTMLElement>('[data-role="diagnostics-log-copy"]')?.click();
+  const copyToast = (): HTMLElement | null =>
+    [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find((item) =>
+      [appDiagnosticsCopy.copiedToast, appDiagnosticsCopy.copyFailed].some((text) => (item.textContent ?? '').includes(text)),
+    ) ?? null;
+  await waitFor(() => copyToast() !== null);
+  const toaster = copyToast()?.closest<HTMLElement>('[data-sonner-toaster]') ?? null;
+  check(
+    '弹窗打开时提示挂在应用外壳之外',
+    toaster !== null && document.querySelector('[data-role="app-shell"]') !== null && toaster.closest('[data-role="app-shell"]') === null,
+    toaster === null ? '(没有提示)' : '',
+  );
+  check('弹窗打开时提示可接收指针', toaster?.style.pointerEvents === 'auto', toaster?.style.pointerEvents ?? '(没有提示)');
+  // Radix 等到随后的 click 才判定「点了外面」：只发 pointerdown 断言不出问题
+  const pressTarget = copyToast();
+  pressTarget?.dispatchEvent(pointerEvent('pointerdown', { pointerId: 61, button: 0 }));
+  pressTarget?.dispatchEvent(pointerEvent('pointerup', { pointerId: 61, button: 0 }));
+  pressTarget?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await flush(8);
+  check(
+    '点提示不关闭诊断日志弹窗',
+    toaster !== null && document.querySelector('[data-role="diagnostics-log-dialog"]') !== null,
+    toaster === null ? '(没有提示)' : '',
   );
   const diagnosticsClose = [...(diagnosticsDialog?.querySelectorAll<HTMLElement>('button') ?? [])].find((item) =>
     (item.textContent ?? '').includes('关闭'),
@@ -3856,12 +3940,29 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       autoDownloadSwitch?.outerHTML.slice(0, 160) ?? '(无)',
     );
 
-    // GitHub 镜像：只在桌面与安卓端显示，非法地址就地报错且不落库
+    // GitHub 镜像：只在桌面与安卓端显示；直连、内置镜像、自定义地址三选一，非法地址就地报错且不落库
     const mirrorStore = await openIndexedDbStorage();
+    const mirrorSelect = (): HTMLElement | null =>
+      view.container.querySelector<HTMLElement>('[data-role="github-mirror-select"]');
+    const mirrorChoice = (): string => (mirrorSelect()?.textContent ?? '').trim();
     const mirrorInput = (): HTMLInputElement | null =>
       view.container.querySelector<HTMLInputElement>('[data-role="github-mirror"]');
     const mirrorAlert = (): string =>
       document.getElementById(`${mirrorInput()?.id ?? ''}-error`)?.textContent?.trim() ?? '';
+    const storedMirror = async (): Promise<string> => (await mirrorStore.readMeta('github_mirror')) ?? '';
+    const mirrorState = async (): Promise<string> =>
+      `选中=${mirrorChoice() || '(无)'} 输入框=${mirrorInput()?.value ?? '(无)'} 提示=${mirrorAlert() || '(无)'} 落库=${(await storedMirror()) || '(空)'}`;
+    /** 打开下拉点中文字完全一致的一项，等保存与重载结束 */
+    const chooseMirror = async (label: string): Promise<boolean> => {
+      mirrorSelect()?.click();
+      await flush(8);
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => (item.textContent ?? '').trim() === label,
+      );
+      option?.click();
+      await flush(16);
+      return option !== undefined;
+    };
     const enterMirror = async (value: string): Promise<void> => {
       const box = mirrorInput();
       if (box === null) return;
@@ -3870,23 +3971,86 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       blurInput(box);
       await flush(16);
     };
+    const { githubMirrorDirect, githubMirrorCustom } = updateSettingsCopy;
+    const firstMirror = GITHUB_MIRRORS[0] ?? '';
+    const lastMirror = GITHUB_MIRRORS.at(-1) ?? '';
+    const mirrorHost = (mirror: string): string => new URL(mirror).host;
+
+    check(
+      'GitHub 镜像默认直连，不显示地址输入框',
+      mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      await mirrorState(),
+    );
+
+    const pickedListed = await chooseMirror(mirrorHost(firstMirror));
+    check(
+      '选内置 GitHub 镜像后直接保存，不显示地址输入框',
+      pickedListed &&
+        mirrorChoice() === mirrorHost(firstMirror) &&
+        mirrorInput() === null &&
+        (await storedMirror()) === firstMirror,
+      await mirrorState(),
+    );
+
+    const pickedCustom = await chooseMirror(githubMirrorCustom);
+    check(
+      'GitHub 镜像从内置改选「自定义地址」后，输入框里是正在用的地址',
+      pickedCustom && mirrorChoice() === githubMirrorCustom && mirrorInput()?.value === firstMirror && mirrorAlert() === '',
+      await mirrorState(),
+    );
+
     await enterMirror('http://mirror.example.com');
-    const storedInvalid = (await mirrorStore.readMeta('github_mirror')) ?? '';
     check(
       'GitHub 镜像填 http 地址时显示错误且不保存',
-      mirrorAlert().includes('https://') && storedInvalid === '' && mirrorInput()?.value === 'http://mirror.example.com',
-      `提示=${mirrorAlert() || '(无)'} 落库=${storedInvalid || '(无)'}`,
+      mirrorAlert().includes('https://') &&
+        mirrorInput()?.value === 'http://mirror.example.com' &&
+        (await storedMirror()) === firstMirror,
+      await mirrorState(),
     );
+
     await enterMirror('https://mirror.example.com/');
-    const mirrorSaved = await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
-    const storedMirror = (await mirrorStore.readMeta('github_mirror')) ?? '';
+    await waitFor(() => mirrorInput()?.value === 'https://mirror.example.com', 40);
     check(
-      'GitHub 镜像填 https 地址后规范化保存，错误消失',
-      mirrorSaved && storedMirror === 'https://mirror.example.com' && mirrorAlert() === '',
-      `提示=${mirrorAlert() || '(无)'} 落库=${storedMirror || '(无)'}`,
+      'GitHub 镜像填 https 地址后规范化保存，错误消失，仍显示为自定义',
+      mirrorChoice() === githubMirrorCustom &&
+        mirrorInput()?.value === 'https://mirror.example.com' &&
+        mirrorAlert() === '' &&
+        (await storedMirror()) === 'https://mirror.example.com',
+      await mirrorState(),
     );
-    await enterMirror('');
-    await waitFor(() => mirrorInput()?.value === '', 40);
+
+    // 输入框卸载时会补存草稿，非法草稿不能盖掉刚选的内置镜像
+    await enterMirror('http://draft.example.com');
+    const draftKept = mirrorInput()?.value === 'http://draft.example.com' && mirrorAlert() !== '';
+    const pickedOverDraft = await chooseMirror(mirrorHost(lastMirror));
+    check(
+      '留着非法草稿切到内置 GitHub 镜像，保存的是内置镜像',
+      draftKept &&
+        pickedOverDraft &&
+        mirrorChoice() === mirrorHost(lastMirror) &&
+        mirrorInput() === null &&
+        (await storedMirror()) === lastMirror,
+      `草稿=${draftKept} ${await mirrorState()}`,
+    );
+
+    // 合法草稿还没离开输入框就改选，同样以改选的为准
+    await chooseMirror(githubMirrorCustom);
+    const unsavedBox = mirrorInput();
+    if (unsavedBox !== null) setInputValue(unsavedBox, 'https://unsaved.example.com');
+    await flush(6);
+    await chooseMirror(mirrorHost(firstMirror));
+    check(
+      '合法草稿未保存时切到内置 GitHub 镜像，保存的是内置镜像',
+      unsavedBox !== null && mirrorChoice() === mirrorHost(firstMirror) && (await storedMirror()) === firstMirror,
+      await mirrorState(),
+    );
+
+    const pickedDirect = await chooseMirror(githubMirrorDirect);
+    check(
+      'GitHub 镜像选直连后清空已存地址',
+      pickedDirect && mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      await mirrorState(),
+    );
     updatePrimary?.click();
     await waitFor(() => updateTaskSnapshot().status === 'failed', 40);
     await flush(6);
@@ -4255,6 +4419,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         (helpBlock.compareDocumentPosition(appBlock) & window.Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
     (helpBlock?.textContent ?? '').slice(0, 60),
   );
+  const newIssueLink = helpBlock?.querySelector('[data-role="new-issue-link"]') ?? null;
+  check(
+    '关于卡片：「反馈问题」打开 GitHub 模板选择页',
+    (newIssueLink?.getAttribute('href') ?? '').endsWith('/issues/new/choose'),
+    newIssueLink?.getAttribute('href') ?? '(无)',
+  );
+  const aboutInfo = await copyDiagnostics();
+  check('关于可复制诊断信息', aboutInfo.startsWith(diagnosticsInfoCopy.heading), aboutInfo.slice(0, 40) || '(空)');
   const creditItems = [...(creditsBlock?.querySelectorAll('li') ?? [])].map((item) => item.textContent ?? '');
   check(
     '关于卡片：应用与版本 + 致谢与第三方声明',

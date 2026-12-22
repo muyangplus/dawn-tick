@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 学校适配
+    url: https://github.com/muyangplus/dawn-tick-presets/issues
+    about: 缺少学校、作息或教务系统时，提交到预设仓库
+  - name: 安全漏洞
+    url: https://github.com/muyangplus/dawn-tick/blob/main/SECURITY.md
+    about: 请勿公开提交，按安全策略报告

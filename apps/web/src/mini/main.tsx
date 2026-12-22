@@ -14,6 +14,7 @@ import {
 } from '@dawn-tick/core';
 import { loadAppData, type AppData } from '../data.ts';
 import { openStorage } from '../db/platform.ts';
+import { applyCachedPreset } from '../preset-cache.ts';
 import { applyTheme } from '../theme.ts';
 import { installWebviewGuards } from '../webview-guard.ts';
 import { describeError, installLogHandlers, logDebug, logError, logWarn } from '../log.ts';
@@ -103,6 +104,8 @@ function Mini() {
     void (async () => {
       try {
         const storage = await openStorage({ secondary: true });
+        // 放假安排随预设更新，悬浮窗要与主窗口一致
+        await applyCachedPreset(storage);
         const loaded = await readSettings(storage);
         if (cancelled) return;
         storageRef.current = storage;

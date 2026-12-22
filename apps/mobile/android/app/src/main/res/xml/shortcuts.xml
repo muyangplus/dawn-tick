@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 长按应用图标的快捷方式；动作取值与 quick/QuickActions.kt 逐字一致 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
+        android:shortcutShortLabel="@string/quick_today_label"
+        android:shortcutLongLabel="@string/quick_today_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dawntick.app"
+            android:targetClass="com.dawntick.app.quick.ShortcutActivity">
+            <extra
+                android:name="com.dawntick.app.QUICK_ACTION"
+                android:value="today" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="todo"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_todo"
+        android:shortcutShortLabel="@string/quick_todo_label"
+        android:shortcutLongLabel="@string/quick_todo_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dawntick.app"
+            android:targetClass="com.dawntick.app.quick.ShortcutActivity">
+            <extra
+                android:name="com.dawntick.app.QUICK_ACTION"
+                android:value="todo" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/quick_scan_label"
+        android:shortcutLongLabel="@string/quick_scan_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dawntick.app"
+            android:targetClass="com.dawntick.app.quick.ShortcutActivity">
+            <extra
+                android:name="com.dawntick.app.QUICK_ACTION"
+                android:value="scan" />
+        </intent>
+    </shortcut>
+</shortcuts>

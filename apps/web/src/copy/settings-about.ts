@@ -1,6 +1,8 @@
 /** 设置 · 关于：帮助与反馈、应用与版本、致谢。 */
 export const aboutCopy = {
   helpTitle: '帮助与反馈',
+  newIssueLink: '反馈问题',
+  newIssueAria: '提交问题反馈（GitHub）',
   issuesLabel: '问题与建议',
   issuesAria: '打开发布仓库的 Issues（GitHub）',
   readmeLabel: '使用说明',

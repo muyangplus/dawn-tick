@@ -32,6 +32,7 @@ import { isAndroidApp } from '../../lib/capabilities.ts';
 import { DiagnosticsLogDialog } from '../../components/diagnostics-log-dialog.tsx';
 import { said } from './format.ts';
 import { maintenanceCopy as copy } from '../../copy/backup-maintenance.ts';
+import { CopyDiagnosticsButton } from '../../components/copy-diagnostics-button.tsx';
 import { HelpLink } from '../../components/help-link.tsx';
 
 /** 已下载、待落盘的预设快照与取到它的下载源。 */
@@ -225,6 +226,9 @@ export function MaintenanceCard({ storage, settings, onPatch }: MaintenanceCardP
 
   return (
     <>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyDiagnosticsButton storage={storage} settings={settings} />
+      </div>
       {/* 应用诊断日志：开关控制 dawn-tick.log，级别决定门槛 */}
       <div className="flex flex-col gap-2 rounded-md border border-line p-3" data-role="log-settings">
         <span className="text-sm font-medium text-ink">{copy.logTitle}</span>

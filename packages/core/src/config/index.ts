@@ -21,8 +21,10 @@ export { canonicalPresetJson, sha256HexSync } from './preset-hash.ts';
 export {
   DEFAULT_TIMETABLE_ID,
   SCHOOL_SYSTEM_IDS,
+  validateHolidays,
   validateSystems,
   validateTimetables,
+  type HolidayYear,
   type SchoolSystemId,
   type SystemConfig,
   type SystemDetectConfig,
@@ -30,6 +32,7 @@ export {
   type TimetablePreset,
 } from './validate.ts';
 export {
+  BUILTIN_HOLIDAYS,
   BUILTIN_PRESET_SCHEMA_VERSION,
   BUILTIN_PRESET_VERSION,
   BUILTIN_TIMETABLES,
@@ -38,8 +41,15 @@ export * from './snapshot.ts';
 
 import { formatClock, parseClock, sectionOf } from '../timetable.ts';
 import type { PeriodSection } from '../types.ts';
-import { BUILTIN_PRESET_VERSION, BUILTIN_SYSTEMS, BUILTIN_TIMETABLES } from './builtin.ts';
-import { validateSystems, validateTimetables, type SystemConfig, type TimetablePreset } from './validate.ts';
+import { BUILTIN_HOLIDAYS, BUILTIN_PRESET_VERSION, BUILTIN_SYSTEMS, BUILTIN_TIMETABLES } from './builtin.ts';
+import {
+  validateHolidays,
+  validateSystems,
+  validateTimetables,
+  type HolidayYear,
+  type SystemConfig,
+  type TimetablePreset,
+} from './validate.ts';
 
 // —— 可注入的预设覆盖层 ——
 //
@@ -47,22 +57,24 @@ import { validateSystems, validateTimetables, type SystemConfig, type TimetableP
 //
 // 应用启动时（`apps/web/src/App.tsx` 的初始化）会把「本地缓存且版本高于内置」的预设
 // 通过 `setPresetOverride()` 注进这一层；此后进程内所有读取（`findTimetable`、
-// `readSystemsConfig`、`effectiveTimetables`/`effectiveSystems`/`effectivePresetVersion`）
+// `readSystemsConfig`、`builtinHolidays`、`effectiveTimetables`/`effectiveSystems`/`effectivePresetVersion`）
 // 都返回**有效预设**（有覆盖就是覆盖，没有就是内置）。
 //
 // 运行时不做热替换：用户正在用的一套作息/教务配置不在半路更换——
 // 设置页里下载成功只提示「下次启动生效」正是这个约定。
 //
-// 安全边界：覆盖内容必须**先过 `validateTimetables` / `validateSystems`**。
+// 安全边界：覆盖内容必须**先过 `validateTimetables` / `validateSystems` / `validateHolidays`**。
 // 只有全部合法才整体生效，任何一条不合法都整体忽略并继续用内置，
 // 且**不向上抛错**（缓存是外部数据，坏缓存只能让功能退回内置，不能让应用起不来）。
 
-/** 一次覆盖注入的入参；三项都可选，全部省略等价于「清空覆盖」。 */
+/** 一次覆盖注入的入参；各项都可选，全部省略等价于「清空覆盖」。 */
 export interface PresetOverrideInput {
   /** 作息表正文，形状与 `timetables.json` 相同；不合法则整体忽略 */
   timetables?: unknown;
   /** 教务系统正文，形状与 `systems.json` 相同；不合法则整体忽略 */
   systems?: unknown;
+  /** 放假安排正文；按年份替换内置安排，没给的年份沿用内置。不合法则整体忽略 */
+  holidays?: unknown;
   /** 这份覆盖的版本号（缓存快照的 version）；缺失时沿用内置版本号 */
   version?: string;
 }
@@ -80,6 +92,7 @@ export interface PresetOverrideResult {
 interface NormalizedPresetOverride {
   timetables: readonly TimetablePreset[];
   systems: readonly SystemConfig[];
+  holidays: readonly HolidayYear[];
   version: string;
 }
 
@@ -91,11 +104,17 @@ function optionalText(value: unknown): string | undefined {
   return value.trim() === '' ? undefined : value.trim();
 }
 
+/** 按年份替换内置放假安排，没给的年份沿用内置。 */
+function mergeHolidays(years: readonly HolidayYear[]): HolidayYear[] {
+  const kept = BUILTIN_HOLIDAYS.filter((item) => !years.some((next) => next.year === item.year));
+  return [...kept, ...years].sort((left, right) => left.year - right.year);
+}
+
 /**
  * 注入（或清空）预设覆盖。
  *
  * - 传 `null` / `undefined`：清空覆盖，恢复到内置预设；
- * - `timetables` / `systems` 省略：该维度保持内置，另一维度仍可单独覆盖；
+ * - `timetables` / `systems` / `holidays` 省略：该维度保持内置，其他维度仍可单独覆盖；
  * - 任一维度存在但不合法：**什么都不改**（既不清空已生效的覆盖，也不破坏内置），
  *   返回 `{ applied: false, reason }`。
  *
@@ -110,12 +129,14 @@ export function setPresetOverride(input: PresetOverrideInput | null | undefined)
   const next: NormalizedPresetOverride = {
     timetables: presetOverride?.timetables ?? BUILTIN_TIMETABLES,
     systems: presetOverride?.systems ?? BUILTIN_SYSTEMS,
+    holidays: presetOverride?.holidays ?? BUILTIN_HOLIDAYS,
     version: optionalText(input.version) ?? presetOverride?.version ?? BUILTIN_PRESET_VERSION,
   };
 
   try {
     if (input.timetables !== undefined) next.timetables = validateTimetables(input.timetables);
     if (input.systems !== undefined) next.systems = validateSystems(input.systems);
+    if (input.holidays !== undefined) next.holidays = mergeHolidays(validateHolidays(input.holidays));
   } catch (cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
     return { applied: false, reason: message, version: effectivePresetVersion() };
@@ -133,6 +154,11 @@ export function effectiveTimetables(): readonly TimetablePreset[] {
 /** 当前有效教务系统配置（顺序即识别优先级）：有覆盖用覆盖，否则等价于 `readSystemsConfig()` 的内置值。 */
 export function effectiveSystems(): readonly SystemConfig[] {
   return presetOverride?.systems ?? BUILTIN_SYSTEMS;
+}
+
+/** 当前有效放假安排，按年份升序。 */
+export function effectiveHolidays(): readonly HolidayYear[] {
+  return presetOverride?.holidays ?? BUILTIN_HOLIDAYS;
 }
 
 /** 当前有效预设版本号：有覆盖用覆盖的版本，否则为 `BUILTIN_PRESET_VERSION`。 */

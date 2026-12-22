@@ -127,11 +127,12 @@ test('每周重复的实验只在上课的那几周出现', async () => {
     on_date: TUESDAY,
     period_start: 5,
     period_end: 6,
-    weeks_mask: weeksToMask([3, 5]),
+    weeks_mask: weeksToMask([3, 5, 6]),
   });
   assert.equal((await previewOf(TUESDAY, { events: [lab] }))?.body, '实验 1 个：14:00 电路实验');
   assert.equal(await previewOf('2026-09-29', { events: [lab] }), null);
-  assert.equal((await previewOf('2026-10-06', { events: [lab] }))?.body, '实验 1 个：14:00 电路实验');
+  assert.equal(await previewOf('2026-10-06', { events: [lab] }), null, '国庆放假');
+  assert.equal((await previewOf('2026-10-13', { events: [lab] }))?.body, '实验 1 个：14:00 电路实验');
 });
 
 test('日期与时刻按所给时区算', async () => {
@@ -144,4 +145,9 @@ test('日期与时刻按所给时区算', async () => {
     title: '明天（周一）的安排',
     body: '考试 1 场：21:00 期中',
   });
+});
+
+test('只有日期没有时刻的考试也列出', async () => {
+  const exam = eventRow('e-exam', 'exam', { title: '体测', on_date: TUESDAY, location: '操场' });
+  assert.equal((await previewOf(TUESDAY, { events: [exam] }))?.body, '考试 1 场：体测 · 操场');
 });

@@ -20,9 +20,11 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/secret/SecretStorePlugin.kt`
     （AndroidKeyStore AES-GCM 实现在 `.../secret/SecretVault.kt`；Windows 对应实现在 `apps/desktop/src-tauri/src/secret_store.rs`）
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/ai/AiStreamPlugin.kt`
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/quick/QuickActionsPlugin.kt`
+    （动作取值在 `.../quick/QuickActions.kt`，图标快捷方式的中转页在 `.../quick/ShortcutActivity.kt`，快捷设置磁贴在 `.../quick/QuickTiles.kt`）
   - 原生诊断日志：`apps/mobile/android/app/src/main/java/com/dawntick/app/diag/NativeLog.kt`
     （教务窗口、外部链接、小组件读取的失败原因都写 `filesDir/diag/native.log`；由 `SystemActions.readNativeLog` 读出）
-- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–10 节，`plugins.test.ts` 与其余插件一并对齐。
+- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–11 节，`plugins.test.ts` 与其余插件一并对齐。
 - 静态核对：`apps/web/test/plugins.test.ts` 逐项比对 `PLUGIN_METHODS`、Java/Kotlin 的 `@PluginMethod` 与本文件；本仓库用 `gradlew.bat :app:compileDebugKotlin --no-daemon` 做 Android 编译检查，真机验证在打包机上执行 `pnpm android:dev`。
 
 ## 维护规则
@@ -292,7 +294,25 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 | `end` | 无 | 响应读完 |
 | `error` | `message: string` | 连接或读取失败（文案取自 strings.xml，只带异常类名）；可能出现在 `status` 之前 |
 
-## 11. 变更检查清单
+## 11. QuickActions
+
+长按图标的快捷方式（`res/xml/shortcuts.xml`）与快捷设置磁贴。原生侧只传动作名，由 `apps/web/src/lib/quick-actions.ts` 接收，`App.tsx` 执行。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `QuickActions` |
+| TS 接口 | `QuickActionsPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `quick/QuickActionsPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `take` | 无 | `action?: string` | 取走待执行的动作并清空；`action` 取值 `today`（今日课表）/ `todo`（加待办）/ `scan`（扫一扫） |
+
+事件：`notifyListeners("quickAction", {})`，应用已打开时又点了快捷入口才发，不带内容，收到后调用 `take`。冷启动时不发事件，界面就绪后主动 `take` 一次。
+
+静态快捷方式由系统带 `CLEAR_TASK` 启动，因此先到 `ShortcutActivity`，再唤起 `MainActivity`；直接指向 `MainActivity` 会重建页面。
+
+## 12. 变更检查清单
 
 改插件契约时按顺序过一遍：
 
