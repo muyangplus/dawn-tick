@@ -267,3 +267,30 @@ test('读设置只批量读一次；存储不支持批量时逐个读，结果�
   assert.equal(settings.theme, 'dark');
   assert.deepEqual(await readSettings(plain), settings);
 });
+
+test('每晚预告默认关、21:00，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.nightlyPreview, defaults.nightlyPreviewTime], [false, '21:00']);
+  await writeSettings(storage, { nightlyPreview: true, nightlyPreviewTime: '23:59' });
+  assert.equal(await storage.readMeta('nightly_preview'), '1');
+  assert.equal(await storage.readMeta('nightly_preview_time'), '23:59');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.nightlyPreview, saved.nightlyPreviewTime], [true, '23:59']);
+  for (const key of ['nightly_preview', 'nightly_preview_time']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('每晚预告时间只收 HH:MM，库里的非法值按默认读', async () => {
+  const storage = createStorage();
+  for (const time of ['24:00', '21:60', '9:00', '21:00:00', ' 21:00', '']) {
+    await assert.rejects(writeSettings(storage, { nightlyPreviewTime: time }), /每晚预告时间应为 HH:MM/, time);
+  }
+  assert.equal(await storage.readMeta('nightly_preview_time'), undefined);
+  await writeSettings(storage, { nightlyPreviewTime: '00:00' });
+  assert.equal((await readSettings(storage)).nightlyPreviewTime, '00:00');
+  await storage.writeMeta('nightly_preview_time', '25:00');
+  assert.equal((await readSettings(storage)).nightlyPreviewTime, '21:00');
+});

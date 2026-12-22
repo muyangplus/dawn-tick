@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   activeSemester,
   addDays,
@@ -8,13 +9,16 @@ import {
   createEvent,
   createSchedule,
   createSemester,
+  DEFAULT_SETTINGS,
   DEFAULT_TIMETABLE_ID,
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
   listTimeSlots,
   maskToWeeks,
+  MemoryStorage,
   setPresetOverride,
+  setReminders,
   toBase64Utf8,
   updateSemester,
   validatedStorage,
@@ -28,10 +32,13 @@ import {
   type AiChatReply,
   type AiChatRequest,
   type AiClient,
+  type AppSettings,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
+  type ReminderRow,
   type SemesterRow,
+  type StoreName,
   resetReadCacheForTests,
 } from '@dawn-tick/core';
 import { App, LOADING_SLOW_MS, LoadingScreen } from '../src/App.tsx';
@@ -68,6 +75,9 @@ import { setAiClientForTests } from '../src/lib/ai.ts';
 import { setMcpClientFactoryForTests } from '../src/mcp/connections.ts';
 import { loadServers } from '../src/mcp/servers.ts';
 import { mcpCopy } from '../src/copy/mcp.ts';
+import { courseReminderCopy } from '../src/copy/home-reminder.ts';
+import { remindersCopy } from '../src/copy/settings-reminders.ts';
+import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
 import { loadConversation, loadIndex } from '../src/assistant/chat-store.ts';
@@ -81,6 +91,9 @@ import { AppSidebar } from '../src/components/nav.tsx';
 import { shouldShowTomorrow, tomorrowPreviewLessons } from '../src/mini/tomorrow.ts';
 import { toastSaved } from '../src/screens/settings/file-export.ts';
 import { BUSY_TIMEOUT_MS, busySnapshot, runBusy } from '../src/lib/busy.ts';
+import { TodoForm } from '../src/screens/todo-form.tsx';
+import { RemindersCard } from '../src/screens/settings/reminders-card.tsx';
+import { notifyStateOf } from '../src/notify-state.ts';
 import { AiCard } from '../src/screens/settings/ai-card.tsx';
 import { installBackHandlers } from '../src/lib/back-dispatch.ts';
 import { AiEventDialog } from '../src/screens/todo-form/ai-event-dialog.tsx';
@@ -176,6 +189,268 @@ import {
 import { runRegressions } from './regressions.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
+
+type Check = (name: string, ok: boolean, detail?: string) => void;
+
+/** 库里某类对象现存提醒的提前分钟，由近到远。 */
+async function savedAdvances(targetType: ReminderRow['target_type']): Promise<number[]> {
+  const storage = await openIndexedDbStorage();
+  return (await storage.collection<ReminderRow>('reminders').getAll())
+    .filter((row) => row.deleted_at === null && row.target_type === targetType)
+    .map((row) => row.advance_minutes)
+    .sort((left, right) => left - right);
+}
+
+async function waitForAsync(predicate: () => Promise<boolean>, rounds = 40): Promise<boolean> {
+  for (let index = 0; index < rounds; index += 1) {
+    if (await predicate()) return true;
+    await flush(1);
+  }
+  return predicate();
+}
+
+/** 一组多选按钮里按下的那几个的文字。 */
+function pressedIn(role: string): string[] {
+  return [...document.querySelectorAll(`[data-role="${role}"] button[aria-pressed="true"]`)].map((item) =>
+    (item.textContent ?? '').trim(),
+  );
+}
+
+function clickIn(selector: string, label: string): boolean {
+  const root = document.querySelector<HTMLElement>(selector);
+  return root !== null && clickByText(root, label);
+}
+
+/** 课程详情已打开且关掉了全局配置：多选、「添加」与直接保存。 */
+async function courseReminderCases(check: Check): Promise<void> {
+  const section = '[data-role="reminder-section"]';
+  const minutes = (value: number): string => courseReminderCopy.presetButton(value);
+  const pressed = (): string => pressedIn('course-advances').join('、');
+  const typeMinutes = async (value: string): Promise<void> => {
+    const input = document.querySelector<HTMLInputElement>('#advance-minutes');
+    if (input !== null) setInputValue(input, value);
+    await flush(2);
+  };
+  const labels = (values: number[]): string => values.map(minutes).join('、');
+
+  clickIn(section, minutes(5));
+  await flush(2);
+  check('课程提醒可多选提前时间', pressed() === labels([5, 20]), pressed());
+
+  await typeMinutes('45');
+  clickIn(section, courseReminderCopy.addButton);
+  await flush(2);
+  const emptied = document.querySelector<HTMLInputElement>('#advance-minutes')?.value === '';
+  check('课程提醒：「添加」把填的分钟数加进已选并清空输入框', emptied && pressed() === labels([5, 20, 45]), pressed());
+
+  await typeMinutes('60');
+  clickIn(section, courseReminderCopy.saveButton);
+  const saved = await waitForAsync(async () => (await savedAdvances('course')).join() === '5,20,45,60');
+  await flush(8);
+  check(
+    '课程提醒：填了分钟数没点「添加」，保存时也算进去',
+    saved && pressed() === labels([5, 20, 45, 60]),
+    `库=${(await savedAdvances('course')).join('、')} 界面=${pressed()}`,
+  );
+
+  clickIn(section, minutes(10));
+  await flush(2);
+  const rest = [...document.querySelectorAll<HTMLButtonElement>('[data-role="course-advances"] button[aria-pressed="false"]')];
+  check(
+    '课程提醒选满 5 次后其余不可选',
+    pressedIn('course-advances').length === 5 && rest.length > 0 && rest.every((item) => item.disabled),
+    `已选=${pressed()} 未选=${rest.length}`,
+  );
+}
+
+/** 「加待办」已打开：提前提醒多选与计数。 */
+async function todoAdvanceCases(check: Check): Promise<void> {
+  const { same, half, day } = todoFormCopy.advance;
+  const group = '[data-role="todo-advances"]';
+  const hint = (count: number): boolean =>
+    (document.querySelector('[data-role="todo-form"]')?.textContent ?? '').includes(todoFormCopy.advanceHint(count));
+  const initial = pressedIn('todo-advances').join('、');
+  clickIn(group, day);
+  await flush(2);
+  clickIn(group, same);
+  await flush(2);
+  const picked = pressedIn('todo-advances').join('、');
+  check(
+    '待办提前提醒可多选，写明共几次',
+    initial === half && picked === [same, half, day].join('、') && hint(3),
+    `默认=${initial} 已选=${picked}`,
+  );
+  for (const label of [same, half, day]) {
+    clickIn(group, label);
+    await flush(2);
+  }
+  check('待办提前提醒全部取消后为不提醒', pressedIn('todo-advances').length === 0 && hint(0), pressedIn('todo-advances').join('、'));
+}
+
+/** 编辑待办：原提醒读完前不能点选；没改时保存不动提醒，改了整体写回。 */
+async function todoAdvanceLoadingCase(check: Check): Promise<void> {
+  const inner = validatedStorage(new MemoryStorage());
+  const semester = await createSemester(inner, {
+    userId: USER_ID,
+    name: '测试学期',
+    startDate: '2026-09-07',
+    totalWeeks: 16,
+    timeZone: 'Asia/Shanghai',
+  });
+  const event = (await createEvent(inner, {
+    userId: USER_ID,
+    semesterId: String(semester['id']),
+    type: 'temp',
+    title: '交材料',
+    onDate: '2026-10-20',
+    startAt: Date.parse('2026-10-20T09:00:00+08:00'),
+  })) as unknown as EventRow;
+  await setReminders(inner, { userId: USER_ID, targetType: 'event', targetId: event.id, advances: [30, 1440] });
+  const advances = async (): Promise<string> =>
+    (await inner.collection<ReminderRow>('reminders').getAll())
+      .filter((row) => row.deleted_at === null)
+      .map((row) => row.advance_minutes)
+      .sort((left, right) => left - right)
+      .join('、');
+
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const storage = new Proxy(inner, {
+    get(target, prop) {
+      if (prop !== 'collection') {
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+      return (name: StoreName) => {
+        const collection = target.collection<Record<string, unknown>>(name);
+        if (name !== 'reminders') return collection;
+        return new Proxy(collection, {
+          get(base, key) {
+            if (key === 'getAll') return async () => (await gate, base.getAll());
+            const value: unknown = Reflect.get(base, key, base);
+            return typeof value === 'function' ? value.bind(base) : value;
+          },
+        });
+      };
+    },
+  });
+  const view = mount(
+    <TodoForm
+      open
+      onOpenChange={() => {}}
+      storage={storage}
+      userId={USER_ID}
+      semesterId={String(semester['id'])}
+      timeZone="Asia/Shanghai"
+      editing={event}
+      onCreated={() => {}}
+    />,
+  );
+  await flush(6);
+  const buttons = (): HTMLButtonElement[] => [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-role="todo-advances"] button'),
+  ];
+  const formText = (): string => document.querySelector('[data-role="todo-form"]')?.textContent ?? '';
+  const locked = buttons().length > 0 && buttons().every((item) => item.disabled) && formText().includes(todoFormCopy.advanceLoading);
+  release();
+  const { half, day, week } = todoFormCopy.advance;
+  const loaded = await waitFor(() => pressedIn('todo-advances').join() === [half, day].join());
+  check(
+    '编辑待办：读完原提醒前不能点选，读完后回填各次',
+    locked && loaded && buttons().every((item) => !item.disabled) && !formText().includes(todoFormCopy.advanceLoading),
+    `读取中锁定=${locked} 回填=${pressedIn('todo-advances').join('、')}`,
+  );
+  clickIn('[data-role="todo-advances"]', week);
+  await flush(2);
+  clickByText(document.body, todoFormCopy.saveButton);
+  await waitForAsync(async () => (await advances()) === '30、1440、10080');
+  check('编辑待办：加选一次后保存，原来几次都还在', (await advances()) === '30、1440、10080', await advances());
+  view.root.unmount();
+  toast.dismiss();
+  await flush(4);
+}
+
+/** 每晚预告只在安卓与 Windows 显示：单独挂提醒卡，换平台看。 */
+async function nightlyPreviewCases(check: Check): Promise<void> {
+  const patches: Array<Partial<AppSettings>> = [];
+  function Card() {
+    const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+    return (
+      <RemindersCard
+        settings={settings}
+        onPatch={async (patch) => {
+          patches.push(patch);
+          setSettings((previous) => ({ ...previous, ...patch }));
+        }}
+        reminders={{ upcoming: [], permission: 'granted', request: async () => {} }}
+        notify={{ status: null, view: notifyStateOf(null), abnormal: false, act: async () => {} }}
+      />
+    );
+  }
+  const scope = globalThis as { __TAURI_INTERNALS__?: unknown; Capacitor?: unknown };
+  const platforms = [
+    {
+      name: 'Windows',
+      note: remindersCopy.nightlyDescriptionDesktop,
+      install: () => {
+        scope.__TAURI_INTERNALS__ = { invoke: async () => undefined, transformCallback: () => 0 };
+      },
+      clear: () => {
+        delete scope.__TAURI_INTERNALS__;
+      },
+    },
+    {
+      name: '安卓',
+      note: remindersCopy.nightlyDescription,
+      install: () => {
+        // @capacitor/core 载入时会沿用这个对象并改写方法，忽略写入才能一直是安卓
+        scope.Capacitor = Object.defineProperty({}, 'isNativePlatform', { get: () => () => true, set: () => {} });
+      },
+      clear: () => {
+        delete scope.Capacitor;
+      },
+    },
+  ];
+  for (const { name, note, install, clear } of platforms) {
+    patches.length = 0;
+    install();
+    try {
+      const view = mount(<Card />);
+      await flush(4);
+      const toggle = (): HTMLElement | null =>
+        view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${remindersCopy.nightlySwitch}"]`);
+      const time = (): HTMLInputElement | null =>
+        view.container.querySelector<HTMLInputElement>(`input[aria-label="${remindersCopy.nightlyTimeLabel}"]`);
+      const off = toggle()?.getAttribute('aria-checked') === 'false' && time() === null;
+      const described = (view.container.textContent ?? '').includes(note);
+      toggle()?.click();
+      await flush(4);
+      const initial = time()?.value ?? '(无)';
+      const input = time();
+      if (input !== null) setInputValue(input, '22:15');
+      await flush(2);
+      if (input !== null) setInputValue(input, '');
+      await flush(2);
+      check(
+        `${name} 提醒设置：每晚预告默认关，打开后可改时间，清空不写`,
+        off &&
+          described &&
+          initial === '21:00' &&
+          JSON.stringify(patches) === JSON.stringify([{ nightlyPreview: true }, { nightlyPreviewTime: '22:15' }]),
+        `默认关=${off} 说明=${described} 初始=${initial} 写入=${JSON.stringify(patches)}`,
+      );
+      toggle()?.click();
+      await flush(4);
+      check(`${name} 提醒设置：关掉每晚预告后收起时间`, time() === null && patches.at(-1)?.nightlyPreview === false, '');
+      view.root.unmount();
+    } finally {
+      clear();
+    }
+    await flush(2);
+  }
+}
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -763,8 +1038,13 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         (reminderSection?.textContent ?? '').includes('保存提醒'),
       (reminderSection?.textContent ?? '').slice(-40),
     );
-    globalSwitch.click();
+    await courseReminderCases(check);
+    const section = document.querySelector('[data-role="reminder-section"]');
+    section?.querySelector<HTMLElement>('[role="switch"][aria-label="使用全局配置"]')?.click();
     await flush(8);
+    clickByText(document.body, courseReminderCopy.deleteConfirmButton);
+    const cleared = await waitForAsync(async () => (await savedAdvances('course')).length === 0);
+    check('切回全局配置：确认后删除本课程的各次提醒', cleared, (await savedAdvances('course')).join('、'));
   }
   // P0-03：详情关闭出口（✕ / Esc / 切页清空）
   const closeDetailButton = document.querySelector<HTMLElement>('[aria-label="关闭课程详情"]');
@@ -1587,6 +1867,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       document.querySelector('[aria-label="显示在课表上"]') !== null,
     '',
   );
+  await todoAdvanceCases(check);
   // 打开「自定义时间」：给出真实起止时间，不再填节次
   const customSwitch = document.querySelector<HTMLElement>('[aria-label="自定义时间"]');
   customSwitch?.click();
@@ -3199,6 +3480,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       view.container.querySelector('[aria-label="提前 20 分钟"]') !== null,
     '',
   );
+  check('浏览器版提醒设置不显示每晚预告', !groupPanelText().includes(remindersCopy.nightlySwitch), '');
   // 勿扰时段：打开后出现默认时段（每天 23:00–次日 07:00），检查完关回去，不影响后续提醒用例
   const quietSwitch = view.container.querySelector<HTMLElement>('[role="switch"][aria-label="勿扰时段"]');
   quietSwitch?.click();
@@ -8687,6 +8969,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     }
   }
 
+  await todoAdvanceLoadingCase(check);
+  await nightlyPreviewCases(check);
   await runRegressions(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);

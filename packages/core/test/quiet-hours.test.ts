@@ -134,3 +134,21 @@ test('computeReminders：几次提醒顺延到同一时刻只留提前量最小�
     ],
   );
 });
+
+test('computeReminders：日期前缀看顺延后的触发日', () => {
+  const base = { events: [], now: at('2026-11-16T20:00:00+08:00'), timeZone: SH, quietHours: quiet() };
+  const detailOf = (startIso: string, minutes: number, quietHours = quiet()) =>
+    computeReminders({
+      ...base,
+      quietHours,
+      occurrences: [lessonAt(startIso)],
+      reminders: [{ ...RULE, advance_minutes: minutes }],
+    }).map((item) => [item.triggerAt, item.detail.includes('11月17日 08:00')]);
+  // 周一 23:00 顺延到周二 07:00，与上课同一天
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 540), [[at('2026-11-17T07:00:00+08:00'), false]]);
+  // 周一 21:00 不在勿扰里，仍是前一天响
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 660), [[at('2026-11-16T21:00:00+08:00'), true]]);
+  // 周一 20:30 顺延到当晚 22:00，还是前一天
+  const evening = quiet({ rules: [{ days: [1], start: '20:00', end: '22:00' }] });
+  assert.deepEqual(detailOf('2026-11-17T08:00:00+08:00', 690, evening), [[at('2026-11-16T22:00:00+08:00'), true]]);
+});

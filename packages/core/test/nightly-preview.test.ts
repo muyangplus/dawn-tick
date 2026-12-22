@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildNightlyPreview, type NightlyPreviewInput } from '../src/nightly-preview.ts';
+import { loadReminderData } from '../src/repository.ts';
+import type { CourseRow, CourseScheduleRow, EventRow } from '../src/types.ts';
+import { weeksToMask } from '../src/weeks.ts';
+import { NOW, SEMESTER_ID, courseRow, createStorage, eventRow, scheduleRow, seedStorage } from './kit/index.ts';
+
+/** 第 3 周周一：只有高等数学 08:00。 */
+const MONDAY = '2026-09-21';
+/** 第 3 周周二：没有课。 */
+const TUESDAY = '2026-09-22';
+const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}:00+08:00`);
+
+interface Extra {
+  events?: readonly EventRow[];
+  courses?: readonly CourseRow[];
+  schedules?: readonly CourseScheduleRow[];
+}
+
+async function inputOf(date: string, extra: Extra = {}): Promise<NightlyPreviewInput> {
+  const storage = createStorage();
+  await seedStorage(storage);
+  for (const row of extra.courses ?? []) await storage.collection<CourseRow>('courses').put(row);
+  for (const row of extra.schedules ?? []) await storage.collection<CourseScheduleRow>('course_schedules').put(row);
+  for (const row of extra.events ?? []) await storage.collection<EventRow>('events').put(row);
+  const data = await loadReminderData(storage, SEMESTER_ID, '2026-09-20', '2026-10-10');
+  assert.ok(data !== undefined);
+  return { ...data, date };
+}
+
+const previewOf = async (date: string, extra: Extra = {}) => buildNightlyPreview(await inputOf(date, extra));
+
+test('有课：标题写星期，正文写节数与第一节的时间、课名和教室', async () => {
+  assert.deepEqual(await previewOf(MONDAY), {
+    title: '明天（周一）的安排',
+    body: '1 节课，第一节 08:00 高等数学 · 教三-201',
+  });
+});
+
+test('当天几门课：第一节取开始最早的，没有教室时不留分隔点', async () => {
+  const preview = await previewOf(MONDAY, {
+    courses: [courseRow('c-0', '晨读'), courseRow('c-9', '体育')],
+    schedules: [
+      scheduleRow('s-9', 'c-9', [3], { period_start: 5, period_end: 6 }),
+      scheduleRow('s-0', 'c-0', [3], { start_time: '07:20', end_time: '07:50' }),
+    ],
+  });
+  assert.equal(preview?.body, '3 节课，第一节 07:20 晨读');
+});
+
+test('当天什么都没有时返回 null', async () => {
+  assert.equal(await previewOf(TUESDAY), null);
+});
+
+test('停课的不算：第一节顺到下一门，全停时返回 null', async () => {
+  const cancel = eventRow('e-c', 'reschedule', { on_date: MONDAY, ref_schedule_id: 's-1', action: 'cancel' });
+  const input = await inputOf(MONDAY);
+  const cancelled = { ...input, occurrences: input.occurrences.map((item) => ({ ...item, cancelled: true })) };
+  assert.equal(buildNightlyPreview(cancelled), null, '标为停课的课次');
+  assert.equal(await previewOf(MONDAY, { events: [cancel] }), null);
+  const next = await previewOf(MONDAY, {
+    events: [cancel],
+    schedules: [scheduleRow('s-9', 'c-2', [3], { period_start: 3, period_end: 4 })],
+  });
+  assert.equal(next?.body, '1 节课，第一节 10:00 大学物理 · 理科楼-105');
+});
+
+test('放假当天不列课，考试照列', async () => {
+  const holiday = eventRow('e-h', 'holiday', { on_date: MONDAY, source: 'manual' });
+  assert.equal(await previewOf(MONDAY, { events: [holiday] }), null);
+  const exam = eventRow('e-exam', 'exam', { title: '期中', start_at: at(MONDAY, '09:00') });
+  assert.equal((await previewOf(MONDAY, { events: [holiday, exam] }))?.body, '考试 1 场：09:00 期中');
+});
+
+test('考试、实验、作业各占一行，课在最前', async () => {
+  const preview = await previewOf(MONDAY, {
+    events: [
+      eventRow('e-hw', 'homework', { title: '习题 3', due_at: at(MONDAY, '23:00') }),
+      eventRow('e-lab', 'lab', { title: '物理实验', on_date: MONDAY, period_start: 5, period_end: 6, location: '实验楼-501' }),
+      eventRow('e-exam', 'exam', { title: '高数期中', start_at: at(MONDAY, '10:00'), location: '教三-201' }),
+    ],
+  });
+  assert.deepEqual(preview?.body.split('\n'), [
+    '1 节课，第一节 08:00 高等数学 · 教三-201',
+    '考试 1 场：10:00 高数期中 · 教三-201',
+    '实验 1 个：14:00 物理实验 · 实验楼-501',
+    '作业 1 项：23:00 习题 3',
+  ]);
+});
+
+test('同类多项按时刻排，最多列 3 项，其余只计数', async () => {
+  const homework = (hour: number) =>
+    eventRow(`e-${hour}`, 'homework', { title: `作业${hour}`, due_at: at(TUESDAY, `${hour}:00`) });
+  const three = await previewOf(TUESDAY, { events: [20, 12, 16].map(homework) });
+  assert.equal(three?.body, '作业 3 项：12:00 作业12、16:00 作业16、20:00 作业20');
+  const four = await previewOf(TUESDAY, { events: [20, 12, 22, 16].map(homework) });
+  assert.equal(four?.body, '作业 4 项：12:00 作业12、16:00 作业16、20:00 作业20 等');
+});
+
+test('已完成、已删除、别的日期与普通待办不列', async () => {
+  const start_at = at(TUESDAY, '09:00');
+  const preview = await previewOf(TUESDAY, {
+    events: [
+      eventRow('e-done', 'exam', { start_at, done: 1 }),
+      eventRow('e-deleted', 'exam', { start_at, deleted_at: NOW }),
+      eventRow('e-other', 'exam', { start_at: at('2026-09-23', '00:00') }),
+      eventRow('e-before', 'exam', { start_at: at(MONDAY, '23:59') }),
+      eventRow('e-todo', 'todo', { start_at }),
+      eventRow('e-temp', 'temp', { start_at }),
+    ],
+  });
+  assert.equal(preview, null);
+  const deleted = eventRow('e-deleted', 'exam', { start_at, deleted_at: NOW });
+  assert.equal(buildNightlyPreview({ ...(await inputOf(TUESDAY)), events: [deleted] }), null, '传入已删除的行也不列');
+});
+
+test('作业按截止时刻归到哪天，不看开始时刻', async () => {
+  const events = [eventRow('e-hw', 'homework', { title: '报告', start_at: at(TUESDAY, '09:00'), due_at: at('2026-09-24', '18:00') })];
+  assert.equal(await previewOf(TUESDAY, { events }), null);
+  assert.equal((await previewOf('2026-09-24', { events }))?.body, '作业 1 项：18:00 报告');
+});
+
+test('每周重复的实验只在上课的那几周出现', async () => {
+  const lab = eventRow('e-lab', 'lab', {
+    title: '电路实验',
+    on_date: TUESDAY,
+    period_start: 5,
+    period_end: 6,
+    weeks_mask: weeksToMask([3, 5]),
+  });
+  assert.equal((await previewOf(TUESDAY, { events: [lab] }))?.body, '实验 1 个：14:00 电路实验');
+  assert.equal(await previewOf('2026-09-29', { events: [lab] }), null);
+  assert.equal((await previewOf('2026-10-06', { events: [lab] }))?.body, '实验 1 个：14:00 电路实验');
+});
+
+test('日期与时刻按所给时区算', async () => {
+  // 上海 9 月 22 日 09:00 = 纽约 9 月 21 日 21:00
+  const events = [eventRow('e-exam', 'exam', { title: '期中', start_at: at(TUESDAY, '09:00') })];
+  const input = { ...(await inputOf(TUESDAY)), events, occurrences: [] };
+  assert.equal(buildNightlyPreview(input)?.body, '考试 1 场：09:00 期中');
+  assert.equal(buildNightlyPreview({ ...input, timeZone: 'America/New_York' }), null);
+  assert.deepEqual(buildNightlyPreview({ ...input, date: MONDAY, timeZone: 'America/New_York' }), {
+    title: '明天（周一）的安排',
+    body: '考试 1 场：21:00 期中',
+  });
+});

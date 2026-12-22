@@ -341,6 +341,23 @@ test('多次提醒：去重后超过上限抛 RangeError，原提醒不动', asy
   assert.deepEqual(advancesOf(await courseReminders(storage)), [1, 2, 3, 4, 5]);
 });
 
+test('多次提醒：合并后超过上限的可以减着存，不能再加', async () => {
+  const { storage, options, target, before } = await reminderFixture([1, 2, 3, 4, 5]);
+  // 另一台设备合并来的两条
+  for (const minutes of [6, 7]) {
+    await storage.collection<Row>('reminders').put({ ...before[0], id: `r-merged-${minutes}`, advance_minutes: minutes });
+  }
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7, 8] }, options), RangeError);
+  assert.equal((await courseReminders(storage)).length, 7, '被拦下时原提醒不动');
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7], enabled: false }, options);
+  assert.ok((await courseReminders(storage)).every((row) => row['enabled'] === 0), '次数不变可改其他设置');
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options);
+  assert.deepEqual(advancesOf(await courseReminders(storage)), [1, 2, 3, 4, 5, 6]);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7] }, options), RangeError);
+  await setReminders(storage, { ...target, advances: [1, 2] }, options);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options), RangeError, '减到上限内后按上限算');
+});
+
 test('多次提醒：先写后删，写入失败时原提醒都还在', async () => {
   const { storage, options, target, before } = await reminderFixture([10, 30]);
   const broken = Object.create(storage) as Storage;

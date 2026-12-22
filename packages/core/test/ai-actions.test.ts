@@ -1227,7 +1227,7 @@ test('set_reminder：同一对象再设覆盖原提醒', async () => {
   const rows = await alive<ReminderRow>(context.storage, 'reminders');
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.id, created[0]?.id);
-  assert.deepEqual([rows[0]?.advance_minutes, rows[0]?.enabled], [10, 0]);
+  assert.deepEqual([rows[0]?.advance_minutes, rows[0]?.enabled], [30, 0], '没给提前量，沿用 30 分钟');
 });
 
 test('set_reminder：时段与日程对象的名称', async () => {
@@ -1269,6 +1269,28 @@ test('set_reminder：advances 设多次，优先于 advanceMinutes，再设整�
   assert.deepEqual(await advances(), [0, 60, 1440]);
   await call(context, 'set_reminder', { ...target, advanceMinutes: 15 });
   assert.deepEqual(await advances(), [15]);
+});
+
+test('set_reminder：没给提前量时沿用已有各次，空数组删除', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  const rules = async () =>
+    (await alive<ReminderRow>(context.storage, 'reminders'))
+      .map((item) => [item.advance_minutes, item.enabled])
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+  await call(context, 'set_reminder', { ...target, advances: [1440, 30] });
+  await call(context, 'set_reminder', { ...target, enabled: false });
+  assert.deepEqual(await rules(), [[30, 0], [1440, 0]]);
+  const on = await call(context, 'set_reminder', { ...target, enabled: true });
+  assert.equal(on.preview, '给「高等数学」设提醒，提前 30、1440 分钟');
+  assert.deepEqual(await rules(), [[30, 1], [1440, 1]]);
+
+  const removed = await call(context, 'set_reminder', { ...target, advances: [], advanceMinutes: 5 });
+  assert.equal(removed.preview, '删除「高等数学」的提醒');
+  assert.equal(removed.result, '已删除「高等数学」的提醒');
+  assert.deepEqual(await rules(), []);
+  await call(context, 'set_reminder', target);
+  assert.deepEqual(await rules(), [[10, 1]], '删除后再设回到默认 10 分钟');
 });
 
 test('set_reminder：advances 的个数与范围校验', async () => {

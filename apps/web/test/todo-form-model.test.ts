@@ -85,6 +85,7 @@ test('编辑回填：时刻按学期时区取原值，周次按掩码展开，�
   assert.equal(form.dueDate, '2026-09-22');
   assert.equal(form.dueTime, '14:30');
   assert.deepEqual(form.advances, []);
+  assert.equal(form.advanceLoading, true, '读完原提醒前不能点选');
   assert.deepEqual(form.labWeeks, [1, 3]);
   assert.equal(form.labRepeat, true);
   assert.equal(form.labWeekday, 2);
@@ -174,6 +175,8 @@ test('新建条目：写入多次提醒，空数组不写提醒；表单默认�
   assert.equal((await storage.collection('reminders').getAll()).length, 2);
   assert.deepEqual(blankTodoForm('todo', '2026-03-10').advances, [30]);
   assert.deepEqual(todoFormForCreate('exam').advances, [30]);
+  assert.equal(blankTodoForm('todo', '2026-03-10').advanceLoading, false);
+  assert.equal(todoFormForCreate('exam').advanceLoading, false);
 });
 
 test('C4 新建条目时提醒写失败，重试后只有一条', async () => {
