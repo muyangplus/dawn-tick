@@ -38,6 +38,7 @@ export const INITIAL_UPDATE_STATE: UpdateDownloadState = {
 export type UpdateEvent =
   | { type: 'check' }
   | { type: 'start' }
+  | { type: 'restart' }
   | { type: 'progress'; received: number; total: number | null }
   | { type: 'verify' }
   | { type: 'install' }
@@ -66,6 +67,11 @@ export function reduceUpdateState(state: UpdateDownloadState, event: UpdateEvent
         return state;
       }
       return { ...INITIAL_UPDATE_STATE, phase: 'downloading', message: updateTaskCopy.downloading };
+    // 换地址从头下载：上一次的进度作废
+    case 'restart':
+      return state.phase === 'downloading' || state.phase === 'verifying'
+        ? { ...INITIAL_UPDATE_STATE, phase: 'downloading', message: updateTaskCopy.downloading }
+        : state;
     case 'progress': {
       if (state.phase !== 'downloading') return state;
       const total = event.total !== null && event.total > 0 ? event.total : null;

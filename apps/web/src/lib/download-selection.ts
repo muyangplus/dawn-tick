@@ -9,6 +9,7 @@ import type { DownloadSourceChoice } from '@dawn-tick/core';
 import { DOWNLOAD_SOURCE_LABEL, type DownloadSource } from './download-source.ts';
 import { probeAllSources, type ProbeOptions, type SourceProbe } from './download-probe.ts';
 import { appUpdateCopy } from '../copy/app-update.ts';
+import { updateTaskCopy } from '../copy/update-task.ts';
 
 /** 自动探测结果按会话缓存 10 分钟；「重新检测」用 fresh 强制刷新。 */
 export const DOWNLOAD_SOURCE_CACHE_TTL_MS = 10 * 60_000;
@@ -28,6 +29,7 @@ export interface DownloadSourceResolution {
 interface CacheEntry {
   at: number;
   feed: string;
+  mirror: string;
   resolution: DownloadSourceResolution;
 }
 
@@ -68,10 +70,12 @@ export async function resolveDownloadSource(
     return { preference, source: preference, reason: 'manual', probes: [], cached: false };
   }
   const feed = options.feed ?? 'release';
+  const mirror = options.mirror ?? '';
   if (
     options.fresh !== true &&
     cached !== null &&
     cached.feed === feed &&
+    cached.mirror === mirror &&
     now() - cached.at < DOWNLOAD_SOURCE_CACHE_TTL_MS
   ) {
     return { ...cached.resolution, cached: true };
@@ -85,7 +89,7 @@ export async function resolveDownloadSource(
     probes,
     cached: false,
   };
-  cached = { at: now(), feed, resolution };
+  cached = { at: now(), feed, mirror, resolution };
   return resolution;
 }
 
@@ -98,7 +102,8 @@ export function manualResolution(source: DownloadSource, probes: SourceProbe[]):
 
 /** 单源探测结果：`Gitee（120ms / 256KB）` / `GitHub（不可用）`。 */
 export function describeProbe(probe: SourceProbe): string {
-  const label = DOWNLOAD_SOURCE_LABEL[probe.source];
+  const name = DOWNLOAD_SOURCE_LABEL[probe.source];
+  const label = probe.mirrored === true ? updateTaskCopy.mirroredSource(name) : name;
   if (!probe.ok) return appUpdateCopy.source.unavailable(label);
   const latency = Math.max(1, Math.round(probe.latencyMs));
   const bytes = probe.kind === 'asset' && probe.bytes !== undefined ? ` / ${Math.round(probe.bytes / 1024)}KB` : '';

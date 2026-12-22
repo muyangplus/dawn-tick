@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   DOWNLOAD_SOURCE_CHOICE_LABEL,
   DOWNLOAD_SOURCE_CHOICES,
+  checkGithubMirror,
   type AppSettings,
   type DownloadSourceChoice,
   type Storage,
 } from '@dawn-tick/core';
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
+import { useTextDraft } from '../../lib/use-text-draft.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { canRollbackToStable } from '../../lib/update-preferences.ts';
 import { updatePlatform } from '../../lib/update-install.ts';
@@ -24,7 +26,7 @@ import {
   SwitchField,
 } from '../../components/ui/controls.tsx';
 import { ExternalLink } from '../../components/ui/external-link.tsx';
-import { Field } from '../../components/ui/input.tsx';
+import { Field, Input } from '../../components/ui/input.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import { RollbackDialog } from './update-rollback.tsx';
@@ -52,6 +54,13 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
   /** 打开「接收测试版更新」前的警告：测试版可能不稳定，确认后才写设置 */
   const [betaWarningOpen, setBetaWarningOpen] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [mirrorError, setMirrorError] = useState<string | undefined>(undefined);
+  const mirror = useTextDraft(settings.githubMirror, async (githubMirror) => {
+    // 不合法就不落库，草稿留在输入框里
+    const problem = checkGithubMirror(githubMirror);
+    if (problem !== null) throw new RangeError(problem);
+    await onPatch({ githubMirror });
+  });
   const platform = updatePlatform();
   const current = appVersion();
   /** 回滚复用安装链路：Web 只能刷新页面，不提供回滚入口 */
@@ -62,7 +71,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
   useEffect(() => {
     void update.ensureSource();
     // 只在下载源设置变化时重新解析；update 每次渲染都是新对象，不做依赖
-  }, [settings.downloadSource]);
+  }, [settings.downloadSource, settings.githubMirror]);
 
   async function unignore(): Promise<void> {
     try {
@@ -159,6 +168,32 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
               </SelectContent>
             </Select>
           </Field>
+          {/* Web 端由浏览器限制跨域且不下载安装包，镜像用不上 */}
+          {platform !== 'web' && settings.downloadSource !== 'gitee' && (
+            <Field
+              label={updateSettingsCopy.githubMirrorLabel}
+              hint={updateSettingsCopy.githubMirrorHint}
+              help={updateSettingsCopy.githubMirrorHelp}
+              error={mirrorError}
+            >
+              <Input
+                {...mirror.input}
+                data-role="github-mirror"
+                inputMode="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder={updateSettingsCopy.githubMirrorPlaceholder}
+                onChange={(event) => {
+                  setMirrorError(undefined);
+                  mirror.input.onChange(event);
+                }}
+                onBlur={() => {
+                  setMirrorError(checkGithubMirror(mirror.current()) ?? undefined);
+                  mirror.input.onBlur();
+                }}
+              />
+            </Field>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <StatusLine dataRole="download-source-result">{update.sourceLine}</StatusLine>
             <Button
@@ -228,7 +263,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <RollbackDialog open={rollbackOpen} onClose={() => setRollbackOpen(false)} platform={platform} current={current} />
+      <RollbackDialog open={rollbackOpen} onClose={() => setRollbackOpen(false)} platform={platform} current={current} mirror={settings.githubMirror} />
     </>
   );
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppSettings } from '@dawn-tick/core';
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
 import { logInfo, logWarn } from '../../log.ts';
 import { updateSettingsCopy } from '../../copy/update-settings.ts';
+import { updateTaskCopy } from '../../copy/update-task.ts';
 import { useAction } from '../../lib/action.ts';
 import { DOWNLOAD_SOURCE_LABEL } from '../../lib/download-source.ts';
 import {
@@ -54,11 +55,17 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
   const [downloadSource, setDownloadSource] = useState<DownloadSourceResolution | null>(null);
   const [sourceBusy, setSourceBusy] = useState(false);
   const preference = settings.downloadSource;
+  const mirror = settings.githubMirror;
+
+  /** 当前解析结果对应的镜像地址 */
+  const resolvedMirror = useRef(mirror);
 
   // 切换设置项后旧结果不再成立：等「更新」分组重新探测
   useEffect(() => {
-    setDownloadSource((current) => (current?.preference === preference ? current : null));
-  }, [preference]);
+    setDownloadSource((current) =>
+      current?.preference === preference && resolvedMirror.current === mirror ? current : null,
+    );
+  }, [preference, mirror]);
 
   async function resolveNow(fresh: boolean): Promise<DownloadSourceResolution | null> {
     // 探测与取源都走原生 HTTP：桌面 Tauri，Android 由 CapacitorHttp 接管
@@ -69,10 +76,11 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
     try {
       const next =
         preference === 'auto'
-          ? await resolveDownloadSource('auto', doFetch, { fresh, feed })
+          ? await resolveDownloadSource('auto', doFetch, { fresh, feed, mirror })
           : fresh
-            ? manualResolution(preference, await probeAllSources(doFetch, { feed }))
-            : await resolveDownloadSource(preference, doFetch, { feed });
+            ? manualResolution(preference, await probeAllSources(doFetch, { feed, mirror }))
+            : await resolveDownloadSource(preference, doFetch, { feed, mirror });
+      resolvedMirror.current = mirror;
       setDownloadSource(next);
       return next;
     } catch {
@@ -84,7 +92,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
 
   /** 打开更新分组：已有同一偏好的解析结果就不再探测。 */
   async function ensureSource(): Promise<void> {
-    if (downloadSource !== null && downloadSource.preference === preference) return;
+    if (downloadSource !== null && downloadSource.preference === preference && resolvedMirror.current === mirror) return;
     await resolveNow(false);
   }
 
@@ -109,6 +117,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
           channel: CHANNEL,
           receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
           currentVersion: appVersion(),
+          mirror,
           fetchImpl: fetchWithSignal(updateFetch(), signal),
           ...(resolved === null ? {} : { source: resolved.source }),
           // 选中的源失败时自动回退另一个源：Gitee 镜像还没同步时也能更新
@@ -125,7 +134,8 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
         }
         const manifest = status.manifest;
         const channelLabel = CHANNEL_LABEL[releaseChannelOf(status)];
-        const sourceLabel = DOWNLOAD_SOURCE_LABEL[status.source];
+        const sourceName = DOWNLOAD_SOURCE_LABEL[status.source];
+        const sourceLabel = status.mirrored === true ? updateTaskCopy.mirroredSource(sourceName) : sourceName;
         const sourceNote = updateSettingsCopy.checkSource(
           channelLabel,
           sourceLabel,
@@ -146,6 +156,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
         logInfo('update', '更新检查完成', {
           feed: status.feed,
           source: status.source,
+          mirrored: status.mirrored === true,
           ...(status.fallbackFrom === undefined ? {} : { fallbackFrom: status.fallbackFrom }),
           current: status.current,
           latest: status.latest,

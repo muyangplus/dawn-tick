@@ -19,6 +19,11 @@ export const updateSettingsCopy = {
   releaseNotesDescription: '升级后首次打开时弹出更新内容',
   downloadSourceLabel: '下载源',
   downloadSourceHelp: '自动检测同时探测 Gitee 与 GitHub，选响应快的。某个源不可用或还没发布时，自动换另一个源。',
+  githubMirrorLabel: 'GitHub 镜像加速',
+  githubMirrorHint: '留空则直连 GitHub',
+  githubMirrorHelp:
+    '镜像需要支持把 GitHub 原始地址接在后面，例如 https://镜像域名/https://github.com/…。更新清单与安装包都经过镜像，签名或校验不符时改为直连。预设更新不经过镜像。',
+  githubMirrorPlaceholder: 'https://mirror.example.com',
   redetectAria: '重新检测下载源',
   redetectButton: '重新检测',
   ignoredVersion: (version: string) => `已忽略的版本：${version}`,

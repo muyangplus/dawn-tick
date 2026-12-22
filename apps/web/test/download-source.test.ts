@@ -423,3 +423,79 @@ test('probeSource：读 version.json 后用便携包 256KB 分块探测并标记
   assert.equal(probe.bytes, 256 * 1024);
   assert.deepEqual(stub.calls.slice(0, 2), [GITEE_VERSION, GITEE_PORTABLE], '先清单、再真实资产');
 });
+
+// —— GitHub 镜像：直连与镜像并发探测 ——
+
+const MIRROR = 'https://mirror.example.com';
+
+/** 去掉镜像前缀后按直连地址应答，便于只让其中一路失败。 */
+function viaMirror(url: string): string | null {
+  return url.startsWith(`${MIRROR}/`) ? url.slice(MIRROR.length + 1) : null;
+}
+
+test('配置镜像时用镜像的探测结果，即使直连更快', async () => {
+  const stub = stubFetch({
+    delay: (url) => (viaMirror(url) === null ? 0 : 30),
+    respond: (url) => healthyResponses(viaMirror(url) ?? url),
+  });
+  const probe = await probeSource('github', stub.fetchImpl, { mirror: MIRROR });
+  assert.equal(probe.ok, true);
+  assert.equal(probe.mirrored, true);
+  assert.equal(probe.kind, 'asset');
+  assert.equal(probe.url, `${MIRROR}/${GITHUB_PORTABLE}`);
+  assert.deepEqual(
+    [...stub.calls].sort(),
+    [GITHUB_VERSION, GITHUB_PORTABLE, `${MIRROR}/${GITHUB_VERSION}`, `${MIRROR}/${GITHUB_PORTABLE}`].sort(),
+  );
+  assert.match(describeProbe(probe), /^GitHub 镜像（/);
+});
+
+test('镜像取不到产物时用直连结果，不拿镜像试仓库可达性', async () => {
+  for (const failure of ['清单', '产物'] as const) {
+    const stub = stubFetch({
+      respond: (url) => {
+        const target = viaMirror(url);
+        if (target === null) return url.endsWith('/package.json') ? response({}) : healthyResponses(url);
+        return failure === '产物' && target === GITHUB_VERSION ? healthyResponses(target) : 'throw';
+      },
+    });
+    const probe = await probeSource('github', stub.fetchImpl, { mirror: MIRROR });
+    assert.equal(probe.ok, true, failure);
+    assert.notEqual(probe.mirrored, true, failure);
+    assert.equal(probe.url, GITHUB_PORTABLE, failure);
+    assert.match(describeProbe(probe), /^GitHub（/);
+    assert.equal(stub.calls.filter((url) => viaMirror(url) !== null).length, failure === '产物' ? 2 : 1, failure);
+  }
+});
+
+test('直连不可达而镜像可用时，GitHub 仍可用', async () => {
+  const stub = stubFetch({
+    respond: (url) => {
+      const target = viaMirror(url);
+      return target === null ? 'throw' : healthyResponses(target);
+    },
+  });
+  const probe = await probeSource('github', stub.fetchImpl, { mirror: MIRROR });
+  assert.equal(probe.ok, true);
+  assert.equal(probe.mirrored, true);
+});
+
+test('Gitee 或镜像留空时不请求镜像', async () => {
+  const stub = stubFetch({ respond: healthyResponses });
+  assert.equal((await probeSource('gitee', stub.fetchImpl, { mirror: MIRROR })).mirrored, undefined);
+  assert.equal((await probeSource('github', stub.fetchImpl, { mirror: '' })).mirrored, undefined);
+  assert.equal(stub.calls.some((url) => viaMirror(url) !== null), false);
+});
+
+test('探测缓存随镜像地址区分', async () => {
+  resetDownloadSourceCache();
+  const stub = stubFetch({ respond: (url) => healthyResponses(viaMirror(url) ?? url) });
+  const resolve = (mirror?: string): ReturnType<typeof resolveDownloadSource> =>
+    resolveDownloadSource('auto', stub.fetchImpl, mirror === undefined ? {} : { mirror });
+  assert.equal((await resolve(MIRROR)).cached, false);
+  assert.equal((await resolve(MIRROR)).cached, true);
+  assert.equal((await resolve('https://other.example.com')).cached, false, '换镜像后重新探测');
+  assert.equal((await resolve('')).cached, false, '清空镜像后重新探测');
+  assert.equal((await resolve()).cached, true, '缺省与空串相同');
+  resetDownloadSourceCache();
+});

@@ -16,6 +16,7 @@ export {
   ASSETS_VERSION_FILE,
   CHECKSUMS_FILE,
   assetsFileUrl,
+  assetsSignedVersionUrl,
   assetsVersionUrl,
 } from './assets-mirror.ts';
 

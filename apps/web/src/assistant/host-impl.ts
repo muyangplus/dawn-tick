@@ -222,6 +222,7 @@ export function createAssistantHost(deps: AssistantHostDeps): AssistantHost {
         receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
         currentVersion: appVersion(),
         fetchImpl: updateFetch(),
+        mirror: settings.githubMirror,
         ...(settings.downloadSource === 'auto' ? {} : { source: settings.downloadSource }),
         fallback: true,
       });
