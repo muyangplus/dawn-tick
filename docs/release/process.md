@@ -81,7 +81,7 @@ node tools/release/plan.mjs --ref=refs/heads/main --event=workflow_dispatch --ch
 1. **确定版本**：把来源解析为一个提交号，后续步骤都使用这个提交。
 2. **等待 CI**：该提交的 CI 成功后才继续；失败、取消或等待超过 40 分钟时中止。
 3. **构建**：并行构建 Windows、Android 与 Web。
-4. **发布**：创建或更新 GitHub Release。只有这一步有写权限，同一渠道排队执行。
+4. **发布**：给更新清单签名，再创建或更新 GitHub Release。只有这一步有写权限，同一渠道排队执行。
 5. **同步产物仓库**：推送到 `dawn-tick-assets`，失败不影响 Release。
 
 更新 `dev-latest` 时先上传新产物，再删除旧产物并移动标签。中途失败时，用户仍能下载上一版。
@@ -106,6 +106,24 @@ powershell -File tools/release/set-github-secrets.ps1         # 写入仓库 Sec
 
 `keys/` 不提交到仓库。密钥遗失后，已安装的用户无法覆盖升级，请另行备份。
 
+## 清单签名
+
+经第三方镜像取得的更新清单靠签名防篡改，规则见[分发与更新](distribution.md)。
+
+首次配置：
+
+```bash
+node tools/release/sign-manifest.mjs --generate
+gh secret set UPDATE_SIGNING_KEY -R muyangplus/dawn-tick < keys/update-signing.pem
+```
+
+第一条命令把私钥写入 `keys/update-signing.pem`，把公钥追加到 `apps/web/src/config/update-public-keys.json`。先写入 Secret，再提交公钥。
+
+- 没有内置公钥时跳过签名。
+- 有公钥而缺少 `UPDATE_SIGNING_KEY`，或两者不配套时，所有渠道的发布都会中止。
+- 私钥不提交到仓库，请另行备份。遗失后，已安装的版本不再接受经镜像取得的新清单，改为直连更新。
+- 更换密钥时，把旧私钥移走后重新生成。旧公钥留在列表中，直到不再需要验证旧密钥签名的清单。已安装的旧版本不认识新密钥，会改为直连。
+
 ## 仓库设置
 
 | 设置 | 值 |
@@ -118,4 +136,5 @@ powershell -File tools/release/set-github-secrets.ps1         # 写入仓库 Sec
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | 密钥库文件的 Base64 |
 | `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | 安卓签名 |
+| `UPDATE_SIGNING_KEY` | 更新清单签名私钥（PEM） |
 | `ASSETS_TOKEN` | 推送 `dawn-tick-assets`，需要该仓库的内容写权限；未配置时跳过同步 |
