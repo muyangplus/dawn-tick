@@ -67,7 +67,6 @@
 
 - 使用 `--dt-motion-fast`、`--dt-motion-base`、`--dt-motion-slow` 与 `--dt-motion-ease`，单个动画不超过 240ms。
 - 新动画只改变 `transform`、`opacity` 或 `filter`。
-- 折叠卡使用 Radix 提供的高度变量，不对宽度和外边距做动画。
 - 列表加 `.dt-stagger` 后依次进入，延迟最多 100ms。
 - 停用动效时同时取消悬停与按下的位移，不影响布局。
 
@@ -102,7 +101,7 @@ Esc 与安卓返回键按以下顺序处理：
 | `HelpHint` | 「?」弹层，放较长的说明 |
 | `Dialog`、`Sheet` | 对话框与移动端底部面板 |
 | `ConfirmDialog` | 二次确认 |
-| `CollapsibleCard` | 折叠卡片 |
+| `SettingsPane`、`SettingsSection` | 设置分组的内容卡片，以及卡片内用分隔线分开的小节；卡片内不再套卡片 |
 | `BusyOverlay` | 全屏等待蒙版 |
 | `EmptyState`、`InlineError`、`StatusLine` | 空状态、错误与状态提示 |
 
