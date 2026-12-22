@@ -22,9 +22,11 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/ai/AiStreamPlugin.kt`
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/quick/QuickActionsPlugin.kt`
     （动作取值在 `.../quick/QuickActions.kt`，图标快捷方式的中转页在 `.../quick/ShortcutActivity.kt`，快捷设置磁贴在 `.../quick/QuickTiles.kt`）
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/share/ShareTargetPlugin.kt`
+    （Intent 解析在 `.../share/ShareIntent.kt`，接受的类型在 `AndroidManifest.xml` 的 intent-filter）
   - 原生诊断日志：`apps/mobile/android/app/src/main/java/com/dawntick/app/diag/NativeLog.kt`
     （教务窗口、外部链接、小组件读取的失败原因都写 `filesDir/diag/native.log`；由 `SystemActions.readNativeLog` 读出）
-- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–11 节，`plugins.test.ts` 与其余插件一并对齐。
+- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–12 节，`plugins.test.ts` 与其余插件一并对齐。
 - 静态核对：`apps/web/test/plugins.test.ts` 逐项比对 `PLUGIN_METHODS`、Java/Kotlin 的 `@PluginMethod` 与本文件；本仓库用 `gradlew.bat :app:compileDebugKotlin --no-daemon` 做 Android 编译检查，真机验证在打包机上执行 `pnpm android:dev`。
 
 ## 维护规则
@@ -311,7 +313,25 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 
 静态快捷方式由系统带 `CLEAR_TASK` 启动，因此先到 `ShortcutActivity`，再唤起 `MainActivity`；直接指向 `MainActivity` 会重建页面。
 
-## 12. 变更检查清单
+## 12. ShareTarget
+
+接收其他应用分享的内容（`ACTION_SEND`），以及在文件管理器或聊天应用里用晓刻打开的文件（`ACTION_VIEW`）。原生侧只取出内容，由 `apps/web/src/lib/share-target.ts` 判断去向，`App.tsx` 执行。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `ShareTarget` |
+| TS 接口 | `ShareTargetPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `share/ShareTargetPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `take` | 无 | `type?: string`、`text?: string`、`name?: string`、`mimeType?: string`、`data?: string` | 取走待处理的分享并清空，没有时不带 `type`。`type` 为 `text` 时带 `text`；为 `file` 时带文件名、类型与 Base64 内容。超过 20 MB 或读不到时 reject |
+
+事件：`notifyListeners("shareReceived", {})`，应用已打开时又收到分享才发，不带内容，收到后调用 `take`。冷启动时不发事件，界面就绪后主动 `take` 一次。
+
+只读其他应用授权的 `content://` 地址；`file://` 与本应用自己的提供方一律忽略，防止借分享读走私有文件。一次只收一个文件，内容不落盘。
+
+## 13. 变更检查清单
 
 改插件契约时按顺序过一遍：
 

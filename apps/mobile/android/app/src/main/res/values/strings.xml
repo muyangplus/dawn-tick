@@ -79,6 +79,9 @@
     <string name="file_outside_allowed_roots">只允许应用缓存或下载目录内的文件</string>
     <string name="file_not_shareable">文件不在可分享的目录内</string>
 
+    <string name="share_target_too_large">文件超过 %1$d MB</string>
+    <string name="share_target_unreadable">读不到分享的文件</string>
+
     <!-- 系统操作 -->
     <string name="system_link_missing">缺少链接地址</string>
     <string name="system_link_unsupported">只支持 http 与 https 链接</string>
