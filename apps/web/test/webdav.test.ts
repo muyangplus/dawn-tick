@@ -16,6 +16,7 @@ import {
   type DavSettings,
 } from '../src/webdav.ts';
 import { readZipEntries } from '../src/zip-read.ts';
+import { WEBDAV_LAST_SYNC_META_KEY } from '../src/lib/meta-keys.ts';
 import { setSecretStoreForTests, type SecretStore } from '../src/lib/credentials.ts';
 
 const settings: DavSettings = {
@@ -376,4 +377,111 @@ test('B1 服务器不响应时探测在超时后返回可读错误，不无限�
 test('B1 上传超时随包体积放宽', () => {
   assert.equal(davUploadTimeoutMs(0), 60_000);
   assert.ok(davUploadTimeoutMs(10_000_000) > 200_000);
+});
+
+const FIXED = 'DawnTick-backup.zip';
+
+/** 内存里的 WebDAV 服务器：每次 PUT 的修改时间往后走一小时。 */
+function davServer(): {
+  files: Map<string, { bytes: Uint8Array; modified: number }>;
+  puts: () => string[];
+  failHead: (status: number | null) => void;
+  restore: () => void;
+} {
+  const files = new Map<string, { bytes: Uint8Array; modified: number }>();
+  let clock = Date.UTC(2026, 9, 1);
+  let headStatus: number | null = null;
+  const stub = stubFetch((url, init) => {
+    const name = url.split('/').pop() as string;
+    if (init.method === 'HEAD' && headStatus !== null) return new Response(null, { status: headStatus });
+    if (init.method === 'PUT') {
+      clock += 3_600_000;
+      files.set(name, { bytes: new Uint8Array(init.body as unknown as Uint8Array), modified: clock });
+      return new Response(null, { status: 201 });
+    }
+    const file = files.get(name);
+    if (file === undefined) return new Response(null, { status: 404 });
+    return new Response(init.method === 'HEAD' ? null : new Uint8Array(file.bytes), {
+      status: 200,
+      headers: { 'last-modified': new Date(file.modified).toUTCString() },
+    });
+  });
+  return {
+    files,
+    puts: () => stub.calls.filter((call) => call.method === 'PUT').map((call) => call.url.split('/').pop() as string),
+    failHead: (status) => {
+      headStatus = status;
+    },
+    restore: stub.restore,
+  };
+}
+
+const AUTO = { ...DEFAULT_SETTINGS, ...settings, webdavPassword: '', webdavAuto: true, webdavOnStart: true };
+
+for (const status of [401, 503]) {
+  test(`B3 自动同步探测到 ${status} 时报错，不覆盖远端也不算已同步`, async (t) => {
+    const server = davServer();
+    t.after(server.restore);
+    const storage = new MemoryStorage();
+    server.failHead(status);
+    const outcome = await maybeAutoSync(storage, AUTO, { startup: true });
+    assert.equal(outcome.action, 'error');
+    assert.deepEqual(server.puts(), []);
+    assert.equal(await storage.readMeta(WEBDAV_LAST_SYNC_META_KEY), undefined);
+
+    server.failHead(null);
+    assert.equal((await maybeAutoSync(storage, AUTO, { startup: true })).action, 'uploaded', '404 表示还没有备份，照常上传');
+    assert.deepEqual(server.puts(), [FIXED]);
+  });
+}
+
+test('B3 上传失败不算当天已同步，下次检查继续传', async (t) => {
+  const storage = new MemoryStorage();
+  const daily = { ...AUTO, webdavDaily: true };
+  const now = Date.UTC(2026, 9, 13, 4);
+  const broken = stubFetch((_url, init) => new Response(null, { status: init.method === 'PUT' ? 502 : 404 }));
+  assert.equal((await maybeAutoSync(storage, daily, { startup: false, now })).action, 'error');
+  broken.restore();
+  const server = davServer();
+  t.after(server.restore);
+  assert.equal((await maybeAutoSync(storage, daily, { startup: false, now: now + 600_000 })).action, 'uploaded');
+});
+
+test('B3 恢复整库后不再反复提示远端更新', async (t) => {
+  const server = davServer();
+  t.after(server.restore);
+  const mine = new MemoryStorage();
+  const other = new MemoryStorage();
+  await uploadPackage(mine, settings);
+  await uploadPackage(other, settings);
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'remote-newer');
+  assert.equal((await downloadAndApply(mine, settings, 'all')).ok, true);
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'uploaded');
+});
+
+test('B3 只应用设置不算与远端一致，仍提示远端更新', async (t) => {
+  const server = davServer();
+  t.after(server.restore);
+  const mine = new MemoryStorage();
+  await uploadPackage(new MemoryStorage(), settings);
+  assert.equal((await downloadAndApply(mine, settings, 'settings')).ok, true);
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'remote-newer');
+});
+
+test('B3 保留历史时固定名同步更新，恢复拿到的是最新一份', async (t) => {
+  const server = davServer();
+  t.after(server.restore);
+  const storage = new MemoryStorage();
+  await writeSettings(storage, { classReminderMinutes: 11 });
+  await uploadPackage(storage, settings);
+  await writeSettings(storage, { classReminderMinutes: 44 });
+  const history = { ...settings, webdavHistory: true };
+  const uploaded = await uploadPackage(storage, history);
+  assert.equal(uploaded.ok, true);
+  assert.match(uploaded.name, /^DawnTick-backup-\d{8}-\d{6}\.zip$/);
+  assert.deepEqual(server.puts().slice(1), [uploaded.name, FIXED]);
+
+  const target = new MemoryStorage();
+  assert.equal((await downloadAndApply(target, history, 'all')).ok, true);
+  assert.equal((await readSettings(target)).classReminderMinutes, 44);
 });

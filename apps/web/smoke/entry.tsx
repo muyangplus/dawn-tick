@@ -165,6 +165,7 @@ import {
   USER_ID,
   waitFor,
 } from './kit.tsx';
+import { runRegressions } from './regressions.tsx';
 
 /** results 由调用方传入：中途抛错时已收集的断言不丢失。 */
 export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult[]> {
@@ -8220,6 +8221,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       await flush(4);
     }
   }
+
+  await runRegressions(check);
 
   return results;
 }
