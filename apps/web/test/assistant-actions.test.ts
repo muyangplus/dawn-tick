@@ -493,7 +493,7 @@ test('update_event：只改传了的字段，其余列与提醒不动', async ()
   const seeded = await seed();
   const before = await seededTodo(seeded);
   const { preview, result } = await call(seeded.context, 'update_event', { id: before.id, title: '交实验报告' });
-  assert.equal(preview, '修改为待办「交实验报告」2026-03-10 14:00-15:30，关联「高等数学」');
+  assert.equal(preview, '修改待办「交报告」：标题 交报告 → 交实验报告');
   assert.equal(result, '已修改「交实验报告」');
   const after = await reload(seeded.storage, before.id);
   assert.equal(after.title, '交实验报告');
@@ -667,7 +667,7 @@ test('update_event：不传 advanceMinutes 不动提醒，-1 删除，其他值�
   assert.equal(await loadEventAdvance(seeded.storage, before.id), 1440);
 
   const { preview } = await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: -1 });
-  assert.match(preview, /，不提醒$/);
+  assert.equal(preview, '修改待办「交报告」：提醒 提前 1440 分钟提醒 → 不提醒');
   assert.equal(await loadEventAdvance(seeded.storage, before.id), null);
 });
 
@@ -861,17 +861,17 @@ test('move_lesson：原日期那天没有这节课时拒绝', async () => {
   assert.equal(row!.new_date, '2026-06-19');
 });
 
-test('move_lesson：沿用节数推出的结束节不超过 20', async () => {
+test('move_lesson：沿用节数推出的结束节不超过节次上限 40', async () => {
   const seeded = await seed();
-  await createSchedule(seeded.storage, { courseId: seeded.englishId, dayOfWeek: 5, periodStart: 19, periodEnd: 20, weeks: [1, 2] });
+  await createSchedule(seeded.storage, { courseId: seeded.englishId, dayOfWeek: 5, periodStart: 39, periodEnd: 40, weeks: [1, 2] });
   const late = (await listManagedCourses(seeded.storage, seeded.semesterId))
     .find((course) => course.id === seeded.englishId)!
     .schedules.find((item) => item.dayOfWeek === 5)!;
-  const { preview } = await call(seeded.context, 'move_lesson', { scheduleId: late.id, date: '2026-03-06', newDate: '2026-03-07', periodStart: 20 });
-  assert.match(preview, /第 20 节$/);
+  const { preview } = await call(seeded.context, 'move_lesson', { scheduleId: late.id, date: '2026-03-06', newDate: '2026-03-07', periodStart: 40 });
+  assert.match(preview, /第 40 节$/);
   const [row] = await reschedules(seeded.storage);
-  assert.equal(row!.new_period_start, 20);
-  assert.equal(row!.new_period_end, 20);
+  assert.equal(row!.new_period_start, 40);
+  assert.equal(row!.new_period_end, 40);
 });
 
 // ---- cancel_lessons ----
@@ -1247,4 +1247,27 @@ test('delete_adjustment：只接受调课与调休记录', async () => {
   await rejectsArg(seeded.context, 'delete_adjustment', { id: makeup.id }, `找不到调整记录 ${makeup.id}`);
   await rejectsArg(seeded.context, 'delete_adjustment', { id: makeup.id }, `找不到调整记录 ${makeup.id}`);
   assert.equal((await reload(seeded.storage, todo.id)).deleted_at, null);
+});
+
+test('C14 实验按节次取起止时刻，作息表缺这一节时退回所给时刻', () => {
+  const slots = [
+    { period_no: 3, start_time: '10:00', end_time: '10:45' },
+    { period_no: 4, start_time: '10:55', end_time: '11:40' },
+  ];
+  const lab = fieldsOf({ kind: 'lab', date: '2026-03-11', time: '09:00', periodStart: 3, periodEnd: 4 });
+  const known = eventColumnsOf(lab, 'sem-1', TIME_ZONE, slots);
+  assert.deepEqual([known['start_at'], known['end_at']], [shanghai('2026-03-11', '10:00'), shanghai('2026-03-11', '11:40')]);
+  assert.deepEqual([known['start_time'], known['end_time']], [null, null], '不当成自定义时间');
+  const unknown = eventColumnsOf({ ...lab, periodEnd: 9 }, 'sem-1', TIME_ZONE, slots);
+  assert.deepEqual([unknown['start_at'], unknown['end_at']], [shanghai('2026-03-11', '09:00'), null]);
+});
+
+test('C15 update_event 预览只列真的会变的字段', async () => {
+  const seeded = await seed();
+  const lab = await createOne(seeded, { kind: 'lab', title: '物理实验', date: '2026-03-10', periodStart: 3, periodEnd: 4, weeks: [2, 3] });
+  const same = await call(seeded.context, 'update_event', { id: lab.id, title: '物理实验' });
+  assert.match(same.preview, /没有改动/);
+  const { preview } = await call(seeded.context, 'update_event', { id: lab.id, weeks: [2, 4] });
+  assert.match(preview, /重复 [^；]*2-3[^；]* → [^；]*2[^；]*4/);
+  assert.doesNotMatch(preview, /标题|日期|节次|地点|提醒/);
 });

@@ -213,7 +213,6 @@ if (-not (Test-Path $apk)) {
             'com.dawntick.app.widget.WidgetRefreshReceiver',
             'com.dawntick.app.widget.WidgetPinResultReceiver',
             'android.appwidget.action.APPWIDGET_UPDATE',
-            'android.intent.action.USER_PRESENT',
             'android.permission.POST_NOTIFICATIONS',
             'android.permission.USE_EXACT_ALARM'
         )

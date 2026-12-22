@@ -16,6 +16,15 @@ export function nextBetaNumber(existingTags, version) {
 }
 
 /**
+ * 产物名前缀 `DawnTick-<版本>-<渠道>`，后面接 `-<平台>`。
+ * `-beta.N` 标签把序号带进渠道段：同一版本的几个测试版下载后仍能分清；其余标签不变。
+ */
+export function artifactPrefix({ appVersion, channel, tag }) {
+  const beta = channel === 'beta' ? /-beta\.(\d+)$/.exec(tag) : null;
+  return `DawnTick-${appVersion}-${channel}${beta === null ? '' : `.${beta[1]}`}`;
+}
+
+/**
  * 渠道与标签规则：
  * - dev：固定标签 dev-latest，滚动覆盖；由手动触发或定时任务发布，构建自 dev 分支
  * - beta：手动触发时默认用纯版本号 `v<version>` 发预发布（不带 -beta）；
@@ -106,6 +115,7 @@ export function planRelease({
     stamp,
     versionCode: versionCodeOf(),
     tag,
+    artifactPrefix: artifactPrefix({ appVersion, channel, tag }),
     buildRef,
     rolling: channel === 'dev',
     prerelease: channel !== 'release',
@@ -144,6 +154,7 @@ if (invokedDirectly) {
       'stamp',
       'versionCode',
       'tag',
+      'artifactPrefix',
       'buildRef',
       'rolling',
       'prerelease',

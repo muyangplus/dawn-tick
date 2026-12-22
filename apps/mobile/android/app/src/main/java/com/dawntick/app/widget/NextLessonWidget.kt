@@ -11,5 +11,6 @@ class NextLessonWidget : AppWidgetProvider() {
         for (id in appWidgetIds) {
             manager.updateAppWidget(id, WidgetRenderer.buildNext(context, read, id))
         }
+        WidgetAlarm.schedule(context, read.snapshot)
     }
 }

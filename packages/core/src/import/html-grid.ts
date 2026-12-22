@@ -3,7 +3,7 @@
  * 正方旧版 kbtable 与通用「星期表头」表格共用这一份，连堂（rowspan）不会让后面几行的列错位。
  */
 
-import { matchWeekday, parsePeriodLabel } from './csv.ts';
+import { matchWeekday, parsePeriodLabel, periodsBeforeMark } from './csv.ts';
 
 const ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
@@ -215,7 +215,7 @@ export function weekdayTableCells(
       const day = days.get(slot.col);
       if (day === undefined) continue;
       const text = stripTags(slot.cell.html);
-      const inCell = /节/.test(text) ? parsePeriodLabel(text) : null;
+      const inCell = periodsBeforeMark(text);
       const lastRow = Math.min(table.rows.length - 1, row + slot.cell.rowspan - 1);
       const start = inCell?.periodStart ?? periodOfRow(row).start;
       const end = inCell?.periodEnd ?? periodOfRow(lastRow).end;

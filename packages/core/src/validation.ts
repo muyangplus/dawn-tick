@@ -9,6 +9,9 @@ const SECTIONS = ['am', 'pm', 'night'] as const;
 const TARGET_TYPES = ['course', 'schedule', 'event'] as const;
 const DAY_KINDS = ['holiday', 'makeup', 'workday'] as const;
 
+/** 提醒最多提前多少分钟（7 天），与 007_reminder_advance.sql 的 CHECK 一致。 */
+export const REMINDER_ADVANCE_MAX = 7 * 24 * 60;
+
 export interface Violation {
   store: StoreName;
   key: string | null;
@@ -164,7 +167,9 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
       if (!isText(row['target_id']) || row['target_id'].length === 0) {
         push(out, store, key, 'target_id', '必须是非空字符串');
       }
-      if (!inRange(row['advance_minutes'], 0, 1440)) push(out, store, key, 'advance_minutes', '必须在 0..1440');
+      if (!inRange(row['advance_minutes'], 0, REMINDER_ADVANCE_MAX)) {
+        push(out, store, key, 'advance_minutes', `必须在 0..${REMINDER_ADVANCE_MAX}`);
+      }
       for (const flag of ['enabled', 'skip_holidays', 'sound', 'vibrate']) {
         if (row[flag] !== 0 && row[flag] !== 1) push(out, store, key, flag, '必须是 0 或 1');
       }

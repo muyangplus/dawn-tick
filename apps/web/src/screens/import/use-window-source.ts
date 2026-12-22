@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BUILTIN_SCHOOLS,
   SYSTEM_ENTRIES,
   buildEntryUrl,
   extractTimetableFromHtml,
+  loadSemester,
   mergeSchools,
   stripPageMarkers,
   systemEntry,
@@ -31,10 +32,13 @@ import {
   rememberedImportUrl,
   saveCustomSchool,
 } from '../../import-window.ts';
+import { importPasteCopy } from '../../copy/import-paste.ts';
 import { importWindowCopy } from '../../copy/import-window.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 export interface WindowSourceOptions {
   storage: Storage;
+  semesterId: string;
   /** 窗口回传的页面内容同步到渠道 ① 的粘贴框，切回去还能手动校正 */
   onPayloadText: (payload: string) => void;
   onAccepted: (next: ImportedSchedule[], warnings: string[]) => void;
@@ -64,6 +68,7 @@ export interface WindowSourceApi {
 
 export function useWindowSource({
   storage,
+  semesterId,
   onPayloadText,
   onAccepted,
 }: WindowSourceOptions): WindowSourceApi {
@@ -146,10 +151,26 @@ export function useWindowSource({
     setWindowNote(importWindowCopy.schoolSaved(name));
   }
 
+  // 窗口开着时可能切换学期，回传时按最新的学期取周数
+  const semesterRef = useRef(semesterId);
+  useEffect(() => {
+    semesterRef.current = semesterId;
+  }, [semesterId]);
+
   /** 教务窗口回传的页面内容，直接走识别。桌面端走事件，移动端由打开调用直接返回。 */
-  function handleImportPayload(payload: string): void {
+  async function handleImportPayload(payload: string): Promise<void> {
     onPayloadText(payload);
-    const result = extractTimetableFromHtml(stripPageMarkers(payload));
+    let totalWeeks: number;
+    try {
+      const semester = await loadSemester(storage, semesterRef.current);
+      if (semester === undefined) throw new Error(importPasteCopy.noSemester);
+      totalWeeks = semester.total_weeks;
+    } catch (cause: unknown) {
+      setWindowNote(errorMessage(cause));
+      logWarn('import', '学期读取失败', { error: errorMessage(cause) });
+      return;
+    }
+    const result = extractTimetableFromHtml(stripPageMarkers(payload), { totalWeeks });
     if (result.schedules.length === 0) {
       setWindowNote(result.warnings.join(importWindowCopy.warningSeparator));
       logWarn('import', '回传内容未识别到课表', { shape: result.shape, tables: result.tables });
@@ -168,13 +189,13 @@ export function useWindowSource({
   useEffect(() => {
     if (!canOpenImportWindow()) return;
     let dispose: (() => void) | null = null;
-    void listenImportPayload(handleImportPayload).then((unlisten) => {
+    void listenImportPayload((payload) => void handleImportPayload(payload)).then((unlisten) => {
       dispose = unlisten;
     });
     return () => {
       dispose?.();
     };
-    // 事件监听只建一次；回调只依赖 setState 与纯函数
+    // 事件监听只建一次；学期走 ref，其余只依赖 setState 与纯函数
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -190,7 +211,7 @@ export function useWindowSource({
       if (result.payload !== undefined) {
         // 移动端：窗口关闭时已经把页面内容带回来
         if (result.payload === '') setWindowNote(importWindowCopy.closedEmpty);
-        else handleImportPayload(result.payload);
+        else await handleImportPayload(result.payload);
         return;
       }
       setWindowNote(importWindowCopy.opened);

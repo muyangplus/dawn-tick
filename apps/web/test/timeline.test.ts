@@ -10,8 +10,9 @@ import {
 import { formatCountdown, formatDayCountdown, formatRemaining, formatShortCountdown } from '../src/lib/format.ts';
 import { buildTimeline, splitTimeline } from '../src/screens/cards/timeline.ts';
 import type { AppData } from '../src/data.ts';
-import { appDataOf } from './kit/app-data.ts';
-import type { EventRow, ManagedCourse, Occurrence, TimeSlotRow } from '@dawn-tick/core';
+import { appDataOf, eventRowOf } from './kit/app-data.ts';
+import { weeksToMask, type EventRow, type ManagedCourse, type Occurrence, type SemesterRow, type TimeSlotRow } from '@dawn-tick/core';
+import { semesterRow } from '@dawn-tick/core/testing';
 
 const LESSON: Occurrence = {
   date: '2026-10-13',
@@ -322,4 +323,44 @@ test('时间线：AppData 默认不列停课条目', () => {
   const data = appDataOf({ today: '2026-10-13', reschedules: [CANCEL_EVENT] });
   assert.equal(data.showCancelled, false);
   assert.equal(buildTimeline(data, '2026-10-13', Date.UTC(2026, 9, 13, 0, 30, 0)).length, 0);
+});
+
+test('C12 每周重复的实验在每个上课日都列出，其余日子不列', () => {
+  // 学期自 2026-09-07（周一）起；实验首次在第 3 周周二，第 3、4、6 周上
+  const lab = eventRowOf({
+    id: 'e-lab',
+    type: 'lab',
+    title: '物理实验',
+    on_date: '2026-09-22',
+    period_start: 1,
+    period_end: 2,
+    weeks_mask: weeksToMask([3, 4, 6]),
+    as_day_of_week: 2,
+    show_in_timetable: 1,
+  });
+  const data = makeData({
+    labs: [lab],
+    lessonsByDate: new Map(),
+    semester: semesterRow({ id: 'sem-1', start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow,
+  });
+  const listed = (date: string): number => buildTimeline(data, date, NOW_NOON).filter((item) => item.kind === 'lab').length;
+  assert.deepEqual(['2026-09-22', '2026-09-29', '2026-10-13'].map(listed), [1, 1, 1]);
+  assert.deepEqual(['2026-10-06', '2026-10-14', '2026-10-20'].map(listed), [0, 0, 0]);
+});
+
+const NOW_NOON = Date.UTC(2026, 9, 13, 4);
+
+test('C13 只有一个时刻的关联待办：过点仍未完成，时间显示在开始位置', () => {
+  const at = Date.UTC(2026, 9, 13, 1);
+  const todo = eventRowOf({ id: 'e-todo', type: 'todo', title: '交报告', subject: 'c-1', on_date: '2026-10-13', start_at: at, due_at: at });
+  const item = buildTimeline(makeData({ todos: [todo] }), '2026-10-13', NOW_NOON).find((entry) => entry.key === 'todo-e-todo');
+  assert.ok(item !== undefined);
+  assert.equal(item.startText, '09:00');
+  assert.equal(item.endText, null);
+  assert.equal(item.autoDone, false);
+  assert.equal(item.completed, false);
+
+  const ranged = { ...todo, id: 'e-range', due_at: at + 3_600_000, end_at: at + 3_600_000 };
+  const past = buildTimeline(makeData({ todos: [ranged] }), '2026-10-13', NOW_NOON).find((entry) => entry.key === 'todo-e-range');
+  assert.equal(past?.autoDone, true, '有结束时间的到点仍自动完成');
 });

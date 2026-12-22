@@ -13,6 +13,7 @@ import {
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import type { DeliveryItem } from '../src/reminder-collect.ts';
 import { installCapacitorPlatform } from './kit/platform.ts';
+import { createReminderMemory, type ReminderMemory } from '../src/reminder-memory.ts';
 import { ReminderScheduler, type ReminderBridgeLike, type SchedulerClock } from '../src/reminder-scheduler.ts';
 
 const TIME_ZONE = 'Asia/Shanghai';
@@ -97,7 +98,8 @@ function stubBridge(
       log.cancelled.push(id);
       native?.delete(id);
     },
-    pending: async () => (native === null ? null : new Map(native)),
+    pending: async () =>
+      native === null ? null : new Map([...native].map(([id, at]) => [id, { at, snoozed: false }])),
     pollActions: async () => [],
     syncTray: async () => {},
     clearTray: async () => {},
@@ -255,4 +257,159 @@ test('A2 Android 对账：同一通知 id 的时刻变了就按新时刻重排',
   await instance.scanNow();
   assert.equal(native.get(item.notificationId), TRIGGER);
   instance.stop();
+});
+
+/** 可以重建的调度器：每次 build 共用同一份库、时钟与运行时状态。 */
+async function rebuildable(start: number) {
+  const { storage, semesterId } = await seed();
+  const clock = new ManualClock(start);
+  const delivered: DeliveryItem[] = [];
+  const memory: ReminderMemory = createReminderMemory();
+  let send: Parameters<ReminderBridgeLike['connect']>[0] = () => {};
+  const build = (minutes = 15): ReminderScheduler =>
+    new ReminderScheduler({
+      storage,
+      semesterId,
+      timeZone: TIME_ZONE,
+      defaults: { enabled: true, minutes },
+      onUpcoming: () => {},
+      onPermission: () => {},
+      clock,
+      bridge: {
+        ...stubBridge(delivered),
+        connect: async (listener) => {
+          send = listener;
+          return null;
+        },
+      },
+      memory,
+    });
+  /** 点通知或托盘上的动作，等落库与托盘同步跑完 */
+  const act = async (action: string): Promise<void> => {
+    const last = delivered.at(-1);
+    assert.ok(last !== undefined);
+    send({ id: last.key, action, targetId: last.targetId, kind: last.kind }, 'desktop');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  return { clock, delivered, build, act };
+}
+
+/** 伪装成桌面端；贪睡到点走系统通知，标题收进 `shown`。 */
+function installDesktopPlatform(shown: string[] = []): () => void {
+  const scope = globalThis as { __TAURI_INTERNALS__?: unknown; window?: unknown };
+  scope.__TAURI_INTERNALS__ = {};
+  scope.window = {
+    Notification: class {
+      static permission = 'granted';
+      constructor(title: string) {
+        shown.push(title);
+      }
+    },
+  };
+  return () => {
+    delete scope.__TAURI_INTERNALS__;
+    delete scope.window;
+  };
+}
+
+test('B8 重建调度器后贪睡照常再提醒，已投递的不重复', async (t) => {
+  const shown: string[] = [];
+  t.after(installDesktopPlatform(shown));
+  const { clock, delivered, build, act } = await rebuildable(TRIGGER);
+  const first = build();
+  await first.start();
+  assert.equal(delivered.length, 1);
+  await act('snooze');
+  first.stop();
+
+  clock.current = at(7, 45, 20);
+  const second = build();
+  await second.start();
+  assert.equal(delivered.length, 1, '重建后不再投递同一条');
+  assert.deepEqual(shown, []);
+  clock.current = at(7, 55, 5);
+  await second.scanNow();
+  await second.scanNow();
+  assert.equal(shown.length, 1, '贪睡 10 分钟后再提醒一次');
+  second.stop();
+});
+
+test('B8 重建调度器后勿扰仍生效', async (t) => {
+  t.after(installDesktopPlatform());
+  const { clock, delivered, build, act } = await rebuildable(TRIGGER);
+  const first = build();
+  await first.start();
+  await act('mute');
+  first.stop();
+  // 改成提前 5 分钟：7:55 到点，仍在勿扰时段内
+  clock.current = at(7, 50);
+  const second = build(5);
+  await second.start();
+  clock.current = at(7, 55, 10);
+  await second.scanNow();
+  assert.equal(delivered.length, 1);
+  second.stop();
+});
+
+test('B8 改了提前量的提醒按新时刻再提醒一次', async () => {
+  const { clock, delivered, build } = await rebuildable(TRIGGER);
+  const first = build();
+  await first.start();
+  assert.equal(delivered.length, 1);
+  first.stop();
+  clock.current = at(7, 50);
+  const second = build(5);
+  await second.start();
+  clock.current = at(7, 55, 10);
+  await second.scanNow();
+  assert.deepEqual(delivered.map((item) => item.triggerAt), [TRIGGER, at(7, 55)]);
+  second.stop();
+});
+
+test('B8 Android 原生标为贪睡的排定不撤销也不改时刻', async (t) => {
+  t.after(installCapacitorPlatform());
+  const { storage, semesterId } = await seed();
+  const native = new Map<number, { at: number; snoozed: boolean }>();
+  const log: NativeLog = { scheduled: [], cancelled: [] };
+  const clock = new ManualClock(at(7, 40));
+  const bridge: ReminderBridgeLike = {
+    ...stubBridge([], null, log),
+    schedule: async (item) => {
+      log.scheduled.push(item);
+      native.set(item.notificationId, { at: item.triggerAt, snoozed: false });
+      return true;
+    },
+    cancel: async (id) => {
+      log.cancelled.push(id);
+      native.delete(id);
+    },
+    pending: async () => new Map(native),
+  };
+  const build = (): ReminderScheduler =>
+    new ReminderScheduler({
+      storage,
+      semesterId,
+      timeZone: TIME_ZONE,
+      defaults: { enabled: true, minutes: 15 },
+      onUpcoming: () => {},
+      onPermission: () => {},
+      clock,
+      bridge,
+    });
+  const first = build();
+  await first.scanNow();
+  first.stop();
+  const id = log.scheduled.find((item) => item.triggerAt === TRIGGER)?.notificationId;
+  assert.ok(id !== undefined);
+
+  // 应用没开时在通知上点了贪睡：原生改了时刻，动作队列里没有记录
+  native.set(id, { at: at(7, 56), snoozed: true });
+  clock.current = at(7, 47);
+  log.scheduled.length = 0;
+  const second = build();
+  await second.scanNow();
+  second.stop();
+  assert.deepEqual(log.cancelled, []);
+  assert.ok(log.scheduled.every((item) => item.notificationId !== id));
+  assert.deepEqual(native.get(id), { at: at(7, 56), snoozed: true });
 });

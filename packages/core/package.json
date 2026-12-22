@@ -12,7 +12,8 @@
     "./schema/003_custom_time.sql": "./src/schema/003_custom_time.sql",
     "./schema/004_timetable_entries.sql": "./src/schema/004_timetable_entries.sql",
     "./schema/005_due_at_any.sql": "./src/schema/005_due_at_any.sql",
-    "./schema/006_schema_version.sql": "./src/schema/006_schema_version.sql"
+    "./schema/006_schema_version.sql": "./src/schema/006_schema_version.sql",
+    "./schema/007_reminder_advance.sql": "./src/schema/007_reminder_advance.sql"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

@@ -9,7 +9,7 @@ import {
   type Storage,
 } from '@dawn-tick/core';
 import { AlertTriangle } from 'lucide-react';
-import { createSnapshot, pruneSnapshots, restoreSnapshot, type SnapshotEntry } from '../backup.ts';
+import { createSafetySnapshot, createSnapshot, pruneSnapshots, restoreSnapshot, type SnapshotEntry } from '../backup.ts';
 import { snapshotsCopy } from '../copy/backup-snapshots.ts';
 import { assistantPanelCopy as copy } from '../copy/assistant.ts';
 import { fail } from '../copy/common.ts';
@@ -281,11 +281,15 @@ export function AssistantPanel(props: AssistantPanelProps) {
     if (!ok) return;
     setExecuting(true);
     try {
-      // 恢复前再留一份当前状态；这里不清理旧快照，免得把要恢复的那份清掉。
-      // 快照 id 按毫秒取，时间不能与要恢复的那份相同，否则会把它覆盖
-      await createSnapshot(storage, Math.max(Date.now(), snapshot.createdAt + 1)).catch((error: unknown) => {
-        logWarn('app', '助手恢复前快照失败', { error: String(error) });
-      });
+      // 恢复前再留一份当前状态，留不下来就不恢复；要恢复的那份不会被清理
+      try {
+        await createSafetySnapshot(storage, settings.backupKeep, snapshot);
+      } catch (error) {
+        const message = errorMessage(error);
+        logWarn('app', '助手恢复前快照失败', { error: message });
+        push('note', fail(copy.restoreWhat, message));
+        return;
+      }
       const outcome = await restoreSnapshot(storage, snapshot);
       if (!outcome.ok) {
         push('note', fail(copy.restoreWhat, outcome.error));

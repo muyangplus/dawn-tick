@@ -90,13 +90,10 @@
                 android:resource="@xml/widget_exam_info" />
         </receiver>
 
+        <!-- 到上课、下课、零点等时刻重绘小组件：只由应用自己的 PendingIntent 触发 -->
         <receiver
             android:name=".widget.WidgetRefreshReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.USER_PRESENT" />
-            </intent-filter>
-        </receiver>
+            android:exported="false" />
 
         <!-- 系统确认添加小组件后的回调：只由应用自己的 PendingIntent 触发，不对外暴露 -->
         <receiver

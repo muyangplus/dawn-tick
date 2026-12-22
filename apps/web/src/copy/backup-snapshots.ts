@@ -46,6 +46,8 @@ export const snapshotsCopy = {
   databaseNotOpen: '数据库尚未打开',
   fileSnapshotUnsupported: '当前平台不支持文件快照',
   snapshotMissing: '快照内容不存在',
+  safetyFailed: '未能备份当前数据，已停止覆盖',
+  safetyNext: '请检查存储空间，或查看「应用诊断日志」后重试',
   recoveryNoStorage: '恢复备份不使用本地存储',
   recoveryListFailed: '当前平台无法读取备份目录',
   recoveryNoSnapshot: '备份目录里没有可用快照',

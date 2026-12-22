@@ -1,7 +1,8 @@
-import type { ExpandDayKind, Occurrence } from './expand.ts';
+import type { ExpandDayKind, ExpandTimeSlot, Occurrence } from './expand.ts';
 import { applyQuietHours, type QuietHours } from './quiet-hours.ts';
-import { DEFAULT_TIME_ZONE, formatDate } from './time.ts';
-import type { EventRow, ReminderRow, ReminderTargetType } from './types.ts';
+import { expandEventDates } from './event-dates.ts';
+import { DEFAULT_TIME_ZONE, dateWallClockToEpoch, formatDate, formatTime } from './time.ts';
+import type { EventRow, ReminderRow, ReminderTargetType, SemesterRow } from './types.ts';
 
 export interface ReminderOccurrence {
   reminderId: string;
@@ -24,6 +25,10 @@ export interface ReminderInput {
   reminders: readonly ReminderRow[];
   events: readonly EventRow[];
   dayKinds?: readonly ExpandDayKind[];
+  /** 学期起始与周数：给出后带周次位图的实验逐周提醒，缺省只提醒 `on_date` 这一次 */
+  semester?: Pick<SemesterRow, 'start_date' | 'total_weeks'>;
+  /** 节次表：实验按起始节次的上课时间提醒 */
+  timeSlots?: readonly Pick<ExpandTimeSlot, 'period_no' | 'start_time'>[];
   now: number;
   /**
    * 下界（不含）：只保留 `triggerAt > since` 的提醒，用于补上两次扫描之间到点的提醒。
@@ -93,6 +98,24 @@ function toOccurrence(
   };
 }
 
+/**
+ * 条目的各次开始时刻。实验按「自定义时间 → 起始节次 → 存下的开始时刻」取钟点，再按周次逐次展开；
+ * 其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
+ */
+function eventAnchors(event: EventRow, input: ReminderInput, timeZone: string): number[] {
+  const single = event.start_at ?? event.due_at;
+  if (event.type === 'lab' && event.on_date !== null) {
+    const clock =
+      event.start_time ??
+      input.timeSlots?.find((slot) => slot.period_no === event.period_start)?.start_time ??
+      (event.start_at === null ? null : formatTime(event.start_at, timeZone));
+    if (clock !== null) {
+      return expandEventDates(event, input.semester).map((date) => dateWallClockToEpoch(date, clock, timeZone));
+    }
+  }
+  return single === null ? [] : [single];
+}
+
 /** 计算窗口内需要触发的提醒。课表课次优先用排课级提醒，其次课程级；日程用事件级。 */
 export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
   const horizon = input.now + (input.horizonMs ?? DEFAULT_HORIZON_MS);
@@ -131,22 +154,15 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
   for (const event of input.events) {
     if (event.deleted_at !== null) continue;
     if (!REMINDABLE_EVENT_TYPES.has(event.type)) continue;
-    // 作业/待办常常只有截止时刻：没有开始时刻时以截止时刻为准
-    const anchor = event.start_at ?? event.due_at;
-    if (anchor === null) continue;
     const rule = findRule(input.reminders, 'event', event.id);
     if (rule === undefined) continue;
-    const date = event.on_date ?? formatDate(anchor, timeZone);
-    if (rule.skip_holidays === 1 && holidays.has(date)) continue;
-    const item = toOccurrence(
-      rule,
-      'event',
-      event.id,
-      event.title,
-      event.location ?? EVENT_DETAIL[event.type] ?? '日程',
-      anchor,
-    );
-    place(item);
+    const detail = event.location ?? EVENT_DETAIL[event.type] ?? '日程';
+    const anchors = eventAnchors(event, input, timeZone);
+    for (const anchor of anchors) {
+      const date = anchors.length === 1 && event.on_date !== null ? event.on_date : formatDate(anchor, timeZone);
+      if (rule.skip_holidays === 1 && holidays.has(date)) continue;
+      place(toOccurrence(rule, 'event', event.id, event.title, detail, anchor));
+    }
   }
 
   return out.sort((left, right) =>

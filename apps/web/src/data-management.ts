@@ -2,6 +2,7 @@ import {
   BACKUP_MODULES,
   exportBackup,
   parseBackup,
+  readSettings,
   summarizeBackup,
   toBase64Utf8,
   fromBase64Utf8,
@@ -12,6 +13,7 @@ import {
   type ImportResult,
   type Storage,
 } from '@dawn-tick/core';
+import { createSafetySnapshot } from './backup.ts';
 import { logDebug, logError, logInfo, logsText, logWarn } from './log.ts';
 import {
   BackupCryptoError,
@@ -343,6 +345,10 @@ export async function importConfig(
     activeSemester?: ActiveSemesterChoice;
   },
 ): Promise<ImportConfigResult> {
+  // 清空后导入无法回退：先留一份当前状态，留不下来就不清空
+  if (options.mode === 'clear') {
+    await createSafetySnapshot(storage, (await readSettings(storage)).backupKeep);
+  }
   const result = await applyBackupPackage(storage, payload, options);
   const presets = result.presets;
   const extras = options.extras ?? null;

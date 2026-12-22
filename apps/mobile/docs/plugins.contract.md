@@ -46,7 +46,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | `openExternal` | `url: string` | `opened: boolean` | 只接受 http/https；没有可打开的应用时 reject，`message` 为 `<异常类>: <原始 message>`（同时写 `native.log`） |
 | `isIgnoringBatteryOptimizations` | 无 | `ignoring: boolean` | 是否已在电池优化白名单 |
 | `requestIgnoreBatteryOptimizations` | 无 | `ignoring?: boolean`、`requested?: boolean` | 已在白名单返回 `ignoring`，否则跳系统页并返回 `requested` |
-| `notificationStatus` | `asked: boolean` | `appEnabled?: boolean`、`runtime?: string`、`asked?: boolean`、`channelId?: string \| null`、`channelName?: string \| null`、`channelMuted?: boolean` | `runtime` 取值 `granted` / `denied` / `prompt` / `permanently-denied` |
+| `notificationStatus` | `asked: boolean` | `appEnabled?: boolean`、`runtime?: string`、`asked?: boolean`、`channelId?: string \| null`、`channelName?: string \| null`、`channelMuted?: boolean` | `runtime` 取值 `granted` / `denied` / `prompt` / `permanently-denied`；`channel*` 取提醒渠道 `dawntick-reminders`，还没投递过提醒时为 `null` |
 | `openNotificationSettings` | `channelId?: string` | `opened: boolean` | 有渠道 id 时直达该渠道 |
 | `readNativeLog` | `maxBytes?: number` | `text?: string`、`path?: string`、`bytes?: number` | 读 `filesDir/diag/native.log` 最近约 200 行；默认读尾部 256KB，`maxBytes` 限制读取字节数 |
 | `clearNativeLog` | 无 | `cleared: boolean` | 清空当前日志与滚动文件 `native.log.1` |
@@ -108,7 +108,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由 Web 层解析。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
+| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由 Web 层解析。内容经进程内的 `SchoolPayloadHolder` 交接（不走 Activity 结果，避开约 1 MB 的传输上限），取走即清空；`target=_blank` 的 http(s) 地址转到当前窗口打开，其他协议拦截。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
 | `available` | 无 | `platform?: string`、`supported?: boolean` | 当前平台是否支持内嵌窗口；安卓恒为 `{ platform: "android", supported: true }` |
 
 ## 3. DawnTickWidget
@@ -135,6 +135,14 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `refresh` | 无 | 无（resolve 空） | Web 层写完小组件快照后请求立即重绘 |
+
+快照（`app_meta.widget_snapshot`，结构见 `apps/web/src/widget-snapshot.ts`）与重绘：
+
+- `days` 是从写入当天起连续 7 天的 `{ date, week, lessons }`，没课的日子也有一项；`date` 是 `timeZone` 时区的日期；
+- 小组件显示时由 `WidgetClock` 按当前时刻与 `timeZone` 选今天、正在上与下一节，7 天内没课时用 `next`；
+- `current` / `next` / `today` 是写入时刻的结果，供旧版 APK 读取；新版读到没有 `days` 的旧快照时，`today` 只在写入当天有效；
+- 当天不在 `days` 内时提示「打开晓刻更新课表」；
+- `WidgetAlarm` 在下一次上课、下课、零点或考试消失时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
 
 ## 5. ApkInstaller
 
@@ -223,7 +231,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 |---|---|---|---|
 | `schedule` | `id: number`、`title: string`、`body?: string`、`at: number`、`kind: string`、`targetId?: string` | 无（resolve 空） | `at` 是 epoch 毫秒；`kind` 决定动作集合（见下表）；同一 `id` 重复调用按最后一次覆盖 |
 | `cancel` | `id: number` | 无（resolve 空） | 取消闹钟并清掉已展示的通知 |
-| `pending` | 无 | `reminders?: { id?: number; at?: number }[]` | 持久化里的全部提醒（含已展示、等待动作回传的）；前端按 `at > now` 过滤后与扫描结果对账 |
+| `pending` | 无 | `reminders?: { id?: number; at?: number; snoozed?: boolean }[]` | 持久化里的全部提醒（含已展示、等待动作回传的）；前端按 `at > now` 过滤后与扫描结果对账。`snoozed` 为 true 时 `at` 是贪睡后的时刻，对账不撤销也不改回；旧记录缺省为 false，再次 `schedule` 同一 id 后清除 |
 | `requestPermissionInfo` | 无 | `notifications?: string`、`exactAlarm?: string` | 只报告不弹窗；取值 `granted` / `denied` |
 | `pollActions` | 无 | `actions?: { id?: number; action?: string; targetId?: string; kind?: string }[]` | 取走进程不在线时堆积的动作；队列空时为空数组 |
 
@@ -235,6 +243,8 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 | `todo` / `homework` / `exam` / `lab`（日程提醒） | `snooze`、`done`、`mute` |
 
 动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给 JS；进程重启后由前端 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），JS 负责写回 `events.done` 与维护勿扰窗口。
+
+开机或应用更新后，`ReminderBootReceiver` 重新排定持久化里的提醒：已错过的只补最近 15 分钟内的，超过 2 小时（动作时效）的记录直接清除。
 
 ## 9. SecretStore
 

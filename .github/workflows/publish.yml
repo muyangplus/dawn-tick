@@ -42,6 +42,7 @@ jobs:
       versionCode: ${{ steps.compute.outputs.versionCode }}
       skip: ${{ steps.skipcheck.outputs.skip }}
       tag: ${{ steps.compute.outputs.tag }}
+      artifactPrefix: ${{ steps.compute.outputs.artifactPrefix }}
       buildRef: ${{ steps.compute.outputs.buildRef }}
       buildSha: ${{ steps.compute.outputs.buildSha }}
       rolling: ${{ steps.compute.outputs.rolling }}
@@ -298,6 +299,7 @@ jobs:
       CHANNEL: ${{ needs.plan.outputs.channel }}
       VERSION: ${{ needs.plan.outputs.appVersion }}
       TAG: ${{ needs.plan.outputs.tag }}
+      ARTIFACT_PREFIX: ${{ needs.plan.outputs.artifactPrefix }}
       ROLLING: ${{ needs.plan.outputs.rolling }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       TITLE: ${{ needs.plan.outputs.title }}
@@ -337,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          SUFFIX="DawnTick-${VERSION}-${CHANNEL}"
+          SUFFIX="${ARTIFACT_PREFIX:?ARTIFACT_PREFIX 未设置}"
 
           setup=$(find artifacts/windows -path '*bundle/nsis*' -name '*.exe' | head -n 1)
           cp "$setup" "out/${SUFFIX}-windows-x64-setup.exe"

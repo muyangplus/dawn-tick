@@ -68,6 +68,9 @@ pub const SCHEMA_DUE_AT_ANY_SQL: &str =
 /// 006：把迁移版本写进 app_meta，与其余端口径一致。
 pub const SCHEMA_VERSION_SQL: &str =
     include_str!("../../../../packages/core/src/schema/006_schema_version.sql");
+/// 007：提醒最多提前 7 天（提醒表重建）。
+pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/007_reminder_advance.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -147,8 +150,12 @@ pub fn run() {
     if empty > 0 {
         log_warn("backup", format!("已清理空快照 count={empty}"));
     }
-    if let Some(notice) = repair_database(&data_dir()) {
-        set_recovery_notice(notice);
+    let repaired = repair_database(&data_dir());
+    // 排队的换位置请求：上面的恢复与自检先作用在原位置，再把结果搬过去
+    let moved = apply_pending_move();
+    let notices: Vec<String> = [repaired, moved].into_iter().flatten().collect();
+    if !notices.is_empty() {
+        set_recovery_notice(notices.join("\n"));
     }
 
     // 旧的 window.json 不再使用（窗口几何改存数据库），顺手清掉
@@ -290,6 +297,12 @@ pub fn run() {
                             version: 6,
                             description: "schema_version",
                             sql: SCHEMA_VERSION_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                        tauri_plugin_sql::Migration {
+                            version: 7,
+                            description: "reminder_advance",
+                            sql: SCHEMA_REMINDER_ADVANCE_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
                     ],

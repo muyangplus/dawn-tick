@@ -353,36 +353,258 @@ fn remap_rejects_invalid_input_without_panic() {
 }
 
 /// 找一个可写的临时目录：优先系统临时目录，受限环境（只允许写工作区）退回 target 下。
+/// 临时改环境变量：持锁期间其余要改同名变量的测试排队，结束时还原。
 #[cfg(desktop)]
-#[test]
-fn copy_data_files_writes_consistent_database_and_keeps_existing_target() {
-    let from = scratch_dir("dt-copy-from");
-    let to = scratch_dir("dt-copy-to");
-    let db = from.join(DATABASE_FILE_NAME);
+struct EnvGuard {
+    previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(desktop)]
+impl EnvGuard {
+    fn set(values: &[(&'static str, &std::path::Path)]) -> Self {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let lock = LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let previous = values.iter().map(|(key, _)| (*key, std::env::var_os(key))).collect();
+        for (key, value) in values {
+            std::env::set_var(key, value);
+        }
+        Self { previous, _lock: lock }
+    }
+}
+
+#[cfg(desktop)]
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (key, value) in &self.previous {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
+/// 换位置在隔离的 %APPDATA% 里跑：引导文件与默认数据目录都落在 `roaming/com.dawntick.app`。
+#[cfg(desktop)]
+fn with_storage_env(name: &str, run: impl FnOnce(&std::path::Path, PathBuf)) {
+    let temp = scratch_dir(&format!("{name}-{}", std::process::id()));
+    let _env = EnvGuard::set(&[("APPDATA", &temp), ("LOCALAPPDATA", &temp)]);
+    let default = roaming_dir();
+    std::fs::create_dir_all(&default).expect("建默认目录");
+    run(&temp, default);
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[cfg(desktop)]
+fn write_marker_db(dir: &std::path::Path, value: &str) {
+    std::fs::create_dir_all(dir).expect("建目录");
     tauri::async_runtime::block_on(async {
         use sqlx::{ConnectOptions, Connection};
         let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(&db)
+            .filename(database_file(dir))
             .create_if_missing(true)
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
             .connect()
             .await
             .unwrap();
-        sqlx::query("CREATE TABLE t (v TEXT)").execute(&mut connection).await.unwrap();
-        sqlx::query("INSERT INTO t VALUES ('x')").execute(&mut connection).await.unwrap();
+        sqlx::query("CREATE TABLE IF NOT EXISTS t (v TEXT)").execute(&mut connection).await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (?)").bind(value).execute(&mut connection).await.unwrap();
         let _ = connection.close().await;
     });
-    // 目标残留别的库的 WAL：复制前清掉
-    std::fs::write(to.join(format!("{DATABASE_FILE_NAME}-wal")), b"stale").unwrap();
+}
 
-    let copied = copy_data_files(&from, &to);
-    assert!(copied.contains(&DATABASE_FILE_NAME.to_string()));
-    assert!(!to.join(format!("{DATABASE_FILE_NAME}-wal")).exists());
-    assert!(database_healthy(&to.join(DATABASE_FILE_NAME)));
+/// 换位置带走重启前的最新数据，目标残留的附带文件先清掉。
+#[cfg(desktop)]
+#[test]
+fn storage_move_carries_latest_database() {
+    with_storage_env("dt-storage-move", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "before");
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join(format!("{DATABASE_FILE_NAME}-wal")), b"stale").unwrap();
 
-    // 目标已有主库：整体跳过，不覆盖
-    let again = copy_data_files(&from, &to);
-    assert!(!again.contains(&DATABASE_FILE_NAME.to_string()));
+        let info = set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        assert!(!info.needs_choice);
+        assert_eq!(data_dir(), default, "重启前仍用原位置");
+        write_marker_db(&default, "after");
+
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), to);
+        assert!(!to.join(format!("{DATABASE_FILE_NAME}-wal")).exists());
+        assert_eq!(marker_values(&to), ["before", "after"]);
+        assert_eq!(apply_pending_move(), None, "请求只执行一次");
+    });
+}
+
+/// 目标已有主库：不问不动；选替换时原库改名留存。
+#[cfg(desktop)]
+#[test]
+fn storage_move_asks_before_replacing_existing_database() {
+    with_storage_env("dt-storage-exists", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        write_marker_db(&to, "existing");
+        let path = to.to_string_lossy().to_string();
+
+        assert!(set_storage_path_blocking(path.clone(), None).unwrap().needs_choice);
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), default, "没选之前什么都不保存");
+
+        set_storage_path_blocking(path, Some(MoveData::Replace)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(marker_values(&to), ["current"]);
+        let kept = std::fs::read_dir(&to)
+            .unwrap()
+            .flatten()
+            .any(|item| item.file_name().to_string_lossy().starts_with("dawn-tick.db.pre-restore-"));
+        assert!(kept, "原库应留存");
+    });
+}
+
+/// 没选怎么处理目标库之前，不留下配置和换位置请求。
+#[test]
+fn storage_move_saves_nothing_until_choice() {
+    with_storage_env("dt-storage-unsaved", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        write_marker_db(&to, "existing");
+
+        let info = set_storage_path_blocking(to.to_string_lossy().to_string(), None).unwrap();
+        assert!(info.needs_choice);
+        assert!(!storage_move_file().exists());
+        assert!(!storage_config_file().exists());
+        assert_eq!(marker_values(&to), ["existing"]);
+        assert_eq!(marker_values(&default), ["current"]);
+    });
+}
+
+/// 选「使用那里的数据」：目标库原样使用，原位置的库也留着。
+#[test]
+fn storage_move_use_keeps_target_database() {
+    with_storage_env("dt-storage-use", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        write_marker_db(&to, "existing");
+
+        set_storage_path_blocking(to.to_string_lossy().to_string(), Some(MoveData::Use)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), to);
+        assert_eq!(marker_values(&to), ["existing"]);
+        assert_eq!(marker_values(&default), ["current"]);
+    });
+}
+
+/// 保存之后目标目录才出现数据库：没问过用户，不覆盖，留在原位置并给出说明。
+#[test]
+fn storage_move_stays_when_database_appears_later() {
+    with_storage_env("dt-storage-late", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        let info = set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        assert!(!info.needs_choice);
+        write_marker_db(&to, "late");
+
+        assert!(apply_pending_move().is_some(), "应有给用户看的说明");
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&to), ["late"]);
+        assert_eq!(marker_values(&default), ["current"]);
+        assert_eq!(apply_pending_move(), None, "失败的请求不再重试");
+    });
+}
+
+/// 目标目录重启时不可用：留在原位置，数据不动。
+#[test]
+fn storage_move_stays_when_target_unusable() {
+    with_storage_env("dt-storage-gone", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        let _ = std::fs::remove_dir_all(&to);
+        std::fs::write(&to, b"file").unwrap();
+
+        assert!(apply_pending_move().is_some());
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&default), ["current"]);
+        assert!(!storage_move_file().exists());
+    });
+}
+
+/// 重启时原位置不可用、已回退到默认目录：不能把默认目录里的旧库当成当前数据搬走。
+#[cfg(desktop)]
+#[test]
+fn storage_move_stays_when_source_unavailable() {
+    with_storage_env("dt-storage-source-gone", |temp, default| {
+        let custom = temp.join("custom");
+        let away = temp.join("away");
+        let to = temp.join("moved");
+        write_marker_db(&default, "stale");
+        write_marker_db(&custom, "real");
+        // 直接写引导文件：走一次换位置会一直持有该目录的实例锁，Windows 上锁文件开着时目录不能改名
+        assert!(write_json(&storage_config_file(), &StorageConfig { path: custom.to_string_lossy().to_string() }));
+        assert_eq!(data_dir(), custom);
+
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        std::fs::rename(&custom, &away).unwrap();
+        std::fs::write(&custom, b"file").unwrap();
+        assert_eq!(data_dir(), default, "前提：原位置不可用时回退到默认目录");
+
+        assert!(apply_pending_move().is_some(), "应有给用户看的说明");
+        assert!(!database_file(&to).exists(), "不该搬任何库");
+        assert_eq!(marker_values(&default), ["stale"]);
+
+        // 原位置恢复后照旧使用原来的数据
+        std::fs::remove_file(&custom).unwrap();
+        std::fs::rename(&away, &custom).unwrap();
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), custom);
+        assert_eq!(marker_values(&custom), ["real"]);
+    });
+}
+
+/// 清空路径恢复默认位置：自定义目录里的最新数据要带回来。
+#[test]
+fn storage_move_back_to_default_replaces_old_copy() {
+    with_storage_env("dt-storage-back", |temp, default| {
+        let custom = temp.join("moved");
+        write_marker_db(&default, "old");
+        set_storage_path_blocking(custom.to_string_lossy().to_string(), None).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        write_marker_db(&custom, "new");
+
+        assert!(set_storage_path_blocking(String::new(), None).unwrap().needs_choice, "默认位置还有旧库");
+        set_storage_path_blocking(String::new(), Some(MoveData::Replace)).expect("应能保存");
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), default);
+        assert_eq!(marker_values(&default), ["old", "new"]);
+    });
+}
+
+/// 选回正在用的目录：撤掉还没执行的请求。
+#[test]
+fn storage_move_is_cancelled_by_choosing_current_dir() {
+    with_storage_env("dt-storage-cancel", |temp, default| {
+        let to = temp.join("moved");
+        write_marker_db(&default, "current");
+        set_storage_path_blocking(to.to_string_lossy().to_string(), None).expect("应能保存");
+        assert!(storage_move_file().exists());
+        set_storage_path_blocking(String::new(), None).expect("应能保存");
+        assert!(!storage_move_file().exists());
+        assert_eq!(apply_pending_move(), None);
+        assert_eq!(data_dir(), default);
+        assert!(!database_file(&to).exists());
+    });
+}
+
+#[cfg(desktop)]
+fn marker_values(dir: &std::path::Path) -> Vec<String> {
+    tauri::async_runtime::block_on(async {
+        use sqlx::{ConnectOptions, Connection};
+        let mut connection = sqlx::sqlite::SqliteConnectOptions::new().filename(database_file(dir)).connect().await.unwrap();
+        let rows = sqlx::query_scalar("SELECT v FROM t ORDER BY rowid").fetch_all(&mut connection).await.unwrap();
+        let _ = connection.close().await;
+        rows
+    })
 }
 
 #[test]
@@ -426,10 +648,7 @@ fn scratch_dir(name: &str) -> PathBuf {
 #[tokio::test]
 async fn geometry_roundtrip_in_database() {
     let temp = scratch_dir(&format!("dawntick-geometry-db-test-{}", std::process::id()));
-    let previous_appdata = std::env::var("APPDATA").ok();
-    let previous_local = std::env::var("LOCALAPPDATA").ok();
-    std::env::set_var("APPDATA", &temp);
-    std::env::set_var("LOCALAPPDATA", &temp);
+    let env = EnvGuard::set(&[("APPDATA", &temp), ("LOCALAPPDATA", &temp)]);
 
     // 数据库还没有 / 键还没有：按默认值处理
     assert!(read_meta_value(WINDOW_GEOMETRY_KEY).await.is_none());
@@ -474,14 +693,7 @@ async fn geometry_roundtrip_in_database() {
     assert!(!geometry_is_sane(&geometry(10, 10, 0, 0, false)), "不合理数值不落盘");
 
     // 还原环境变量并清理
-    match previous_appdata {
-        Some(value) => std::env::set_var("APPDATA", value),
-        None => std::env::remove_var("APPDATA"),
-    }
-    match previous_local {
-        Some(value) => std::env::set_var("LOCALAPPDATA", value),
-        None => std::env::remove_var("LOCALAPPDATA"),
-    }
+    drop(env);
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -611,10 +823,10 @@ fn choose_data_dir_falls_back_when_custom_unusable() {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
-/// 换存储位置时复制数据库与日志，目标已有的文件不覆盖。
+/// 换存储位置时带上日志，目标已有的文件不覆盖。
 #[cfg(desktop)]
 #[test]
-fn copy_data_files_keeps_existing_target() {
+fn copy_log_files_keeps_existing_target() {
     let temp = scratch_dir(&format!("dawntick-copy-test-{}", std::process::id()));
     let from = temp.join("from");
     let to = temp.join("to");
@@ -624,11 +836,9 @@ fn copy_data_files_keeps_existing_target() {
     std::fs::write(from.join("startup.log"), b"boot").expect("写启动日志");
     std::fs::write(to.join(LOG_FILE_NAME), b"keep").expect("目标已有同名文件");
 
-    let copied = copy_data_files(&from, &to);
-    assert!(!copied.contains(&LOG_FILE_NAME.to_string()), "目标已有文件不覆盖");
-    assert!(copied.contains(&"startup.log".to_string()));
-    assert_eq!(std::fs::read(to.join(LOG_FILE_NAME)).expect("读回日志"), b"keep");
-    assert!(copy_data_files(&to, &to).is_empty(), "同一个目录不复制");
+    copy_log_files(&from, &to);
+    assert_eq!(std::fs::read(to.join("startup.log")).expect("读回启动日志"), b"boot");
+    assert_eq!(std::fs::read(to.join(LOG_FILE_NAME)).expect("读回日志"), b"keep", "目标已有文件不覆盖");
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -691,6 +901,12 @@ fn database_health_check_classifies_files() {
     assert!(is_corrupt_message("file is not a database"));
     assert!(is_corrupt_message("error returned from database: (code: 1) unsupported file format"));
     assert!(is_corrupt_message("error returned from database: (code: 11) database disk image is malformed"));
+    // 扩展码低 8 位才是主结果码：261 是锁冲突、266 是读写错误，267 才是损坏
+    assert!(!is_corrupt_message("error returned from database: (code: 261) database is locked"));
+    assert!(!is_corrupt_message("error returned from database: (code: 266) disk I/O error"));
+    for code in [11, 26, 267] {
+        assert!(is_corrupt_message(&format!("error returned from database: (code: {code}) x")), "code={code}");
+    }
     let _ = std::fs::remove_dir_all(&temp);
 }
 

@@ -43,7 +43,7 @@ export const periodsCopy = {
   removeAria: (periodNo: number) => `删除第 ${periodNo} 节`,
   removing: '正在删除节次…',
   periodInUse: (periodNo: number, count: number) =>
-    `第 ${periodNo} 节被排课 ${COUNT('schedule', count)}占用，请先调整这些排课`,
+    `第 ${periodNo} 节还有 ${count} 条排课、调课或实验，请先调整这些安排`,
   periodMissing: (periodNo: number) => `第 ${periodNo} 节不存在`,
 
   editHint: '每节起止时间可单独修改',

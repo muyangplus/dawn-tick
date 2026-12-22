@@ -32,7 +32,8 @@ export function lessonsOf(data: AppData): LessonCell[] {
 /** 量一次课表卡片：卡片内容高度 + 它占几节，交给行高换算。 */
 export function measureCards(): CardMeasurement[] {
   const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-role="course-card"]')).filter(
-    (card) => card.closest('[data-role="drag-ghost"]') === null && card.closest('[data-custom-time]') === null,
+    // 自定义时间的高度不随行高走；重叠分栏的窄卡会把整页撑到上限，都不参与
+    (card) => card.closest('[data-role="drag-ghost"], [data-custom-time], [data-lanes]') === null,
   );
   return cards.map((card) => {
     const cell = card.closest<HTMLElement>('[data-role="lesson-cell"]');

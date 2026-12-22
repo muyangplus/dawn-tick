@@ -210,11 +210,28 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     toastSaved(importPasteCopy.diagnosticsExported, result.path);
   }
 
+  /** 当前学期的周数；读不到时在对应渠道就地提示并返回 null。 */
+  async function readTotalWeeks(source: 'page' | 'mapping'): Promise<number | null> {
+    try {
+      const semester = await loadSemester(storage, semesterId);
+      if (semester === undefined) throw new Error(importPasteCopy.noSemester);
+      return semester.total_weeks;
+    } catch (cause: unknown) {
+      const failure: ImportFailure = { source, reason: errorMessage(cause) };
+      if (source === 'page') setPageFailure(failure);
+      else setMappingFailure(failure);
+      logWarn('import', '学期读取失败', { error: failure.reason });
+      return null;
+    }
+  }
+
   /** 通用网页导入：识别粘贴进来的课表页面，不绑定具体学校。 */
-  function runPage(): void {
+  async function runPage(): Promise<void> {
     resetFailures();
+    const totalWeeks = await readTotalWeeks('page');
+    if (totalWeeks === null) return;
     const html = stripPageMarkers(text);
-    const result = extractTimetableFromHtml(html);
+    const result = extractTimetableFromHtml(html, { totalWeeks });
     // 诊断在失败分支之前记录：成功但结果可疑时也能查看表格数与字段映射
     recordDiagnostics(result, inspectPage(html, { limit: 1 }));
     if (result.schedules.length === 0) {
@@ -297,10 +314,13 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
   }
 
   /** 手动映射：识别不准时由用户指定表头行、星期列与节次列。 */
-  function applyMapping(): void {
+  async function applyMapping(): Promise<void> {
     setMappingFailure(null);
+    const totalWeeks = await readTotalWeeks('mapping');
+    if (totalWeeks === null) return;
     const html = stripPageMarkers(text);
     const result = extractTimetableFromHtml(html, {
+      totalWeeks,
       mapping: {
         headerRow: mapHeaderRow,
         dayStartColumn: mapDayStart,

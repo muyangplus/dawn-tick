@@ -2,6 +2,7 @@ package com.dawntick.app.lan
 
 import android.content.Context
 import com.dawntick.app.R
+import com.dawntick.app.diag.NativeLog
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -9,12 +10,12 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -49,6 +50,7 @@ data class LanRequest(
 }
 
 class LanSyncServer private constructor(
+    private val context: Context,
     val host: String,
     val port: Int,
     private val serverSocket: ServerSocket,
@@ -71,6 +73,10 @@ class LanSyncServer private constructor(
     private val queue = LinkedBlockingQueue<LanRequest>(MAX_PENDING)
     private val waiters = ConcurrentHashMap<Long, ArrayBlockingQueue<Reply>>()
     private val nextId = AtomicLong(0)
+    /** 正在处理的连接数：每个连接一个线程。 */
+    private val active = AtomicInteger(0)
+    private val pairFailures = PairFailures()
+    // 线程启动即进入 acceptLoop，它用到的字段都要在这之前初始化
     private val acceptThread = Thread { acceptLoop() }.apply {
         isDaemon = true
         name = "lan-sync-accept"
@@ -102,12 +108,25 @@ class LanSyncServer private constructor(
         while (running.get()) {
             val client = try {
                 serverSocket.accept()
-            } catch (error: SocketException) {
-                break
             } catch (error: Exception) {
-                if (!running.get()) break else continue
+                if (!running.get()) break
+                // 偶发错误不结束监听，只有 stop() 才退出；停顿一下避免空转
+                NativeLog.warn(context, "sync", "LanSyncServer.acceptLoop 接受连接失败，继续监听", error)
+                Thread.sleep(ACCEPT_ERROR_BACKOFF_MS)
+                continue
             }
-            Thread { handle(client) }.apply {
+            if (active.get() >= MAX_CONNECTIONS) {
+                client.use { runCatching { writeJson(it, 503, errorBody("busy", "连接过多，请稍后重试")) } }
+                continue
+            }
+            active.incrementAndGet()
+            Thread {
+                try {
+                    handle(client)
+                } finally {
+                    active.decrementAndGet()
+                }
+            }.apply {
                 isDaemon = true
                 start()
             }
@@ -122,7 +141,8 @@ class LanSyncServer private constructor(
                     writeJson(socket, 403, errorBody("forbidden", "只接受同一局域网内的请求"))
                     return
                 }
-                val head = readHead(socket.getInputStream()) ?: run {
+                val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_DEADLINE_MS)
+                val head = readHead(socket.getInputStream(), deadline) ?: run {
                     writeJson(socket, 400, errorBody("bad_request", "请求不完整"))
                     return
                 }
@@ -142,7 +162,12 @@ class LanSyncServer private constructor(
                     writeJson(socket, 405, errorBody("method_not_allowed", "请求方法不对"))
                     return
                 }
-                val body = readBody(socket.getInputStream(), head.contentLength)
+                val body = readBody(socket.getInputStream(), head.contentLength, deadline)
+                val pairing = head.path == "/pair"
+                if (pairing && pairFailures.blocked(socket.inetAddress, nowMs())) {
+                    writeJson(socket, 429, errorBody("too_many_attempts", "配对失败次数过多，请稍后再试"))
+                    return
+                }
                 val id = nextId.incrementAndGet()
                 val waiter = ArrayBlockingQueue<Reply>(1)
                 waiters[id] = waiter
@@ -166,6 +191,9 @@ class LanSyncServer private constructor(
                     queue.removeIf { item -> item.id == id }
                     writeJson(socket, 504, errorBody("timeout", "本机没有在 10 秒内处理请求"))
                 } else {
+                    if (pairing && (reply.status == 401 || reply.status == 403)) {
+                        pairFailures.record(socket.inetAddress, nowMs())
+                    }
                     writeJson(socket, reply.status, reply.body)
                 }
             } catch (error: RequestException) {
@@ -177,10 +205,11 @@ class LanSyncServer private constructor(
     }
 
     /** 逐字节读到 `\r\n\r\n`，再解析请求行与头；超长或格式不对抛 RequestException。 */
-    private fun readHead(input: InputStream): RequestHead? {
+    private fun readHead(input: InputStream, deadline: Long): RequestHead? {
         val buffer = ByteArrayOutputStream()
         val tail = intArrayOf(-1, -1, -1, -1)
         while (true) {
+            checkDeadline(deadline)
             val byte = input.read()
             if (byte < 0) return null
             buffer.write(byte)
@@ -229,16 +258,22 @@ class LanSyncServer private constructor(
         return RequestHead(method, path, query, authorization, contentLength, origin, host)
     }
 
-    private fun readBody(input: InputStream, length: Int): String {
+    private fun readBody(input: InputStream, length: Int, deadline: Long): String {
         if (length == 0) return ""
         val body = ByteArray(length)
         var offset = 0
         while (offset < length) {
+            checkDeadline(deadline)
             val read = input.read(body, offset, length - offset)
             if (read <= 0) throw RequestException(400, "请求体不完整")
             offset += read
         }
         return String(body, Charsets.UTF_8)
+    }
+
+    /** 头与体共用一个截止时刻：逐字节慢发时单次读超时不会触发，靠它放手。 */
+    private fun checkDeadline(deadline: Long) {
+        if (System.nanoTime() - deadline > 0) throw RequestException(408, "请求发送太慢")
     }
 
     private fun originRejection(head: RequestHead, localPort: Int): String? {
@@ -283,6 +318,7 @@ class LanSyncServer private constructor(
         403 -> "forbidden"
         404 -> "not_found"
         405 -> "method_not_allowed"
+        408 -> "timeout"
         413 -> "payload_too_large"
         431, 400 -> "bad_request"
         503 -> "busy"
@@ -298,8 +334,10 @@ class LanSyncServer private constructor(
         403 -> "Forbidden"
         404 -> "Not Found"
         405 -> "Method Not Allowed"
+        408 -> "Request Timeout"
         409 -> "Conflict"
         413 -> "Payload Too Large"
+        429 -> "Too Many Requests"
         431 -> "Request Header Fields Too Large"
         500 -> "Internal Server Error"
         503 -> "Service Unavailable"
@@ -314,6 +352,15 @@ class LanSyncServer private constructor(
         const val RESPONSE_TIMEOUT_MS = 10_000L
         const val READ_TIMEOUT_MS = 5_000
         const val HEADER_LIMIT = 16 * 1024
+        // 以下限制与桌面 lan_sync.rs 一致
+        /** 同时处理的连接上限，满了直接 503。 */
+        const val MAX_CONNECTIONS = 16
+        /** 整个请求（头 + 体）的读取时限，超出 408。 */
+        const val REQUEST_DEADLINE_MS = 15_000L
+        private const val ACCEPT_ERROR_BACKOFF_MS = 500L
+
+        /** 单调时钟毫秒：配对失败窗口不受改系统时间影响。 */
+        private fun nowMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
         /** 不给浏览器跨域许可：浏览器网页不是本服务的客户端。 */
         private const val CORS_HEADERS = "Cache-Control: no-store\r\n"
@@ -345,6 +392,7 @@ class LanSyncServer private constructor(
                 throw IllegalStateException(context.getString(R.string.lan_listen_not_bound))
             }
             return LanSyncServer(
+                context.applicationContext,
                 advertised.hostAddress ?: throw IllegalStateException(context.getString(R.string.lan_no_address)),
                 socket.localPort,
                 socket,

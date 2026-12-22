@@ -2,13 +2,14 @@
  * 助手的写入类动作（只依赖存储的部分）：学期、节次、课程与排课、假日、提醒、日程删除与完成。
  * parse 负责把参数校验到能直接写入；run 只做写入，返回一句结果。
  */
-import { createSemester, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
+import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
 import { createEvent, deleteEvent, deleteReminder, setReminder, updateEvent } from '../mutations/events.ts';
-import { listSchedules, listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
+import { listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
-import { parseClock } from '../timetable.ts';
+import { MAX_PERIODS, parseClock } from '../timetable.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, ReminderTargetType, SemesterRow, TimeSlotRow } from '../types.ts';
+import { REMINDER_ADVANCE_MAX } from '../validation.ts';
 import { describeWeeks, maskToWeeks, weeksToMask } from '../weeks.ts';
 import {
   AiArgError,
@@ -34,7 +35,6 @@ import { AI_ENTRY_TYPES, semesterOf, type AiCoreContext } from './actions-query.
 /** 一次最多设多少天假日 */
 export const AI_DAY_KIND_MAX_DAYS = 62;
 const MAX_TOTAL_WEEKS = 30;
-const MAX_PERIOD = 20;
 
 // ---- 读取并确认存在 ----
 
@@ -107,10 +107,15 @@ function scheduleText(fields: ScheduleFields, totalWeeks: number): string {
   return `${WEEKDAY[fields.dayOfWeek]} ${periods}，${describeWeeks(weeksToMask(fields.weeks), totalWeeks)}${room}`;
 }
 
+/** 存进 `weeks_raw` 的周次文本，与手动排课同一写法。 */
+function weeksText(weeks: number[], semester: SemesterRow): string {
+  return describeWeeks(weeksToMask(weeks), semester.total_weeks);
+}
+
 const scheduleProps = {
   dayOfWeek: schema.integer('星期，1-7（周一为 1）', 1, 7),
-  periodStart: schema.integer('开始节次', 1, MAX_PERIOD),
-  periodEnd: schema.integer('结束节次，不填同开始节次', 1, MAX_PERIOD),
+  periodStart: schema.integer('开始节次', 1, MAX_PERIODS),
+  periodEnd: schema.integer('结束节次，不填同开始节次', 1, MAX_PERIODS),
   weeks: schema.integers('上课周次，如 [1,2,3]；不填为全学期'),
   room: schema.string('教室'),
 };
@@ -254,13 +259,13 @@ export const updatePeriodAction = defineAction<AiCoreContext, PeriodEdit>({
   name: 'update_period',
   description: '修改某一节的上下课时间',
   parameters: objectSchema(
-    { semesterId: schema.string('学期 id；不填为当前学期'), period: schema.integer('第几节', 1, MAX_PERIOD), start: schema.time('上课时间'), end: schema.time('下课时间') },
+    { semesterId: schema.string('学期 id；不填为当前学期'), period: schema.integer('第几节', 1, MAX_PERIODS), start: schema.time('上课时间'), end: schema.time('下课时间') },
     ['period'],
   ),
   risk: 'write',
   async parse(args, context) {
     const semester = await semesterOf(context, args);
-    const period = reqInt(args, 'period', 1, MAX_PERIOD);
+    const period = reqInt(args, 'period', 1, MAX_PERIODS);
     const slot = (await listTimeSlots(context.storage, semester.id)).find((row) => row.period_no === period);
     if (slot === undefined) throw new AiArgError(`没有第 ${period} 节`);
     const start = optTime(args, 'start');
@@ -304,42 +309,35 @@ export const addPeriodAction = defineAction<AiCoreContext, PeriodAppend>({
     const last = slots.at(-1);
     if (last !== undefined && start < last.end_time) throw new AiArgError(`上课时间不能早于第 ${last.period_no} 节下课（${last.end_time}）`);
     const next = (last?.period_no ?? 0) + 1;
-    if (next > MAX_PERIOD) throw new AiArgError(`节次不能超过 ${MAX_PERIOD} 节`);
+    if (next > MAX_PERIODS) throw new AiArgError(`节次不能超过 ${MAX_PERIODS} 节`);
     return { semester, next, start, end };
   },
   preview: ({ next, start, end }) => `追加第 ${next} 节 ${start}-${end}`,
   async run({ semester, next, start, end }, context) {
-    // 直接按目标时间追加：固定的 45 + 10 分钟在晚间会跨过午夜，被校验拒掉
-    const last = (await listTimeSlots(context.storage, semester.id)).at(-1);
-    const gap = last === undefined ? 0 : parseClock(start) - parseClock(last.end_time);
-    const created = await appendTimeSlot(context.storage, semester.id, parseClock(end) - parseClock(start), gap);
-    if (created['start_time'] !== start || created['end_time'] !== end) {
-      await updateTimeSlot(context.storage, String(created['id']), { startTime: start, endTime: end });
-    }
+    const duration = parseClock(end) - parseClock(start);
+    await appendTimeSlot(context.storage, semester.id, duration, 0, { clock: { startTime: start, endTime: end } });
     return `已追加第 ${next} 节`;
   },
 });
 
 export const deletePeriodAction = defineAction<AiCoreContext, { semester: SemesterRow; period: number }>({
   name: 'delete_period',
-  description: '删除某一节；有课排在这一节时不能删',
-  parameters: objectSchema({ semesterId: schema.string('学期 id；不填为当前学期'), period: schema.integer('第几节', 1, MAX_PERIOD) }, ['period']),
+  description: '删除某一节；有排课、调课或实验用到这一节时不能删',
+  parameters: objectSchema({ semesterId: schema.string('学期 id；不填为当前学期'), period: schema.integer('第几节', 1, MAX_PERIODS) }, ['period']),
   risk: 'write',
   async parse(args, context) {
     const semester = await semesterOf(context, args);
-    const period = reqInt(args, 'period', 1, MAX_PERIOD);
+    const period = reqInt(args, 'period', 1, MAX_PERIODS);
     const slots = await listTimeSlots(context.storage, semester.id);
     if (!slots.some((row) => row.period_no === period)) throw new AiArgError(`没有第 ${period} 节`);
-    const used = (await listSchedules(context.storage, semester.id)).filter(
-      (row) => row.period_start <= period && row.period_end >= period,
-    ).length;
-    if (used > 0) throw new AiArgError(`第 ${period} 节还排着 ${used} 个课程时段，先调整这些时段`);
+    const used = await countPeriodUse(context.storage, semester.id, period);
+    if (used > 0) throw new AiArgError(`第 ${period} 节还有 ${used} 条排课、调课或实验，先调整这些安排`);
     return { semester, period };
   },
   preview: ({ period }) => `删除第 ${period} 节`,
   async run({ semester, period }, context) {
     const result = await deleteTimeSlot(context.storage, semester.id, period);
-    if (!result.deleted) throw new Error(result.usedBy > 0 ? `第 ${period} 节还有课` : `没有第 ${period} 节`);
+    if (!result.deleted) throw new Error(result.usedBy > 0 ? `第 ${period} 节还有排课、调课或实验` : `没有第 ${period} 节`);
     return `已删除第 ${period} 节`;
   },
 });
@@ -421,7 +419,7 @@ export const createCourseAction = defineAction<AiCoreContext, CourseInput>({
       note: input.note,
     });
     for (const item of input.schedules) {
-      await createSchedule(context.storage, { courseId: String(course['id']), ...item });
+      await createSchedule(context.storage, { courseId: String(course['id']), ...item, weeksRaw: weeksText(item.weeks, input.semester) });
     }
     return `已新建课程「${input.name}」`;
   },
@@ -516,8 +514,8 @@ export const addScheduleAction = defineAction<AiCoreContext, ScheduleAdd>({
     return { course, semester, fields: scheduleFields(args, semester, await periodCount(context, semester.id)) };
   },
   preview: ({ course, semester, fields }) => `给「${course.name}」加时段：${scheduleText(fields, semester.total_weeks)}`,
-  async run({ course, fields }, context) {
-    await createSchedule(context.storage, { courseId: course.id, ...fields });
+  async run({ course, semester, fields }, context) {
+    await createSchedule(context.storage, { courseId: course.id, ...fields, weeksRaw: weeksText(fields.weeks, semester) });
     return `已给「${course.name}」加时段`;
   },
 });
@@ -527,6 +525,8 @@ interface ScheduleEdit {
   course: CourseRow;
   semester: SemesterRow;
   fields: ScheduleFields;
+  /** 节次变了、原来又有自定义时间：自定义时间会盖过节次，要一并清掉 */
+  droppedTime: string | null;
 }
 
 export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
@@ -559,17 +559,22 @@ export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
       room: room === undefined ? schedule.room : room,
     };
     const fields = scheduleFields(merged, semester, periods);
-    return { schedule, course, semester, fields };
+    const periodsChanged = fields.periodStart !== schedule.period_start || fields.periodEnd !== schedule.period_end;
+    const customTime = [schedule.start_time, schedule.end_time].filter((time) => time !== null).join('-');
+    const droppedTime = periodsChanged && customTime !== '' ? customTime : null;
+    return { schedule, course, semester, fields, droppedTime };
   },
-  preview: ({ course, semester, fields }) => `「${course.name}」的时段改为：${scheduleText(fields, semester.total_weeks)}`,
-  async run({ schedule, course, fields }, context) {
+  preview: ({ course, semester, fields, droppedTime }) =>
+    `「${course.name}」的时段改为：${scheduleText(fields, semester.total_weeks)}${droppedTime === null ? '' : `，清除自定义时间 ${droppedTime}，按节次时间上课`}`,
+  async run({ schedule, course, semester, fields, droppedTime }, context) {
     await updateSchedule(context.storage, schedule.id, {
       day_of_week: fields.dayOfWeek,
       period_start: fields.periodStart,
       period_end: fields.periodEnd,
       weeks_mask: weeksToMask(fields.weeks),
-      weeks_raw: null,
+      weeks_raw: weeksText(fields.weeks, semester),
       room: fields.room,
+      ...(droppedTime === null ? {} : { start_time: null, end_time: null }),
     });
     return `已修改「${course.name}」的时段`;
   },
@@ -715,7 +720,7 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
     {
       targetType: schema.enumOf('course 课程 / schedule 排课时段 / event 日程', ['course', 'schedule', 'event']),
       targetId: schema.string('对象 id'),
-      advanceMinutes: schema.integer('提前多少分钟，默认 10', 0, 10080),
+      advanceMinutes: schema.integer('提前多少分钟，默认 10', 0, REMINDER_ADVANCE_MAX),
       enabled: schema.boolean('是否开启，默认开启'),
     },
     ['targetType', 'targetId'],
@@ -735,7 +740,7 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
       targetType,
       targetId,
       name,
-      advanceMinutes: optInt(args, 'advanceMinutes', 0, 10080) ?? 10,
+      advanceMinutes: optInt(args, 'advanceMinutes', 0, REMINDER_ADVANCE_MAX) ?? 10,
       enabled: optBool(args, 'enabled') ?? true,
     };
   },

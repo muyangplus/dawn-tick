@@ -26,6 +26,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PLATFORM_SUFFIXES } from './version-json.mjs';
 
 const GITEE_API = 'https://gitee.com/api/v5';
 const DEFAULT_OWNER = 'muyangplus';
@@ -47,7 +48,7 @@ function signalOf(ms) {
 }
 
 /** 需要同步的资产：与发布步骤产出的 out/ 一致（不把 .sha256 单文件带回来）。 */
-export const ASSET_SUFFIXES = ['-windows-x64-setup.exe', '-windows-x64-portable.zip', '-android.apk', '-web.zip'];
+export const ASSET_SUFFIXES = Object.values(PLATFORM_SUFFIXES);
 
 /** 从 out/ 目录挑出要上传的资产文件（跳过目录与临时文件）。 */
 export function selectAssets(dir) {
