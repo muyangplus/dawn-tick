@@ -11,5 +11,6 @@ class WeekOverviewWidget : AppWidgetProvider() {
         for (id in appWidgetIds) {
             manager.updateAppWidget(id, WidgetRenderer.buildWeekOverview(context, read, id))
         }
+        WidgetAlarm.schedule(context, read.snapshot)
     }
 }

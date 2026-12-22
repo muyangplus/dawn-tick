@@ -18,11 +18,24 @@ pub(crate) fn compute_log_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// 日志目录只解析一次：解析要读引导文件与探针，不能每写一行都算一遍。
-pub(crate) static LOG_DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+/// 日志目录解析一次后缓存：解析要读引导文件与探针，不能每写一行都算一遍。
+static LOG_DIRS: std::sync::RwLock<Option<std::sync::Arc<[PathBuf]>>> = std::sync::RwLock::new(None);
 
-pub(crate) fn log_dirs() -> &'static [PathBuf] {
-    LOG_DIRS.get_or_init(compute_log_dirs)
+pub(crate) fn log_dirs() -> std::sync::Arc<[PathBuf]> {
+    if let Some(dirs) = LOG_DIRS.read().unwrap_or_else(|error| error.into_inner()).as_ref() {
+        return dirs.clone();
+    }
+    let dirs: std::sync::Arc<[PathBuf]> = compute_log_dirs().into();
+    LOG_DIRS
+        .write()
+        .unwrap_or_else(|error| error.into_inner())
+        .get_or_insert(dirs)
+        .clone()
+}
+
+/// 数据目录换了之后重新解析。
+pub(crate) fn reset_log_dirs() {
+    *LOG_DIRS.write().unwrap_or_else(|error| error.into_inner()) = None;
 }
 
 /// 以追加方式打开某个候选目录里的日志文件；不可写返回 None。
@@ -346,7 +359,7 @@ pub(crate) fn append_log(message: &str) {
         console_log(&line);
         return;
     }
-    for dir in log_dirs() {
+    for dir in log_dirs().iter() {
         if let Some(mut file) = open_log_file(dir) {
             let _ = writeln!(file, "{line}");
             break;

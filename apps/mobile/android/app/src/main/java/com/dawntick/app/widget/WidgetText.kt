@@ -3,10 +3,11 @@ package com.dawntick.app.widget
 import android.content.Context
 import com.dawntick.app.R
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * 小组件的时间/课程行文案格式化。
@@ -16,15 +17,14 @@ import java.util.concurrent.TimeUnit
  * 行格式：`08:00–09:40 高等数学 · A101`、`2026-01-08 大学英语`。
  */
 object WidgetText {
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private const val TIME_SEPARATOR = "–"
 
     /** 课程行：08:00–09:40 高等数学 · A101。 */
-    fun lessonLine(startsAt: Long, endsAt: Long, title: String, room: String?): String = buildString {
-        append(timeText(startsAt, endsAt))
+    fun lessonLine(lesson: WidgetLesson, zone: TimeZone): String = buildString {
+        append(timeText(lesson.startsAt, lesson.endsAt, zone))
         append(' ')
-        append(title)
-        if (!room.isNullOrEmpty()) append(" · ").append(room)
+        append(lesson.title)
+        if (!lesson.room.isNullOrEmpty()) append(" · ").append(lesson.room)
     }
 
     /** 考试行：2026-01-08 大学英语。 */
@@ -33,7 +33,8 @@ object WidgetText {
         append(title)
     }
 
-    private fun timeText(startsAt: Long, endsAt: Long): String = buildString {
+    private fun timeText(startsAt: Long, endsAt: Long, zone: TimeZone): String = buildString {
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = zone }
         append(timeFormat.format(Date(startsAt)))
         if (endsAt > startsAt) {
             append(TIME_SEPARATOR)
@@ -70,26 +71,15 @@ object WidgetText {
         }
     }
 
-    fun daysLeft(context: Context, startsAt: Long): String {
-        val calendarNow = Calendar.getInstance()
-        val calendarExam = Calendar.getInstance().apply { timeInMillis = startsAt }
-        val startOfToday = calendarNow.apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val startOfExam = calendarExam.apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val days = TimeUnit.MILLISECONDS.toDays(startOfExam - startOfToday)
+    /** 距考试还有几天，按课表时区的日历日算。 */
+    fun daysLeft(context: Context, startsAt: Long, zone: TimeZone): String {
+        val gap = WidgetClock.startOfDay(startsAt, zone) - WidgetClock.startOfDay(System.currentTimeMillis(), zone)
+        // 夏令时切换日不足或超过 24 小时，四舍五入到天
+        val days = (gap / TimeUnit.DAYS.toMillis(1).toDouble()).roundToInt()
         return if (days <= 0) {
             context.getString(R.string.widget_exam_today)
         } else {
-            context.getString(R.string.widget_exam_days, days.toInt())
+            context.getString(R.string.widget_exam_days, days)
         }
     }
 }

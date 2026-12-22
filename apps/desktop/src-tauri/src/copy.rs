@@ -253,6 +253,18 @@ pub(crate) mod storage {
     }
 
     pub const CONFIG_WRITE_FAILED: &str = "保存存储位置失败：配置文件写不进去";
+
+    pub fn copy_failed(error: impl Display) -> String {
+        format!("数据库复制到新位置失败（{error}）")
+    }
+
+    pub const COPY_UNHEALTHY: &str = "复制到新位置的数据库未通过自检";
+    pub const TARGET_HAS_DATABASE: &str = "新位置已有数据库";
+    pub const NO_CURRENT_DATABASE: &str = "当前位置没有数据库";
+
+    pub fn move_failed(error: impl Display) -> String {
+        format!("更改存储位置失败：{error}。仍在使用原位置，数据未改动，请到设置里重新保存")
+    }
 }
 
 /// 内嵌教务窗口。

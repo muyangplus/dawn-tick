@@ -25,7 +25,8 @@ test('selectAssets：只挑发布产物与校验清单', () => {
   for (const name of [
     'DawnTick-0.6.5-beta-windows-x64-setup.exe',
     'DawnTick-0.6.5-beta-windows-x64-portable.zip',
-    'DawnTick-0.6.5-beta-android.apk',
+    'DawnTick-0.6.5-beta-android-arm64.apk',
+    'DawnTick-0.6.5-beta-android-arm32.apk',
     'DawnTick-0.6.5-beta-web.zip',
     'SHA256SUMS.txt',
     'version.json',
@@ -36,7 +37,8 @@ test('selectAssets：只挑发布产物与校验清单', () => {
   }
   const names = selectAssets(dir).map((item) => item.name);
   assert.deepEqual(names, [
-    'DawnTick-0.6.5-beta-android.apk',
+    'DawnTick-0.6.5-beta-android-arm32.apk',
+    'DawnTick-0.6.5-beta-android-arm64.apk',
     'DawnTick-0.6.5-beta-web.zip',
     'DawnTick-0.6.5-beta-windows-x64-portable.zip',
     'DawnTick-0.6.5-beta-windows-x64-setup.exe',
