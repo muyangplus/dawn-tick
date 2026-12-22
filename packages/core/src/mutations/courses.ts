@@ -155,7 +155,7 @@ export interface SetSchedulesOptions extends WriteOptions {
 
 /**
  * 用给定排课替换某门课的全部排课；`weeks_raw` 由位图派生，调用方不必再传。
- * 已有排课原地更新（按 id，缺 id 时按星期与节次匹配）以保留其上的调课、停课与提醒；
+ * 已有排课原地更新（先按 id 认领，剩下的再按星期与节次匹配）以保留其上的调课、停课与提醒；
  * 不再出现的排课连同这些附属记录一起删除。
  */
 export async function setSchedules(
@@ -170,17 +170,22 @@ export async function setSchedules(
     (row) => isAlive(row) && row['course_id'] === courseId,
   );
   const unclaimed = new Map(existing.map((row) => [String(row['id']), row]));
-  const claim = (item: ScheduleInput): Row | undefined => {
-    if (item.id !== undefined) {
-      const byId = unclaimed.get(item.id);
-      if (byId !== undefined) return byId;
-    }
+  // 带 id 的先认领：没有 id 的条目即使排在前面、星期与节次又相同，也不能占走别人的行
+  const matches = new Map<ScheduleInput, Row>();
+  for (const item of list) {
+    const row = item.id === undefined ? undefined : unclaimed.get(item.id);
+    if (row === undefined) continue;
+    matches.set(item, row);
+    unclaimed.delete(String(row['id']));
+  }
+  const claimByPeriod = (item: ScheduleInput): Row | undefined => {
     for (const row of unclaimed.values()) {
       if (
         row['day_of_week'] === item.dayOfWeek &&
         row['period_start'] === item.periodStart &&
         row['period_end'] === item.periodEnd
       ) {
+        unclaimed.delete(String(row['id']));
         return row;
       }
     }
@@ -200,9 +205,8 @@ export async function setSchedules(
       start_time: item.startTime ?? null,
       end_time: item.endTime ?? null,
     };
-    const match = claim(item);
+    const match = matches.get(item) ?? claimByPeriod(item);
     if (match !== undefined) {
-      unclaimed.delete(String(match['id']));
       rows.push(await patch(ctx, 'course_schedules', String(match['id']), fields));
       continue;
     }
