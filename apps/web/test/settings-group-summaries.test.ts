@@ -85,6 +85,10 @@ test('分组摘要随设置实时变化', () => {
   assert.equal(next.time, 'Asia/Tokyo · 按类型');
 });
 
+test('时间摘要写出按优先级排序', () => {
+  assert.match(summarize({ todoSort: 'priority' }).time, / · 按优先级$/);
+});
+
 test('调整提醒分钟数与浅色主题时摘要跟着改', () => {
   const next = summarize({ classReminderMinutes: 30, theme: 'light' });
   assert.equal(next.reminders, '课前 30 分钟');

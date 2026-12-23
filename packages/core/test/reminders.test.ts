@@ -456,3 +456,31 @@ test('只剩一周的重复实验：首次日期不在这一周时，完成后�
   const items = await labReminders(weeklyLab({ on_date: '2026-09-10', as_day_of_week: 4, weeks_mask: weeksToMask([3]), done: 1 }));
   assert.deepEqual(items, []);
 });
+
+/** 每天 07:30 的日程，2026-09-24 到 09-27，不属于任何学期。 */
+function dailyRun(overrides: Partial<EventRow> = {}): EventRow {
+  return eventRow('run', 'temp', {
+    semester_id: null, on_date: '2026-09-24', start_at: Date.UTC(2026, 8, 23, 23, 30), repeat_freq: 'day', repeat_until: '2026-09-27', ...overrides,
+  });
+}
+
+test('重复日程逐次提醒，完成与跳过的那次不提醒，没有学期也一样', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const times = async (overrides: Partial<EventRow> = {}, extra: Partial<ReminderInput> = {}): Promise<string[]> => {
+    const event = dailyRun(overrides);
+    const input = await buildInput(storage, [reminder({ id: 'r-run', target_type: 'event', target_id: 'run' })], [event]);
+    return computeReminders({ ...input, occurrences: [], dayKinds: [], horizonMs: 60 * 24 * 60 * 60 * 1000, ...extra })
+      .map((item) => formatDateTime(item.triggerAt, 'Asia/Shanghai'));
+  };
+  assert.deepEqual(await times(), ['2026-09-24 07:20', '2026-09-25 07:20', '2026-09-26 07:20', '2026-09-27 07:20']);
+  assert.deepEqual(await times({ done_dates: '2026-09-25', skip_dates: '2026-09-26' }), ['2026-09-24 07:20', '2026-09-27 07:20']);
+  assert.deepEqual(await times({ done: 1 }), []);
+  assert.deepEqual(
+    await times({ done_dates: '2026-09-25' }, { timeZone: 'America/New_York' }),
+    ['2026-09-24 07:20', '2026-09-26 07:20', '2026-09-27 07:20'],
+    '显示时区差一天时仍按原日期认完成',
+  );
+  const dayKinds: ReminderInput['dayKinds'] = [{ on_date: '2026-09-25', type: 'holiday', as_day_of_week: null, source: 'manual' }];
+  assert.deepEqual(await times({}, { dayKinds }), ['2026-09-24 07:20', '2026-09-26 07:20', '2026-09-27 07:20'], '放假那天跳过');
+});

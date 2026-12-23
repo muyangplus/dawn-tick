@@ -638,10 +638,51 @@ test('重复作业与按周完成随备份还原；比当前更新的版本拒�
   await source.collection('semesters').put(semesterRow());
   await source.collection('events').put(eventRow('hw', 'homework', { on_date: '2026-09-10', weeks_mask: 0b111, as_day_of_week: 4, done_mask: 0b010 }));
   const payload = await exportBackup(source);
-  assert.equal(payload.version, 2);
+  assert.equal(payload.version, BACKUP_VERSION);
   const target = createStorage();
   assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
   const row = await target.collection<EventRow>('events').get('hw');
   assert.deepEqual([row?.weeks_mask, row?.done, row?.done_mask], [0b111, 0, 0b010]);
   assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: BACKUP_VERSION + 1 })), /高于当前支持/);
+});
+
+test('格式 2 的备份没有重复与跳过的列：补默认值，本机同一条的旧值不留下', async () => {
+  const old = eventRow('run', 'temp', { title: '晨跑', on_date: '2026-09-10', updated_at: 9_000_000_000_000 });
+  const payload = parseBackup(JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: 2,
+    exportedAt: 1,
+    stores: { users: [userRow()], semesters: [semesterRow()], events: [old, eventRow('new', 'todo', { priority: 2 })] },
+    meta: {},
+  }));
+  const storage = validatedStorage(createStorage());
+  await storage.collection('users').put(userRow());
+  await storage.collection('semesters').put(semesterRow());
+  await storage.collection('events').put(
+    eventRow('run', 'temp', { on_date: '2026-09-10', repeat_freq: 'day', repeat_until: '2026-09-12', done_dates: '2026-09-10', skip_dates: '2026-09-11', updated_at: 1 }),
+  );
+  assert.deepEqual((await importBackup(storage, payload, { mode: 'merge' })).warnings, []);
+  for (const [id, title] of [['run', '晨跑'], ['new', 'new']] as const) {
+    const row = await storage.collection<EventRow>('events').get(id);
+    assert.deepEqual(
+      [row?.title, row?.done_mask, row?.repeat_freq, row?.repeat_until, row?.done_dates, row?.skip_dates],
+      [title, 0, null, null, '', ''],
+    );
+  }
+});
+
+test('格式 3：重复日程的规则、完成、跳过与优先级往返一致', async () => {
+  const source = createStorage();
+  await source.collection('users').put(userRow());
+  await source.collection('semesters').put(semesterRow());
+  const row = eventRow('run', 'temp', {
+    on_date: '2026-09-10', priority: 1, done_mask: 0, repeat_freq: 'month', repeat_until: '2027-01-10', done_dates: '2026-09-10', skip_dates: '2026-10-10,2026-11-10',
+  });
+  await source.collection('events').put(row);
+  const payload = await exportBackup(source);
+  assert.equal(payload.version, 3);
+  const target = validatedStorage(createStorage());
+  assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
+  assert.deepEqual({ ...(await target.collection<EventRow>('events').get('run')) }, { ...row, dirty: 1 });
+  assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: 4 })), /高于当前支持/);
 });

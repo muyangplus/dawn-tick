@@ -84,6 +84,17 @@ test('显示停课课程默认关，存为 show_cancelled 并可读回', async (
   assert.equal((await readSettings(storage)).showCancelled, false);
 });
 
+test('待办排序可按优先级，存为 todo_sort；不认识的值按默认读', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).todoSort, 'start');
+  assert.equal((await writeSettings(storage, { todoSort: 'priority' })).todoSort, 'priority');
+  assert.equal(await storage.readMeta('todo_sort'), 'priority');
+  assert.equal((await readSettings(storage)).todoSort, 'priority');
+  await assert.rejects(writeSettings(storage, { todoSort: 'title' as never }));
+  await storage.writeMeta('todo_sort', 'title');
+  assert.equal((await readSettings(storage)).todoSort, 'start');
+});
+
 test('日志模式默认跟随存储位置，可手动开或关', async () => {
   assert.deepEqual([...WAL_MODES], ['auto', 'on', 'off']);
   const storage = createStorage();

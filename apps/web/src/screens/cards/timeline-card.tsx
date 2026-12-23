@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, CircleCheck, ListChecks, MapPin } from 'lucide-react';
-import { addDays, isDateRepeat, isRepeating, type EventPriority, type EventRow } from '@dawn-tick/core';
+import { addDays, isDateRepeat, isRepeating, type EventRow } from '@dawn-tick/core';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { ScheduleFocusContext } from '../../components/schedule-focus.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { chooseAction, confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { timelineCopy } from '../../copy/home-timeline.ts';
+import { PriorityTag } from './priority-tag.tsx';
 import { eventDeleteCopy } from '../../copy/event-delete.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { cn } from '../../lib/cn.ts';
@@ -202,13 +203,6 @@ const NATURE_CLASS: Record<TimelineNature, string> = {
   [timelineCopy.nature.todo]: 'border-line bg-surface-muted text-muted',
 };
 
-/** 优先级文字的颜色：高用危险色，中用强调色，低不突出。 */
-const PRIORITY_CLASS: Record<EventPriority, string> = {
-  1: 'text-danger-strong',
-  2: 'text-accent-strong',
-  3: 'text-muted',
-};
-
 interface TimelineRowProps {
   item: TimelineItem;
   /** 搜索命中的那一行：加高亮环并滚进视野 */
@@ -320,15 +314,7 @@ function TimelineRow({
           <span className={cn('truncate text-base font-medium', item.completed ? 'text-muted line-through' : 'text-ink')}>
             {item.title}
           </span>
-          {item.priority !== null && item.priority !== undefined && (
-            <span
-              className={cn('shrink-0 text-2xs font-semibold leading-none', item.completed ? 'text-muted' : PRIORITY_CLASS[item.priority])}
-              data-role="timeline-priority"
-              data-priority={item.priority}
-            >
-              {timelineCopy.priority[item.priority]}
-            </span>
-          )}
+          <PriorityTag value={item.priority} dimmed={item.completed} dataRole="timeline-priority" />
           {item.running && (
             <span
               className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-2xs leading-none text-on-primary"

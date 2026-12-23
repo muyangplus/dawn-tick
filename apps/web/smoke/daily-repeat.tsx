@@ -1,0 +1,195 @@
+// 按日期重复的日程：新建、单次勾选、只跳过一次与撤销；用独立的库，不影响其他用例。
+import { addDays, createSemester, formatDate, validatedStorage, weekStart, type EventRow } from '@dawn-tick/core';
+import { App } from '../src/App.tsx';
+import { eventDeleteCopy } from '../src/copy/event-delete.ts';
+import { scheduleCopy } from '../src/copy/home-schedule.ts';
+import { timelineCopy } from '../src/copy/home-timeline.ts';
+import { todoFormCopy } from '../src/copy/todo-form.ts';
+import { undoCopy } from '../src/copy/undo.ts';
+import { toast } from '../src/components/ui/toaster.tsx';
+import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
+import { setStorageOpenerForTests } from '../src/db/platform.ts';
+import { clickByText, clickMenu, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
+
+type Check = (name: string, ok: boolean, detail?: string) => void;
+
+const DB_NAME = 'dawn-tick-smoke-daily-repeat';
+const TIME_ZONE = 'Asia/Shanghai';
+const TITLE = '每日晨读';
+/** 时间线长按多久弹出删除 */
+const LONG_PRESS_MS = 600;
+
+function byLabel(label: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+}
+
+function pressEnter(element: HTMLElement | null | undefined): void {
+  element?.focus();
+  element?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+}
+
+function alternative(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-role="confirm-alternative"]');
+}
+
+export async function runDailyRepeatCases(check: Check): Promise<void> {
+  const storage = validatedStorage(await openIndexedDbStorage(DB_NAME));
+  const today = formatDate(Date.now(), TIME_ZONE);
+  const tomorrow = addDays(today, 1);
+  const lastDay = addDays(weekStart(today), 4 * 7 - 1);
+  await createSemester(storage, {
+    userId: USER_ID,
+    name: '重复日程学期',
+    startDate: weekStart(today),
+    totalWeeks: 4,
+    timeZone: TIME_ZONE,
+  });
+  const saved = async (): Promise<EventRow | undefined> =>
+    (await storage.collection<EventRow>('events').getAll()).find((item) => item.title === TITLE && item.deleted_at === null);
+  /** 等库里的行满足条件，返回最后读到的行。 */
+  const savedWhen = async (ready: (row: EventRow) => boolean): Promise<EventRow | undefined> => {
+    let found = await saved();
+    for (let round = 0; round < 60 && (found === undefined || !ready(found)); round += 1) {
+      await flush(1);
+      found = await saved();
+    }
+    return found;
+  };
+
+  setStorageOpenerForTests(async () => validatedStorage(await openIndexedDbStorage(DB_NAME)));
+  const app = mount(<App />);
+  const row = (): HTMLElement | null =>
+    [...app.container.querySelectorAll<HTMLElement>('[data-role="timeline-row"]')].find((item) => (item.textContent ?? '').includes(TITLE)) ?? null;
+  const checkbox = (): HTMLInputElement | null => row()?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+  /** 时间线切到某天：null 表示这一天没有这条，否则为勾选状态 */
+  const doneOn = async (date: string): Promise<boolean | null> => {
+    const input = app.container.querySelector<HTMLElement>(`input[aria-label="${scheduleCopy.viewDateLabel}"]`);
+    if (input !== null) setInputValue(input, date);
+    await flush(4);
+    return checkbox()?.checked ?? null;
+  };
+  const clickUndo = async (date: string): Promise<boolean> => {
+    const find = (): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find((item) =>
+        (item.textContent ?? '').includes(eventDeleteCopy.skipped(TITLE, date)),
+      );
+    await waitFor(() => find() !== undefined);
+    const shown = find();
+    return shown !== undefined && clickByText(shown, undoCopy.button);
+  };
+  try {
+    await waitFor(() => app.container.querySelector('[data-role="bottom-nav"]') !== null, 80);
+    const nav = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
+    if (nav !== null) clickByText(nav, '日程');
+    await waitFor(() => app.container.querySelector(`summary[aria-label="${scheduleCopy.addMenu}"]`) !== null);
+    clickMenu(app.container, scheduleCopy.addMenu, '加待办');
+    await waitFor(() => document.querySelector('[data-role="todo-form"]') !== null);
+    const title = byLabel(todoFormCopy.titleLabel.todo);
+    if (title !== null) setInputValue(title, TITLE);
+    pressEnter(byLabel(todoFormCopy.dateRepeatAria));
+    await flush(6);
+    pressEnter(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => (item.textContent ?? '').trim() === todoFormCopy.dateRepeat.day),
+    );
+    await waitFor(() => byLabel(todoFormCopy.repeatUntilLabel) !== null);
+    const until = (byLabel(todoFormCopy.repeatUntilLabel) as HTMLInputElement | null)?.value ?? '';
+    const hint = document.querySelector('[data-role="todo-date-repeat"]')?.textContent ?? '';
+    byLabel(todoFormCopy.priorityAria(todoFormCopy.priority[1]))?.click();
+    await flush(2);
+    const high = byLabel(todoFormCopy.priorityAria(todoFormCopy.priority[1]))?.getAttribute('aria-pressed');
+    check(
+      '日程选每天重复：默认到学期最后一天并写明次数，优先级可选高',
+      until === lastDay && /共 \d+ 次/.test(hint) && high === 'true',
+      `截止=${until} 提示=${hint} 高=${high}`,
+    );
+
+    clickByText(document.body, todoFormCopy.saveButton);
+    await waitFor(() => row() !== null, 80);
+    const created = await saved();
+    const rowText = row()?.textContent ?? '';
+    check(
+      '保存后列表显示「高优先」与「每天」，规则写入一条',
+      rowText.includes(timelineCopy.priority[1]) &&
+        rowText.includes(timelineCopy.repeat.day) &&
+        created?.repeat_freq === 'day' &&
+        created.repeat_until === lastDay &&
+        created.on_date === today &&
+        created.priority === 1,
+      `${rowText} ${JSON.stringify({ freq: created?.repeat_freq, until: created?.repeat_until, priority: created?.priority })}`,
+    );
+
+    checkbox()?.click();
+    const ticked = await savedWhen((item) => item.done_dates === today);
+    await flush(8);
+    const states = [await doneOn(today), await doneOn(tomorrow), await doneOn(lastDay), await doneOn(addDays(lastDay, 1))];
+    check(
+      '只勾选今天这一次：其他天仍未完成，截止之后不出现',
+      ticked?.done === 0 && ticked.done_dates === today && states.map(String).join('|') === 'true|false|false|null',
+      `done_dates=${ticked?.done_dates} 各天=${states.map(String).join('|')}`,
+    );
+
+    // 从明天那一次打开编辑窗删除，只跳过明天
+    await waitFor(() => document.querySelector('[data-role="todo-form"]') === null);
+    await doneOn(tomorrow);
+    row()?.querySelector<HTMLElement>('[data-role="timeline-event"]')?.click();
+    await waitFor(() => byLabel(todoFormCopy.deleteItemAria(TITLE)) !== null);
+    byLabel(todoFormCopy.deleteItemAria(TITLE))?.click();
+    await waitFor(() => alternative() !== null);
+    const skipLabel = (alternative()?.textContent ?? '').trim();
+    const allLabel = (document.querySelector('[data-role="confirm-action"]')?.textContent ?? '').trim();
+    alternative()?.click();
+    const skipped = await savedWhen((item) => item.skip_dates === tomorrow);
+    await waitFor(() => row() === null, 80);
+    const afterSkip = [await doneOn(today), await doneOn(tomorrow), await doneOn(addDays(tomorrow, 1))];
+    check(
+      '编辑窗删除时选「只跳过」：只有这一天不再出现',
+      skipLabel === eventDeleteCopy.skipButton(tomorrow) &&
+        allLabel === eventDeleteCopy.allButton &&
+        skipped?.skip_dates === tomorrow &&
+        afterSkip.map(String).join('|') === 'true|null|false',
+      `按钮=${skipLabel}/${allLabel} skip_dates=${skipped?.skip_dates} 各天=${afterSkip.map(String).join('|')}`,
+    );
+    const undone = await clickUndo(tomorrow);
+    const restored = await savedWhen((item) => item.skip_dates === '');
+    await flush(8);
+    const afterUndo = [await doneOn(today), await doneOn(tomorrow)];
+    check(
+      '点「撤销」后这一天恢复，今天的勾选不变',
+      undone && restored?.skip_dates === '' && restored.done_dates === today && afterUndo.map(String).join('|') === 'true|false',
+      `按钮=${undone} skip_dates=${restored?.skip_dates} 各天=${afterUndo.map(String).join('|')}`,
+    );
+    toast.dismiss();
+    await flush(8);
+
+    // 时间线长按已勾选的今天，跳过后撤销
+    await doneOn(today);
+    row()?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+    await flush(Math.ceil(LONG_PRESS_MS / 25) + 4);
+    await waitFor(() => alternative() !== null);
+    const pressLabel = (alternative()?.textContent ?? '').trim();
+    alternative()?.click();
+    const pressed = await savedWhen((item) => item.skip_dates === today);
+    await waitFor(() => row() === null, 80);
+    const gone = row() === null;
+    const pressUndone = await clickUndo(today);
+    const back = await savedWhen((item) => item.skip_dates === '' && item.done_dates === today);
+    await waitFor(() => checkbox()?.checked === true, 80);
+    check(
+      '时间线长按跳过已勾选的一次，撤销后勾选一起恢复',
+      pressLabel === eventDeleteCopy.skipButton(today) &&
+        pressed?.skip_dates === today &&
+        pressed.done_dates === '' &&
+        gone &&
+        pressUndone &&
+        back?.skip_dates === '' &&
+        back.done_dates === today &&
+        checkbox()?.checked === true,
+      `按钮=${pressLabel} 跳过=${pressed?.skip_dates} 消失=${gone} 撤销=${pressUndone} done_dates=${back?.done_dates}`,
+    );
+  } finally {
+    app.root.unmount();
+    setStorageOpenerForTests(null);
+    toast.dismiss();
+    await flush(4);
+  }
+}

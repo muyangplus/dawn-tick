@@ -310,3 +310,26 @@ test('重复的作业与实验按各周的日期与钟点写入', () => {
   const uids = [...result.text.matchAll(/^UID:(.+)$/gm)].map((match) => match[1]);
   assert.equal(new Set(uids).size, uids.length, '每次的 UID 各不相同');
 });
+
+test('按日期重复的日程按每次的日期与钟点写入，跳过的不写，UID 各不相同', () => {
+  const at = (time: string): number => dateWallClockToEpoch('2026-09-10', time, TIME_ZONE);
+  const run = event({
+    id: 'run', type: 'temp', title: '晨跑', on_date: '2026-09-10', start_at: at('07:30'), end_at: at('08:00'),
+    repeat_freq: 'day', repeat_until: '2026-09-13', done_dates: '2026-09-10', skip_dates: '2026-09-12',
+  });
+  // 自定义时间没有开始时刻；截止在学期之外也照写
+  const rent = event({
+    id: 'rent', type: 'temp', title: '交房租', on_date: '2026-12-31', start_time: '09:00', end_time: '09:30', repeat_freq: 'month', repeat_until: '2027-03-31',
+  });
+  const result = buildIcsExport(input({ events: [run, rent] }), { includeEvents: true, now: NOW });
+  const times = (title: string): string[] =>
+    eventsOf(result.text)
+      .filter((item) => item.summary === title)
+      .map((item) => `${formatDate(item.start, TIME_ZONE)} ${formatTime(item.start, TIME_ZONE)}-${formatTime(item.end ?? 0, TIME_ZONE)}`)
+      .sort();
+  assert.deepEqual(times('晨跑'), ['2026-09-10 07:30-08:00', '2026-09-11 07:30-08:00', '2026-09-13 07:30-08:00']);
+  assert.deepEqual(times('交房租'), ['2026-12-31 09:00-09:30', '2027-01-31 09:00-09:30', '2027-03-31 09:00-09:30']);
+  assert.equal(result.counts.events, 2);
+  const uids = [...result.text.matchAll(/^UID:(.+)$/gm)].map((match) => match[1]);
+  assert.equal(new Set(uids).size, uids.length);
+});
