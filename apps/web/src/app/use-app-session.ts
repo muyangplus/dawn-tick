@@ -284,13 +284,13 @@ export function useAppSession(): AppSession {
 
   // 主题：预设 + 明暗落到根节点；跟随系统时监听系统变化
   useEffect(() => {
-    setResolvedMode(applyTheme(settings.themePreset, settings.theme));
+    setResolvedMode(applyTheme(settings.themePreset, settings.theme, settings.uiStyle));
     if (settings.theme !== 'system' || typeof globalThis.matchMedia !== 'function') return;
     const media = globalThis.matchMedia('(prefers-color-scheme: dark)');
-    const listener = (): void => setResolvedMode(applyTheme(settings.themePreset, settings.theme));
+    const listener = (): void => setResolvedMode(applyTheme(settings.themePreset, settings.theme, settings.uiStyle));
     media.addEventListener('change', listener);
     return () => media.removeEventListener('change', listener);
-  }, [settings.theme, settings.themePreset]);
+  }, [settings.theme, settings.themePreset, settings.uiStyle]);
 
   const patch = useCallback(
     async (partial: Partial<AppSettings>) => {
@@ -317,7 +317,7 @@ export function useAppSession(): AppSession {
     if (storage === null) return;
     const next = await readSettings(storage);
     setSettings(next);
-    setResolvedMode(applyTheme(next.themePreset, next.theme));
+    setResolvedMode(applyTheme(next.themePreset, next.theme, next.uiStyle));
     await reload(storage, next, windowStart);
   }, [reload, storage, windowStart]);
 

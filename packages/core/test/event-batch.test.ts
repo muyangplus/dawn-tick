@@ -39,6 +39,20 @@ function weekly(id: string, overrides: Partial<EventRow> = {}): EventRow {
   });
 }
 
+/** 每天 07:00 到 07:30 的日程，2026-09-10 到 09-13，跳过 12 日。 */
+function daily(id: string, overrides: Partial<EventRow> = {}): EventRow {
+  return eventRow(id, 'todo', {
+    on_date: '2026-09-10',
+    start_at: clock('2026-09-10', '07:00'),
+    end_at: clock('2026-09-10', '07:30'),
+    repeat_freq: 'day',
+    repeat_until: '2026-09-13',
+    done_dates: '',
+    skip_dates: '2026-09-12',
+    ...overrides,
+  });
+}
+
 async function withEvents(...rows: EventRow[]): Promise<Storage> {
   const storage = createStorage();
   await seedStorage(storage);
@@ -251,6 +265,126 @@ test('改期：没有日期的条目推迟时跳过，改到某一天时排上�
   assert.equal(await moveEvents(storage, ['undated'], { date: '2026-09-20' }, TIME_ZONE, at(LATER)), 1);
   const row = await read(storage, 'undated');
   assert.deepEqual([row.on_date, row.start_at, row.end_at, row.due_at], ['2026-09-20', null, null, null]);
+});
+
+test('按日期重复：一起完成其中几次只记这几天，补齐后整条完成', async () => {
+  const storage = await withEvents(
+    daily('day'),
+    daily('month', { on_date: '2026-08-31', repeat_freq: 'month', repeat_until: '2026-12-31', skip_dates: '' }),
+    eventRow('a', 'todo'),
+  );
+  const pick = (id: string, date: string) => ({ id, date });
+  const picks = [pick('day', '2026-09-13'), { id: 'a', date: null }, pick('month', '2026-10-31'), pick('day', '2026-09-10')];
+  assert.equal(await setEventsDone(storage, picks, true, at(LATER)), 3);
+  const partial = await read(storage, 'day');
+  assert.deepEqual([partial.done, partial.done_dates, partial.skip_dates], [0, '2026-09-10,2026-09-13', '2026-09-12']);
+  assert.deepEqual(bookkeeping(partial), [LATER, 1, 1]);
+  const month = await read(storage, 'month');
+  assert.deepEqual([month.done, month.done_dates], [0, '2026-10-31']);
+  assert.equal((await read(storage, 'a')).done, 1);
+
+  // 跳过的 12 日不用完成
+  assert.equal(await setEventsDone(storage, [pick('day', '2026-09-11')], true, at(LATER + 1)), 1);
+  const full = await read(storage, 'day');
+  assert.deepEqual([full.done, full.done_dates], [1, '2026-09-10,2026-09-11,2026-09-13']);
+});
+
+test('按日期重复：取消完成只清选中的几次，只有 done 的行其余各次仍算完成', async () => {
+  const storage = await withEvents(
+    daily('partial', { done_dates: '2026-09-10,2026-09-11' }),
+    daily('full', { done: 1, done_dates: '2026-09-10,2026-09-11,2026-09-13' }),
+    daily('flag', { done: 1, done_dates: '' }),
+  );
+  const picks = [
+    { id: 'partial', date: '2026-09-10' },
+    { id: 'full', date: '2026-09-11' },
+    { id: 'full', date: '2026-09-13' },
+    { id: 'flag', date: '2026-09-10' },
+  ];
+  assert.equal(await setEventsDone(storage, picks, false, at(LATER)), 3);
+  const columns = await Promise.all(
+    ['partial', 'full', 'flag'].map(async (id) => {
+      const row = await read(storage, id);
+      return [row.done, row.done_dates, row.rev];
+    }),
+  );
+  assert.deepEqual(columns, [
+    [0, '2026-09-11', 1],
+    [0, '2026-09-10', 1],
+    [0, '2026-09-11,2026-09-13', 1],
+  ]);
+});
+
+test('按日期重复：批量完成与逐条完成的结果一致', async () => {
+  const picks = [
+    { id: 'day', date: '2026-09-11' },
+    { id: 'free', date: '2026-09-13' },
+  ];
+  const rows = (): EventRow[] => [daily('day'), daily('free', { semester_id: null })];
+  const batch = await withEvents(...rows());
+  await setEventsDone(batch, picks, true, at(LATER));
+  const single = await withEvents(...rows());
+  for (const pick of picks) await setEventDone(single, pick.id, true, pick.date, at(LATER));
+  assert.deepEqual(await dump(batch), await dump(single));
+  assert.deepEqual([(await read(batch, 'free')).done, (await read(batch, 'free')).done_dates], [0, '2026-09-13']);
+});
+
+test('没变化的不写库：已完成的再完成、未完成的再取消，rev 与更新时间不变', async () => {
+  const storage = await withEvents(
+    daily('day', { done_dates: '2026-09-10', rev: 2 }),
+    daily('full', { done: 1, done_dates: '2026-09-10,2026-09-11,2026-09-13', rev: 4 }),
+    weekly('hw', { done_mask: mask(1), rev: 3 }),
+    eventRow('a', 'todo', { done: 1, rev: 5 }),
+  );
+  const before = await dump(storage);
+  const same = [
+    { id: 'day', date: '2026-09-10' },
+    { id: 'full', date: '2026-09-11' },
+    { id: 'hw', date: '2026-09-10' },
+    { id: 'a', date: null },
+  ];
+  assert.equal(await setEventsDone(storage, same, true, at(LATER)), 0);
+  assert.equal(await setEventsDone(storage, [{ id: 'day', date: '2026-09-11' }, { id: 'hw', date: '2026-09-17' }], false, at(LATER)), 0);
+  assert.deepEqual(await dump(storage), before);
+
+  // 混在一起时只写有变化的那条
+  assert.equal(await setEventsDone(storage, [...same, { id: 'day', date: '2026-09-11' }], true, at(LATER)), 1);
+  assert.deepEqual(bookkeeping(await read(storage, 'day')), [LATER, 3, 1]);
+  assert.deepEqual(bookkeeping(await read(storage, 'full')), [NOW, 4, 0]);
+});
+
+test('按日期重复：没给日期、日期已跳过或不在规则里时整批不写', async () => {
+  const storage = await withEvents(eventRow('a', 'todo'), daily('day'));
+  const before = await dump(storage);
+  const done = (date: string | null) => setEventsDone(storage, [{ id: 'a', date: null }, { id: 'day', date }], true, at(LATER));
+  await assert.rejects(done(null), /哪一天/);
+  for (const date of ['2026-09-09', '2026-09-12', '2026-09-14']) await assert.rejects(done(date), /不在重复日期内/, date);
+  assert.deepEqual(await dump(storage), before);
+});
+
+test('改期：按日期重复的日程跳过，其余照常', async () => {
+  const storage = await withEvents(daily('day', { done_dates: '2026-09-10' }), eventRow('a', 'todo', { on_date: '2026-09-10' }));
+  const before = await read(storage, 'day');
+  assert.equal(await moveEvents(storage, ['day', 'a'], { days: 7 }, TIME_ZONE, at(LATER)), 1);
+  assert.equal(await moveEvents(storage, ['day'], { date: '2026-09-20' }, TIME_ZONE, at(LATER)), 0);
+  assert.deepEqual(await read(storage, 'day'), before);
+  assert.equal((await read(storage, 'a')).on_date, '2026-09-17');
+});
+
+test('批量删除：按日期重复的整条删除，撤销后规则、完成与跳过都在', async () => {
+  const storage = await withEvents(daily('day', { done_dates: '2026-09-10' }), eventRow('a', 'todo'), daily('keep'));
+  const before = await read(storage, 'day');
+  const removed: RemovedRow[] = [];
+  // 同一条选了几次，只删一次
+  await deleteEvents(storage, ['day', 'day', 'a'], { ...at(LATER), removed });
+  assert.deepEqual(removed.map((row) => row.id).sort(), ['a', 'day']);
+  assert.deepEqual([(await read(storage, 'day')).deleted_at, (await read(storage, 'day')).rev], [LATER, 1]);
+  assert.equal((await read(storage, 'keep')).deleted_at, null);
+
+  assert.equal(await restoreRemoved(storage, removed, at(LATER + 1)), 2);
+  const { updated_at: _updatedAt, rev: _rev, dirty: _dirty, ...restored } = await read(storage, 'day');
+  const { updated_at: _oldUpdatedAt, rev: _oldRev, dirty: _oldDirty, ...original } = before;
+  assert.deepEqual({ ...restored }, { ...original });
 });
 
 test('写入记账：改到的行更新 updated_at、rev 与 dirty，日期没变和没选中的不动', async () => {

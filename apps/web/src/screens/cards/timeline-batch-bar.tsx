@@ -49,7 +49,7 @@ export function TimelineBatchBar({ selection, onSelectionChange, dayEvents, toda
       role="toolbar"
       aria-label={timelineCopy.selectToolbar}
       data-role="timeline-batch"
-      className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-md"
+      className="dt-surface dt-rail-floating sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg p-2"
     >
       <span className="tabular px-1 text-sm font-semibold text-ink" aria-live="polite" data-role="timeline-batch-count">
         {timelineCopy.selected(picks.length)}

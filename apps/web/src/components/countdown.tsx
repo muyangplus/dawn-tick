@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { formatCountdown, formatShortCountdown } from '../lib/format.ts';
 import { cn } from '../lib/cn.ts';
+import { useNowTick } from '../lib/use-now.ts';
 
 export interface CountdownProps {
   target: number;
@@ -9,13 +9,7 @@ export interface CountdownProps {
 }
 
 export function Countdown({ target, short = false, className }: CountdownProps) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
+  const now = useNowTick(1000);
   const remaining = target - now;
   return (
     <span className={cn('tabular font-semibold', className)}>

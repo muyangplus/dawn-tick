@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { SLIDE_DISTANCE, SLIDE_DURATION, motionEnabled, slideDirection, type PagePosition } from '../src/lib/motion.ts';
 
 /**
  * 动效规范的静态断言（I-15）：
@@ -100,12 +101,63 @@ test('关闭动效时动画与过渡压到 1ms，且延迟归零', () => {
 test('组件挂载的动效类与视图根节点过渡类都已定义', () => {
   for (const selector of [
     '.dt-view-enter',
-    '.dt-card-motion',
     '.dt-btn-motion',
+    '.dt-press',
+    '.dt-segmented',
+    '.dt-slider',
     '.dt-stagger',
     '.dt-toast[data-mounted=',
-    '.dt-nav-bottom[aria-current=',
+    ".dt-overlay[data-state='closed']",
+    ".dt-panel[data-state='closed']",
   ]) {
     assert.ok(styles.includes(selector), `styles.css 缺少 ${selector}`);
+  }
+});
+
+test('弹窗与遮罩的退场动画停在终点，卸载前不闪回', () => {
+  for (const selector of ['.dt-overlay', '.dt-panel']) {
+    const rule = new RegExp(`\\${selector}\\[data-state='closed'\\]\\s*\\{([^}]*)\\}`).exec(styles);
+    assert.match(rule?.[1] ?? '', /animation:[^;]*\bforwards\b/, `${selector} 退场缺少 forwards`);
+  }
+});
+
+test('翻页滑动的时长与 --dt-motion-slow 一致，位移不为零', () => {
+  assert.equal(SLIDE_DURATION, tokenDuration('slow'));
+  assert.ok(SLIDE_DISTANCE > 0);
+});
+
+test('脚本动画按动效设置播放：关闭不播，始终播放不看系统，其余跟随系统', () => {
+  const cases: Array<[setting: string | undefined, prefersReduced: boolean, expected: boolean]> = [
+    ['off', false, false],
+    ['off', true, false],
+    ['full', false, true],
+    ['full', true, true],
+    ['system', false, true],
+    ['system', true, false],
+    // 根节点还没写 data-motion 时按跟随系统
+    [undefined, false, true],
+    [undefined, true, false],
+  ];
+  for (const [setting, prefersReduced, expected] of cases) {
+    assert.equal(motionEnabled(setting, prefersReduced), expected, `${setting ?? '未设置'} / 系统减少动态=${prefersReduced}`);
+  }
+});
+
+test('翻页方向：往后从右进，往前从左进，同一页不动', () => {
+  const week = (date: string): PagePosition => ({ scope: 'week', date });
+  const day = (date: string): PagePosition => ({ scope: 'today', date });
+  for (const at of [week, day]) {
+    assert.equal(slideDirection(at('2026-10-12'), at('2026-10-19')), 1);
+    assert.equal(slideDirection(at('2026-10-19'), at('2026-10-12')), -1);
+    assert.equal(slideDirection(at('2026-10-12'), at('2026-10-12')), 0);
+    assert.equal(slideDirection(at('2026-12-31'), at('2027-01-01')), 1, '跨年往后');
+    assert.equal(slideDirection(at('2027-01-01'), at('2026-12-31')), -1, '跨年往前');
+  }
+});
+
+test('周日切换只看视图不看日期：日视图在右边', () => {
+  for (const [from, to] of [['2026-10-12', '2026-10-12'], ['2026-10-12', '2026-10-18'], ['2026-10-18', '2026-10-12']] as const) {
+    assert.equal(slideDirection({ scope: 'week', date: from }, { scope: 'today', date: to }), 1);
+    assert.equal(slideDirection({ scope: 'today', date: from }, { scope: 'week', date: to }), -1);
   }
 });

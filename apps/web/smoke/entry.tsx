@@ -207,6 +207,7 @@ import { runFreeTimeCases } from './free-time.tsx';
 import { runQuickAddCases } from './quick-add.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
+import { runUiStyleCases } from './ui-style.tsx';
 import { runTimelineBatchCases } from './timeline-batch.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
@@ -3910,11 +3911,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     !(view.container.textContent ?? '').includes('卡片显隐'),
     '',
   );
-  // I-15：分组内容仍走 Card 外壳（dt-card-motion）；手风琴的折叠内容不再出现在设置页
+  // I-15：分组内容仍走 Card 外壳（dt-surface）；手风琴的折叠内容不再出现在设置页
   const settingsPanelElement = settingsPanel(view.container);
   check(
-    '分组内容沿用卡片外壳动效',
-    settingsPanelElement?.querySelector('.dt-card-motion') !== null,
+    '分组内容沿用卡片外壳',
+    settingsPanelElement?.querySelector('.dt-surface') !== null,
     `panel=${settingsPanelElement?.className ?? '(无)'}`,
   );
   check(
@@ -3940,9 +3941,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     deviceNav !== null &&
       deviceNav.querySelectorAll('[data-role="settings-nav-item"]').length === 7 &&
       devicePanel !== null &&
-      devicePanel.querySelector('.dt-card-motion') !== null,
+      devicePanel.querySelector('.dt-surface') !== null,
     `清单=${deviceNav?.querySelectorAll('[data-role="settings-nav-item"]').length ?? 0} 组 / 内容=${
-      devicePanel?.querySelector('.dt-card-motion') === null ? '无' : '有'
+      devicePanel?.querySelector('.dt-surface') === null ? '无' : '有'
     }`,
   );
   // 诊断与维护卡：预设版本与仓库；更新卡：检查更新与发布页入口
@@ -9504,6 +9505,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runExamImportCases(check);
   await runSystemCalendarCases(check);
   await runCalendarFeedCases(check);
+  await runUiStyleCases(check);
 
   return results;
 }
