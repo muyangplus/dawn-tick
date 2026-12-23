@@ -9,6 +9,7 @@ import {
 import { toast } from '../src/components/ui/toaster.tsx';
 import { importImageCopy } from '../src/copy/import-image.ts';
 import { aiCopy } from '../src/copy/settings-ai.ts';
+import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { TodoForm } from '../src/screens/todo-form.tsx';
 import { clickByText, flush, installCanvas2dStub, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
 
@@ -162,7 +163,7 @@ export async function runAiEventImageCases(check: Check): Promise<void> {
         rows[0]?.title === '社团讲座' &&
         rows[0].on_date === '2026-10-21' &&
         rows[0].start_at === Date.UTC(2026, 9, 21, 11, 0) &&
-        rows[0].note === `${aiCopy.locationNote('报告厅')}\n带学生证`,
+        rows[0].note === `${todoFormCopy.locationNote('报告厅')}\n带学生证`,
       `点击=${wrote} 库里=${rows.map((row) => `${row.title} ${row.on_date} ${row.note}`).join('；') || '(无)'}`,
     );
   } finally {
