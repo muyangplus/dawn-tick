@@ -17,6 +17,11 @@ import { WeekEmptyState } from './timetable/week-empty-state.tsx';
 import { GridPads, PeriodAxis, WeekHeaderRow } from './timetable/week-grid-chrome.tsx';
 import { EmptySlotPlaceholder } from './timetable/empty-slot-placeholder.tsx';
 import { lessonBox, overlapLanes, swipeDirection, type TouchPoint } from './timetable/lesson-layout.ts';
+import { OverlayBlock } from './timetable/overlay-block.tsx';
+import { overlayLessons, type OverlaySource } from '../lib/timetable-overlay.ts';
+import { overlayCopy } from '../copy/timetable-overlay.ts';
+import { TimetableBackdrop } from './timetable/timetable-backdrop.tsx';
+import type { TimetableBackground } from '../lib/timetable-background.ts';
 import { DragGhost, LessonBlock } from './timetable/lesson-block.tsx';
 import { weekCopy } from '../copy/timetable-week.ts';
 
@@ -46,6 +51,10 @@ export interface WeekViewProps {
   compact: boolean;
   /** 字号设置：行高范围随它放大 */
   fontSize?: FontSizeMode;
+  /** 淡色叠加的另一张课表 */
+  overlay?: OverlaySource | null;
+  /** 课表背景图：只铺在各天的列下面，表头与节次轴保持底色 */
+  background?: TimetableBackground | null;
 }
 
 export function WeekView({
@@ -60,6 +69,8 @@ export function WeekView({
   onImport,
   compact,
   fontSize = 'standard',
+  overlay = null,
+  background = null,
 }: WeekViewProps) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const touchStart = useRef<TouchPoint | null>(null);
@@ -101,7 +112,23 @@ export function WeekView({
   });
   const periodCount = slots.length;
   /** 头部/尾部补白随自定义时间条目伸缩：节次轴、时间线与拖动换算都跟着平移 */
-  const metrics = useMemo(() => gridMetrics(slots, shownLessons, rowHeight), [slots, shownLessons, rowHeight]);
+  const overlaid = useMemo(
+    () =>
+      overlay === null
+        ? []
+        : overlayLessons(overlay, data.windowDates, data.timeZone).map((lesson) => ({
+            ...lesson,
+            periodStart: 1,
+            periodEnd: 1,
+            customStart: lesson.startTime,
+            customEnd: lesson.endTime,
+          })),
+    [overlay, data.windowDates, data.timeZone],
+  );
+  const metrics = useMemo(
+    () => gridMetrics(slots, [...shownLessons, ...overlaid], rowHeight),
+    [slots, shownLessons, overlaid, rowHeight],
+  );
   const gridHeight = metrics.padTop + periodCount * rowHeight + metrics.padBottom;
   const nowMinute = localMinuteOfDay(nowTick, data.timeZone);
   const ratio =
@@ -178,6 +205,12 @@ export function WeekView({
         />
       )}
 
+      {overlay !== null && (
+        <p className="text-xs text-muted" data-role="overlay-legend">
+          {overlayCopy.legend(overlay.name)}
+        </p>
+      )}
+
       {/* 不横向滚动：列宽按容器等分，窄屏压缩节次轴与卡片间距；节次轴始终显示起止时间 */}
       <div className="rounded-lg border border-line bg-surface [--dt-axis:2.75rem] tablet:[--dt-axis:3.5rem]">
         <div>
@@ -190,9 +223,12 @@ export function WeekView({
               height: `${gridHeight}px`,
             }}
           >
+            {background !== null && (
+              <TimetableBackdrop background={background} className="inset-y-0 left-[var(--dt-axis)] right-0 rounded-br-lg" />
+            )}
             <PeriodAxis slots={slots} metrics={metrics} rowHeight={rowHeight} />
 
-            <GridPads metrics={metrics} rowHeight={rowHeight} />
+            <GridPads metrics={metrics} rowHeight={rowHeight} opaque={background !== null} />
 
             {data.windowDates.map((columnDate) => {
               const isToday = columnDate === data.today;
@@ -202,7 +238,11 @@ export function WeekView({
               const weekday = WEEKDAY_LABELS[nextDayOfWeek(columnDate) - 1] ?? '';
               const week = data.semester === null ? null : Math.max(1, weekOfDate(columnDate, data.semester.start_date));
               const dayLessons = shownLessons.filter((lesson) => lesson.date === columnDate);
-              const boxes = dayLessons.map((lesson) => lessonBox(lesson, { slots, metrics, rowHeight, gridHeight }));
+              const dayOverlay = overlaid.filter((lesson) => lesson.date === columnDate);
+              // 自己的课在前：与叠加的课同时开始时占左边一栏
+              const boxes = [...dayLessons, ...dayOverlay].map((lesson) =>
+                lessonBox(lesson, { slots, metrics, rowHeight, gridHeight }),
+              );
               const lanes = overlapLanes(boxes);
               const isDropColumn = drag !== null && drag.date === columnDate;
               const placeholder = empty !== null && empty.date === columnDate ? empty : null;
@@ -301,6 +341,17 @@ export function WeekView({
                     />
                   )}
 
+                  {overlay !== null &&
+                    dayOverlay.map((lesson, index) => (
+                      <OverlayBlock
+                        key={lesson.key}
+                        lesson={lesson}
+                        source={overlay.name}
+                        box={boxes[dayLessons.length + index]!}
+                        lane={lanes[dayLessons.length + index]!}
+                      />
+                    ))}
+
                   {dayLessons.map((lesson, index) => (
                     <LessonBlock
                       key={`${lesson.scheduleId}-${lesson.date}-${lesson.periodStart}${lesson.movedIn ? '-in' : ''}`}
@@ -312,6 +363,7 @@ export function WeekView({
                       box={boxes[index]!}
                       lane={lanes[index]!}
                       dimmed={drag?.cell === lesson}
+                      opaque={background !== null}
                       onPointerDown={onLessonPointerDown}
                       onPointerMove={onLessonPointerMove}
                       onPointerUp={onLessonPointerUp}

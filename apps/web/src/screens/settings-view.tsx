@@ -168,7 +168,13 @@ export function SettingsView({
       icon: CalendarDays,
       content: (
         <SettingsPane>
-          <TimetableCard settings={settings} onPatch={onPatch} />
+          <TimetableCard
+            settings={settings}
+            onPatch={onPatch}
+            storage={storage}
+            semesters={semesters}
+            activeSemesterId={activeSemesterId}
+          />
         </SettingsPane>
       ),
     },
