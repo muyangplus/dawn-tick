@@ -223,7 +223,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
 
   // 待办排序：按类型（作业→考试→实验→日程）、按优先级（高→中→低→未标）或按开始时间；同级内仍按时间
   const todoTypeRank: Record<string, number> = { homework: 0, exam: 1, lab: 2, todo: 3, temp: 4 };
-  const orderedTodos = [...data.todos].sort((left, right) => {
+  const orderedTodos = [...data.exams, ...data.todos].sort((left, right) => {
     if (data.todoSort === 'type') {
       const rankDiff = (todoTypeRank[left.type] ?? 9) - (todoTypeRank[right.type] ?? 9);
       if (rankDiff !== 0) return rankDiff;

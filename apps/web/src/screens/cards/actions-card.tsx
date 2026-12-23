@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, ChevronLeft, ChevronRight, MoreHorizontal, Plus } from 'lucide-react';
+import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, MoreHorizontal, Plus } from 'lucide-react';
 import { addDays } from '@dawn-tick/core';
 import { useAddActions, visibleAddActions } from '../../components/add-menu.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -10,6 +10,7 @@ import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { dateLabel } from './timeline.ts';
 import { MAX_HOLIDAY_RANGE_DAYS } from './use-schedule-actions.ts';
 import { countTodos } from '../../lib/repeats.ts';
+import { monthCopy } from '../../copy/home-month.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
 
 /** 顶部一行：日期选择器 + 加号菜单 + 溢出菜单 */
@@ -49,16 +50,31 @@ function ScheduleActions(ctx: ScheduleCardContext) {
       </Button>
       <Input
         type="date"
-        className="w-40"
+        className="w-35 tablet:w-40"
         aria-label={scheduleCopy.viewDateLabel}
         value={viewDate}
-        onChange={(event) => onViewDateChange(event.target.value)}
+        // 清空日期框时得到空串，保持原日期
+        onChange={(event) => {
+          if (event.target.value !== '') onViewDateChange(event.target.value);
+        }}
       />
       <Button size="sm" variant="secondary" onClick={() => onViewDateChange(data.today)}>
         {scheduleCopy.todayButton}
       </Button>
       <Button size="icon" variant="ghost" aria-label={scheduleCopy.nextDay} onClick={() => onViewDateChange(addDays(viewDate, 1))}>
         <ChevronRight className="size-4" aria-hidden />
+      </Button>
+      <Button
+        size="sm"
+        className="max-tablet:size-tap max-tablet:p-0"
+        variant={ctx.monthOpen ? 'primary' : 'secondary'}
+        aria-label={monthCopy.open}
+        aria-pressed={ctx.monthOpen}
+        data-role="month-toggle"
+        onClick={() => ctx.onMonthOpenChange(!ctx.monthOpen)}
+      >
+        <CalendarDays className="size-4" aria-hidden />
+        <span className="max-tablet:hidden">{monthCopy.open}</span>
       </Button>
 
       {/* 窄屏放不下时日期、统计与菜单整组换到第二行，日期文字不压缩 */}
