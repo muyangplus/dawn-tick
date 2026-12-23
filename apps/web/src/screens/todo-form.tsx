@@ -27,6 +27,7 @@ import { skipOccurrence } from '../lib/skip-occurrence.ts';
 import { toastDeleted, toastUndoable } from '../lib/undo-delete.ts';
 import { chooseAction } from '../components/ui/confirm-dialog.tsx';
 import { reviewPlanCopy } from '../copy/review-plan.ts';
+import { examImportCopy } from '../copy/exam-import.ts';
 import { eventDeleteCopy } from '../copy/event-delete.ts';
 import { todoFormCopy } from '../copy/todo-form.ts';
 import { FormSurface, type FormContainer } from '../components/ui/sheet.tsx';
@@ -40,6 +41,7 @@ import {
   kindDefaults,
   loadEventAdvances,
   newStep,
+  quickAddPatch,
   repeatRuleOf,
   repeatsWeekly,
   repeatUntilProblem,
@@ -52,6 +54,7 @@ import {
   type TodoFormState,
 } from './todo-form-model.ts';
 import { KIND_LABEL } from './todo-form/section-props.ts';
+import { QuickAddField } from './todo-form/quick-add-field.tsx';
 import { TodoBasicFields } from './todo-form/basic-fields.tsx';
 import { TodoTimeFields } from './todo-form/time-fields.tsx';
 import { TodoLabFields } from './todo-form/lab-fields.tsx';
@@ -61,6 +64,7 @@ import { TodoStepsFields } from './todo-form/steps-fields.tsx';
 import { TodoDetailFields } from './todo-form/detail-fields.tsx';
 import { TodoFooter } from './todo-form/footer.tsx';
 import { AiEventDialog } from './todo-form/ai-event-dialog.tsx';
+import { ExamImportDialog } from './exam-import/exam-import-dialog.tsx';
 import { ReviewPlanDialog } from './todo-form/review-plan-dialog.tsx';
 import type { AppData } from '../data.ts';
 import { featureVisible } from '../channel.ts';
@@ -141,6 +145,7 @@ export function TodoForm({
   const lastPreset = useRef<string | null>(null);
   const update = (patch: Partial<TodoFormState>): void => setForm((previous) => ({ ...previous, ...patch }));
   const [aiOpen, setAiOpen] = useState(false);
+  const [examImportOpen, setExamImportOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const {
     kind: current,
@@ -474,6 +479,16 @@ export function TodoForm({
       description={editing === null ? todoFormCopy.createDescription : todoFormCopy.editDescription}
       contentAttrs={{ 'data-role': 'todo-form' }}
     >
+      {editing === null && (
+        <QuickAddField
+          open={open}
+          timeZone={timeZone}
+          semesterStart={semester?.start_date ?? null}
+          courses={courses}
+          slots={slots}
+          onParsed={(result) => setForm((previous) => ({ ...previous, ...quickAddPatch(previous, result) }))}
+        />
+      )}
       {editing === null && featureVisible('ai') && (
         <>
           <Button
@@ -494,6 +509,33 @@ export function TodoForm({
             semesterId={semesterId}
             timeZone={timeZone}
             onCreated={() => {
+              onCreated();
+              onOpenChange(false);
+            }}
+          />
+        </>
+      )}
+      {editing === null && isExam && semester !== null && (
+        <>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            data-role="todo-exam-import"
+            onClick={() => setExamImportOpen(true)}
+          >
+            {examImportCopy.openButton}
+          </Button>
+          <ExamImportDialog
+            open={examImportOpen}
+            onOpenChange={setExamImportOpen}
+            storage={storage}
+            userId={userId}
+            semester={semester}
+            timeZone={timeZone}
+            slots={slots}
+            courses={courses}
+            onImported={() => {
               onCreated();
               onOpenChange(false);
             }}

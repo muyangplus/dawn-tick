@@ -53,8 +53,14 @@ export const webdavCopy = {
     `已恢复整库：写入 ${imported} 条，清空 ${removed} 条${snapshotTaken ? '。下载前已创建快照' : ''}`,
 
   downloadDialogTitle: '从 WebDAV 下载',
-  downloadDialogDescription: '「恢复全部」将用远端备份覆盖本机数据，需重启生效',
+  merged: (imported: number, snapshotTaken: boolean) =>
+    imported === 0 ? '已合并，本机没有需要更新的内容' : `已合并：更新 ${imported} 条${snapshotTaken ? '。下载前已创建快照' : ''}`,
+
+  downloadDialogDescription:
+    '「合并」按修改时间保留两边较新的内容，远端已删除的也会删除，不改设置。「恢复全部」用远端备份覆盖本机数据，需重启生效',
   cancel: '取消',
+  mergeLabel: '下载并合并',
+  mergeButton: '合并',
   applySettingsLabel: '下载并只应用设置与预设',
   applySettingsButton: '只应用设置与预设',
   restoreAllLabel: '下载并恢复整库',

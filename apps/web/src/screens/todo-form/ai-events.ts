@@ -9,7 +9,7 @@ import {
   type AiEventDraft,
   type CreateEventInput,
 } from '@dawn-tick/core';
-import { aiCopy } from '../../copy/settings-ai.ts';
+import { todoFormCopy } from '../../copy/todo-form.ts';
 import { eventTypeFor, kindDefaults } from '../todo-form-model.ts';
 
 /** 没给时刻的草稿按表单默认的 09:00。 */
@@ -34,7 +34,7 @@ export function eventInputOfDraft(draft: AiEventDraft, context: AiEventContext):
   const note =
     draft.kind === 'exam' || draft.location === null
       ? draft.note
-      : [aiCopy.locationNote(draft.location), draft.note].filter((line) => line !== null).join('\n');
+      : [todoFormCopy.locationNote(draft.location), draft.note].filter((line) => line !== null).join('\n');
   return {
     userId: context.userId,
     type: eventTypeFor(draft.kind, false),

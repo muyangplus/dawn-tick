@@ -53,6 +53,7 @@ export function Sheet({
             className,
           )}
         >
+          {side === 'bottom' && <div aria-hidden className="-mt-1 h-1 w-9 shrink-0 self-center rounded-full bg-line-strong/50" />}
           <div className="flex flex-col gap-1">
             <Drawer.Title className="text-base font-semibold text-ink">{title}</Drawer.Title>
             {description !== undefined && <Drawer.Description className="text-xs text-muted">{description}</Drawer.Description>}

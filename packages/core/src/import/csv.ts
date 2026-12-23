@@ -43,8 +43,8 @@ export function matchWeekday(text: string): number | null {
   return null;
 }
 
-/** 解析 CSV 文本为二维数组，支持引号包裹与字段内换行。 */
-export function parseCsv(text: string): string[][] {
+/** 解析 CSV 文本为二维数组，支持引号包裹与字段内换行；制表符分列时引号只在格首有特殊含义。 */
+export function parseCsv(text: string, delimiter: ',' | '\t' = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -65,11 +65,11 @@ export function parseCsv(text: string): string[][] {
       }
       continue;
     }
-    if (char === '"') {
+    if (char === '"' && (delimiter === ',' || field === '')) {
       quoted = true;
       continue;
     }
-    if (char === ',') {
+    if (char === delimiter) {
       row.push(field);
       field = '';
       continue;

@@ -9,6 +9,7 @@ import {
   LOG_LEVELS,
   MOTION_MODES,
   THEME_PRESETS,
+  UI_STYLES,
   TODO_SORTS,
   VIEW_DAY_OPTIONS,
   WAL_MODES,
@@ -30,6 +31,7 @@ import {
   type AppSettings,
   type QuietHours,
 } from '@dawn-tick/core';
+import type { ApplyMode } from '../webdav.ts';
 import { SETTINGS_GROUP_IDS } from '../screens/settings-groups.ts';
 import type { AssistantContext, AssistantLanScope, AssistantNavTarget } from './host.ts';
 
@@ -59,6 +61,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   hideWeekends: bool('课表隐藏周六周日'),
   theme: choice('明暗：light 浅色 / dark 深色 / system 跟随系统', ['light', 'dark', 'system']),
   themePreset: choice('配色方案', THEME_PRESETS),
+  uiStyle: choice('界面风格：soft 柔和卡片 / glass 渐变玻璃', UI_STYLES),
   fontSize: choice('字号：standard 标准 / large 较大 / xlarge 特大', FONT_SIZE_MODES),
   motion: choice('界面动效：system 跟随系统 / full 始终播放 / off 关闭', MOTION_MODES),
   widgetBackground: choice('小组件背景', WIDGET_BACKGROUNDS),
@@ -321,18 +324,23 @@ export const webdavUploadAction = defineAction<AssistantContext, null>({
   run: (_params, context) => context.host.webdavUpload(),
 });
 
-const DOWNLOAD_MODES = ['all', 'settings'] as const;
+const DOWNLOAD_MODES = ['merge', 'all', 'settings'] as const satisfies readonly ApplyMode[];
+const DOWNLOAD_PREVIEW: Record<ApplyMode, string> = {
+  merge: '从 WebDAV 下载并按修改时间合并，远端已删除的也会删除，不改设置',
+  all: '从 WebDAV 下载并覆盖本机全部数据',
+  settings: '从 WebDAV 下载并只应用设置',
+};
 
-export const webdavDownloadAction = defineAction<AssistantContext, 'all' | 'settings'>({
+export const webdavDownloadAction = defineAction<AssistantContext, ApplyMode>({
   name: 'webdav_download',
-  description: '从 WebDAV 下载最新同步包：all 覆盖本机全部数据（高危）/ settings 只应用设置与预设',
-  parameters: objectSchema({ mode: schema.enumOf('应用范围，默认 all', DOWNLOAD_MODES) }),
+  description: '从 WebDAV 下载最新同步包：merge 按修改时间合并，不改设置 / all 覆盖本机全部数据（高危）/ settings 只应用设置与预设',
+  parameters: objectSchema({ mode: schema.enumOf('应用方式，默认 merge；用户明确要覆盖本机时才用 all', DOWNLOAD_MODES) }),
   risk: 'danger',
   parse(args, context) {
     requireDav(context);
-    return optEnum(args, 'mode', DOWNLOAD_MODES) ?? 'all';
+    return optEnum(args, 'mode', DOWNLOAD_MODES) ?? 'merge';
   },
-  preview: (mode) => (mode === 'all' ? '从 WebDAV 下载并覆盖本机全部数据' : '从 WebDAV 下载并只应用设置'),
+  preview: (mode) => DOWNLOAD_PREVIEW[mode],
   run: (mode, context) => context.host.webdavDownload(mode),
 });
 

@@ -83,7 +83,6 @@ export const aiCopy = {
   imagePreviewAlt: '待识别的通知图片',
   imageRemove: '移除图片',
   imageNext: '请换用支持图片的模型，或换一张更清晰的截图',
-  locationNote: (location: string) => `地点：${location}`,
   generate: '生成',
   generating: '正在生成…',
   generateWhat: '生成日程',

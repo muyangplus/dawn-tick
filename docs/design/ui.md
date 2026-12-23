@@ -16,7 +16,7 @@
 
 - 主题切换时，`applyTheme` 把颜色写入根节点的 `--dt-*` 变量。Tailwind 类名使用对应的语义名，如 `surface`、`ink`、`primary`。
 - 字号用 `text-4xs` 至 `text-2xl`，不写 `text-[11px]` 这类固定值，否则字号设置对它不起作用。放大倍数在 `styles.css` 的 `--dt-font-scale` 与 `tokens.ts` 的 `FONT_SCALE`。
-- 阴影只用于悬浮卡片与弹窗。
+- 阴影使用 `shadow-sm`、`shadow-md` 与 `shadow-lg`，分别用于卡片、菜单与弹窗。
 - 需要对齐的数字加 `.tabular`。
 
 ## 配色
@@ -27,6 +27,20 @@
 | 清爽学院 | `fresh` | 蓝 |
 | 极简墨色 | `mono` | 墨黑 |
 | 莫兰迪柔光 | `muted` | 灰绿 |
+
+### 界面风格
+
+| 风格 | 标识 | 外观 |
+|---|---|---|
+| 柔和卡片（默认） | `soft` | 不透明底色，浅阴影，不画边框 |
+| 渐变玻璃 | `glass` | 渐变背景，半透明卡片，渐变色的上课卡片 |
+
+- 风格与配色、深浅模式相互独立。`applyTheme` 把风格写到根节点的 `data-ui-style`，颜色取自 `PRESETS` 的 `glass` 或默认令牌。
+- 内容卡片使用 `.dt-surface`，顶栏使用 `.dt-bar`，侧栏与底栏使用 `.dt-rail`，「正在上课」卡片使用 `.dt-hero`。不直接写 `border border-line bg-surface`。
+- `glass` 的文字颜色按背景高光重新计算，渐变上的文字同样要达到 4.5:1。
+- 背景模糊只用于盖住滚动内容的底栏，卡片只用半透明底色。
+
+### 深浅与课程色
 
 每套主题都有浅色与深色两版，深浅模式可选 `light`、`dark` 或 `system`。
 
@@ -76,7 +90,15 @@
 - 使用 `--dt-motion-fast`、`--dt-motion-base`、`--dt-motion-slow` 与 `--dt-motion-ease`，单个动画不超过 240ms。
 - 新动画只改变 `transform`、`opacity` 或 `filter`。
 - 列表加 `.dt-stagger` 后依次进入，延迟最多 100ms。
-- 停用动效时同时取消悬停与按下的位移，不影响布局。
+- 停用动效时同时取消按下的缩放，不影响布局。
+- 翻周、翻日与周日切换使用 `PageSlide`，新内容从对应一侧滑入。脚本播放的动画先用 `lib/motion.ts` 的 `motionEnabled` 判断。
+- 分段按钮与底栏的选中滑块只平移 `transform`，不在脚本里读取尺寸。
+- 弹窗与抽屉都有退场动画。
+
+## 随时间更新
+
+- 用 `useNowTick` 取当前时刻，不自行 `setInterval`。相同间隔共用一个计时器，页面隐藏时停表。
+- 列表使用 60 秒间隔，触发时刻对齐整分。逐秒变化的数字单独做成小组件。
 
 ## 等待与返回
 

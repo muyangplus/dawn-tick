@@ -6,6 +6,7 @@ import {
   createSemester,
   deleteEvent,
   maskToWeeks,
+  setEventSkipped,
   validatedStorage,
   weeksToMask,
   type EventRow,
@@ -95,6 +96,22 @@ async function addWeekly(storage: Storage): Promise<string> {
     asDayOfWeek: 4,
   });
   return String(row['id']);
+}
+
+/** 每天重复的日程，2026-10-01 至 10-04，跳过 10-03。 */
+async function addDaily(storage: Storage): Promise<string> {
+  const row = await createEvent(storage, {
+    userId: 'u1',
+    type: 'todo',
+    title: '晨读',
+    onDate: '2026-10-01',
+    startAt: Date.parse('2026-10-01T07:30:00+08:00'),
+    repeatFreq: 'day',
+    repeatUntil: '2026-10-04',
+  });
+  const id = String(row['id']);
+  await setEventSkipped(storage, id, '2026-10-03', true);
+  return id;
 }
 
 async function rowOf(storage: Storage, id: string): Promise<EventRow> {
@@ -206,6 +223,34 @@ test('重复作业只完成勾选的那一周，全部勾完才算整条完成',
   await drainWidgetTodos(storage, fakePlugin([{ id, date: '2026-10-01' }, { id, date: '2026-10-15' }]).plugin);
   row = await rowOf(storage, id);
   assert.deepEqual([row.done, maskToWeeks(row.done_mask ?? 0, 20)], [1, [4, 5, 6]]);
+});
+
+test('按日期重复的日程只完成勾选的那几天，其余日期全部勾完才算整条完成', async () => {
+  const storage = memory();
+  const id = await addDaily(storage);
+  await drainWidgetTodos(storage, fakePlugin([{ id, date: '2026-10-02' }]).plugin);
+  let row = await rowOf(storage, id);
+  assert.deepEqual([row.done, row.done_dates, row.skip_dates], [0, '2026-10-02', '2026-10-03']);
+
+  // 重复勾选同一天结果不变；同一条的两天在同一批里
+  const marks = ['2026-10-02', '2026-10-04', '2026-10-01'].map((date) => ({ id, date }));
+  assert.equal(await drainWidgetTodos(storage, fakePlugin(marks).plugin), 3);
+  row = await rowOf(storage, id);
+  assert.deepEqual([row.done, row.done_dates], [1, '2026-10-01,2026-10-02,2026-10-04']);
+});
+
+test('按日期重复的日程：已跳过、不在重复内或没带日期的勾选丢弃，有效的照常写入', async () => {
+  await clearLogs();
+  const storage = memory();
+  const id = await addDaily(storage);
+  const marks = ['2026-10-03', '2026-09-30', '2026-10-05', '', '2026-10-04'].map((date) => ({ id, date }));
+  const fake = fakePlugin(marks);
+  assert.equal(await drainWidgetTodos(storage, fake.plugin), marks.length);
+  const row = await rowOf(storage, id);
+  assert.deepEqual([row.done, row.done_dates, row.skip_dates], [0, '2026-10-04', '2026-10-03']);
+  assert.deepEqual(fake.state.cleared, [marks]);
+  assert.deepEqual(fake.state.pending, []);
+  assert.equal(warnings('小组件勾选对不上条目，已丢弃').length, 4);
 });
 
 test('条目已删、不存在或日期不对时丢弃，其余照常写入并一起清掉', async () => {

@@ -3,6 +3,7 @@
  * 每个方法返回给用户看的一句结果；失败抛错，由执行计划停下并报告。
  */
 import type { AiCoreContext, AppSettings } from '@dawn-tick/core';
+import type { ApplyMode } from '../webdav.ts';
 import type { NavId } from '../components/nav.tsx';
 import type { SettingsGroupId } from '../screens/settings-groups.ts';
 
@@ -48,7 +49,7 @@ export interface AssistantHost {
   webdavConfigured(): boolean;
   webdavUpload(): Promise<string>;
   /** all：用远端整包覆盖本机；settings：只应用设置与预设 */
-  webdavDownload(mode: 'all' | 'settings'): Promise<string>;
+  webdavDownload(mode: ApplyMode): Promise<string>;
   lanDevices(): Promise<AssistantLanDevice[]>;
   lanSync(deviceId: string, scopes: readonly AssistantLanScope[]): Promise<string>;
   checkUpdate(): Promise<unknown>;

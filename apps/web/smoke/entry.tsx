@@ -204,11 +204,16 @@ import { runAiEventImageCases } from './ai-event-image.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
+import { runExamImportCases } from './exam-import.tsx';
 import { runDailyRepeatCases } from './daily-repeat.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runNavigationCases } from './navigation.tsx';
+import { runQuickAddCases } from './quick-add.tsx';
+import { runMonthCalendarCases } from './month-calendar.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
+import { runTimetableOverlayCases } from './timetable-overlay.tsx';
+import { runUiStyleCases } from './ui-style.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
 
@@ -3877,11 +3882,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     !(view.container.textContent ?? '').includes('卡片显隐'),
     '',
   );
-  // I-15：分组内容仍走 Card 外壳（dt-card-motion）；手风琴的折叠内容不再出现在设置页
+  // I-15：分组内容仍走 Card 外壳（dt-surface）；手风琴的折叠内容不再出现在设置页
   const settingsPanelElement = settingsPanel(view.container);
   check(
-    '分组内容沿用卡片外壳动效',
-    settingsPanelElement?.querySelector('.dt-card-motion') !== null,
+    '分组内容沿用卡片外壳',
+    settingsPanelElement?.querySelector('.dt-surface') !== null,
     `panel=${settingsPanelElement?.className ?? '(无)'}`,
   );
   check(
@@ -3910,9 +3915,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         (id) => deviceNav.querySelectorAll(`[data-role="settings-nav-item"][data-group="${id}"]`).length === 1,
       ) &&
       devicePanel !== null &&
-      devicePanel.querySelector('.dt-card-motion') !== null,
+      devicePanel.querySelector('.dt-surface') !== null,
     `清单=${deviceNav?.querySelectorAll('[data-role="settings-nav-item"]').length ?? 0} 组 / 内容=${
-      devicePanel?.querySelector('.dt-card-motion') === null ? '无' : '有'
+      devicePanel?.querySelector('.dt-surface') === null ? '无' : '有'
     }`,
   );
   // 诊断与维护卡：预设版本与仓库；更新卡：检查更新与发布页入口
@@ -9434,11 +9439,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);
+  await runMonthCalendarCases(check);
   await runNextSemesterCases(check);
+  await runTimetableOverlayCases(check);
   await runShareTargetCases(check);
   await runAiEventImageCases(check);
+  await runQuickAddCases(check);
+  await runExamImportCases(check);
   await runSystemCalendarCases(check);
   await runNavigationCases(check);
+  await runUiStyleCases(check);
 
   return results;
 }

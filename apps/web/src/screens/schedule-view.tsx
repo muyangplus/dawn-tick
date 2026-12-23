@@ -7,6 +7,7 @@ import { readLayout } from './cards/layout-store.ts';
 import { actionsCard, examsCard, timelineCard, tomorrowCard } from './cards/schedule-cards.tsx';
 import { semesterStatsCard } from './cards/semester-stats-card.tsx';
 import { useScheduleActions } from './cards/use-schedule-actions.ts';
+import { MonthCalendar } from './month-calendar.tsx';
 import { scheduleCopy } from '../copy/home-schedule.ts';
 
 // 显式引用这几张卡片，保证注册先于首次渲染完成。
@@ -50,6 +51,7 @@ export function ScheduleView({
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<AdjustTarget | null>(null);
   const [layout, setLayout] = useState<LayoutConfig>({});
+  const [monthOpen, setMonthOpen] = useState(false);
   // 卡片写库统一入口：卡片拿到的是 intent，不直接持有 core 的 mutations
   const actions = useScheduleActions({ storage, data, onChanged });
 
@@ -85,9 +87,12 @@ export function ScheduleView({
     semesterCountdown,
     holidayCountdown,
     tomorrowPreview,
+    monthOpen,
+    onMonthOpenChange: setMonthOpen,
   };
 
-  const mainCards = cardsInZone('schedule', layout, 'main');
+  // 打开月历时替换顶部操作栏以外的主列卡片
+  const mainCards = cardsInZone('schedule', layout, 'main').filter((card) => !monthOpen || card.def.id === actionsCard.id);
   const sideCards = cardsInZone('schedule', layout, 'side');
 
   return (
@@ -97,6 +102,18 @@ export function ScheduleView({
           {renderCard<'schedule'>(card, ctx)}
         </div>
       ))}
+
+      {monthOpen && (
+        <MonthCalendar
+          data={data}
+          selected={viewDate}
+          onPick={(date) => {
+            onViewDateChange(date);
+            setMonthOpen(false);
+          }}
+          onClose={() => setMonthOpen(false)}
+        />
+      )}
 
       {sideCards.length > 0 && (
         <aside className="flex flex-col gap-3 tablet:grid tablet:grid-cols-2" aria-label={scheduleCopy.sideLabel}>

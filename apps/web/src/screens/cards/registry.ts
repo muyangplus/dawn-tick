@@ -48,6 +48,9 @@ export interface ScheduleCardContext {
   holidayCountdown: boolean;
   /** 某天没有日程时提示明日预告 */
   tomorrowPreview: boolean;
+  /** 月历是否打开 */
+  monthOpen: boolean;
+  onMonthOpenChange: (open: boolean) => void;
 }
 
 /** 设备与同步页卡片的渲染上下文：同样只由布局注册表驱动 */

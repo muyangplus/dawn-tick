@@ -86,8 +86,10 @@ export const appShellCopy = {
   remoteNewer: {
     title: '远端有较新的备份',
     description: (name: string, detail: string | null) =>
-      `${name}${detail === null ? '' : ` · ${detail}`}。「恢复全部」${OVERWRITE('远端备份', '')}。下载前先备份本机`,
+      `${name}${detail === null ? '' : ` · ${detail}`}。「恢复全部」${OVERWRITE('远端备份', '')}。「合并」保留两边较新的内容，远端已删除的也会删除，不改设置。下载前先备份本机`,
     laterButton: '稍后',
+    mergeButton: '合并',
+    mergeAria: '下载并合并',
     applySettingsButton: '只应用设置与预设',
     applySettingsAria: '下载并只应用设置与预设',
     restoreAllButton: '恢复全部',
