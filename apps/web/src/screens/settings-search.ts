@@ -19,7 +19,6 @@ import { startupCopy } from '../copy/settings-startup.ts';
 import { timeCopy } from '../copy/settings-time.ts';
 import { timetableSettingsCopy } from '../copy/settings-timetable.ts';
 import { widgetCopy } from '../copy/settings-widget.ts';
-import { devicesCopy } from '../copy/sync-devices.ts';
 import { lanSyncPanelCopy } from '../copy/sync-lan-panel.ts';
 import { webdavCopy } from '../copy/sync-webdav.ts';
 import { classSessionCopy } from '../copy/class-session.ts';
@@ -27,6 +26,7 @@ import { courseManagerCopy } from '../copy/timetable-course-manager.ts';
 import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 import { updateSettingsCopy } from '../copy/update-settings.ts';
+import type { SettingsGroupId } from './settings-groups.ts';
 import { canConfigureStorage } from '../storage-config.ts';
 import {
   canUseGlobalShortcuts,
@@ -38,9 +38,8 @@ import {
   supportsNightlyPreview,
 } from '../lib/capabilities.ts';
 
-/** 要打开的一项设置：页面、分组，以及分组内的名称（滚动定位用）。 */
+/** 要打开的一项设置：分组，以及分组内的名称（滚动定位用）。 */
 export interface SettingTarget {
-  page: 'settings' | 'devices';
   group: string;
   setting?: string | undefined;
 }
@@ -52,7 +51,6 @@ export interface SettingHit extends SettingTarget {
 }
 
 interface GroupIndex {
-  page: SettingTarget['page'];
   group: string;
   title: string;
   settings: readonly string[];
@@ -61,11 +59,10 @@ interface GroupIndex {
 /** 全部可搜的名称：都取自文案模块，与界面上的字一致；当前平台没有的项不列。 */
 function settingsIndex(): GroupIndex[] {
   const { groups } = settingsPageCopy;
-  const page = (group: string, title: string, settings: readonly string[]): GroupIndex => ({ page: 'settings', group, title, settings });
-  const device = (group: string, title: string, settings: readonly string[]): GroupIndex => ({ page: 'devices', group, title, settings });
+  const page = (group: SettingsGroupId, settings: readonly string[]): GroupIndex => ({ group, title: groups[group], settings });
   return [
-    page('semesters', groups.semesters, [courseManagerCopy.importTitle, courseManagerCopy.title, freeTimeCopy.open]),
-    page('reminders', groups.reminders, [
+    page('semesters', [courseManagerCopy.importTitle, courseManagerCopy.title, freeTimeCopy.open]),
+    page('reminders', [
       remindersCopy.permissionTitle,
       remindersCopy.classReminderLabel,
       remindersCopy.leadLabel,
@@ -74,7 +71,7 @@ function settingsIndex(): GroupIndex[] {
       ...(canSetSystemAlarm() ? [remindersCopy.alarmSwitch] : []),
       quietHoursCopy.label,
     ]),
-    page('appearance', groups.appearance, [
+    page('appearance', [
       appearanceCopy.themePresetLabel,
       appearanceCopy.themeModeLabel,
       appearanceCopy.fontSizeLabel,
@@ -82,15 +79,15 @@ function settingsIndex(): GroupIndex[] {
       ...(isAutoStartSupported() ? [startupCopy.autoStartLabel, startupCopy.startHiddenLabel] : []),
       ...(canUseGlobalShortcuts() ? [globalShortcutsCopy.enableLabel] : []),
     ]),
-    page('timetable', groups.timetable, [
+    page('timetable', [
       timetableSettingsCopy.viewDaysLabel,
       timetableSettingsCopy.weekStartsTodayLabel,
       timetableSettingsCopy.hideWeekendsLabel,
       timetableSettingsCopy.showOtherWeeksLabel,
       timetableSettingsCopy.showCancelledLabel,
     ]),
-    page('slots', groups.slots, [periodsCopy.durationLabel, periodsCopy.breakLabel, periodsCopy.presetLabel, schoolCopy.cardTitle]),
-    page('widget', groups.widget, [
+    page('slots', [periodsCopy.durationLabel, periodsCopy.breakLabel, periodsCopy.presetLabel, schoolCopy.cardTitle]),
+    page('widget', [
       ...(hasMobileWidgets() ? [widgetCopy.mobileTitle] : []),
       ...(canUseWidget() ? [widgetCopy.floatingTitle, widgetCopy.variantLabel] : []),
       widgetCopy.backgroundLabel,
@@ -98,10 +95,10 @@ function settingsIndex(): GroupIndex[] {
       widgetCopy.semesterCountdownLabel,
       widgetCopy.holidayCountdownLabel,
     ]),
-    page('time', groups.time, [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : [])]),
+    page('time', [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : [])]),
     ...(featureVisible('ai')
       ? [
-          page('ai', groups.ai, [
+          page('ai', [
             aiCopy.providerLabel,
             aiCopy.baseUrlLabel,
             aiCopy.keyLabel,
@@ -110,7 +107,7 @@ function settingsIndex(): GroupIndex[] {
           ]),
         ]
       : []),
-    device('storage', devicesCopy.groupStorage, [
+    page('storage', [
       ...(canConfigureStorage() ? [storageCopy.customLabel, storageCopy.walLabel] : []),
       transferCopy.exportBackup,
       transferCopy.importBackup,
@@ -118,19 +115,14 @@ function settingsIndex(): GroupIndex[] {
       transferCopy.exportSemesterImageButton,
       transferCopy.exportSemesterPdfButton,
     ]),
-    device('backup', devicesCopy.groupBackup, [snapshotsCopy.snapshotOnStart, snapshotsCopy.snapshotDaily, snapshotsCopy.keepLabel]),
-    device('update', devicesCopy.groupUpdate, [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),
-    device('webdav', devicesCopy.groupWebdav, [webdavCopy.urlLabel, webdavCopy.syncOnStart, webdavCopy.syncDaily, webdavCopy.keepHistory]),
-    device('lan', devicesCopy.groupLan, [lanSyncPanelCopy.discoverTitle, lanSyncPanelCopy.peerLabel]),
-    device('maintenance', devicesCopy.groupMaintenance, [diagnosticsInfoCopy.copyButton, maintenanceCopy.logTitle, maintenanceCopy.logLevel, maintenanceCopy.checkPreset]),
-    device('about', devicesCopy.groupAbout, [aboutCopy.helpTitle, aboutCopy.appTitle, aboutCopy.creditsTitle]),
+    page('backup', [snapshotsCopy.snapshotOnStart, snapshotsCopy.snapshotDaily, snapshotsCopy.keepLabel]),
+    page('update', [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),
+    page('webdav', [webdavCopy.urlLabel, webdavCopy.syncOnStart, webdavCopy.syncDaily, webdavCopy.keepHistory]),
+    page('lan', [lanSyncPanelCopy.discoverTitle, lanSyncPanelCopy.peerLabel]),
+    page('maintenance', [diagnosticsInfoCopy.copyButton, maintenanceCopy.logTitle, maintenanceCopy.logLevel, maintenanceCopy.checkPreset]),
+    page('about', [aboutCopy.helpTitle, aboutCopy.appTitle, aboutCopy.creditsTitle]),
   ];
 }
-
-const PAGE_TITLE: Record<SettingTarget['page'], string> = {
-  settings: settingsPageCopy.pageTitle,
-  devices: devicesCopy.pageTitle,
-};
 
 /**
  * 按名称查找设置，不分大小写。
@@ -140,11 +132,11 @@ export function searchSettings(query: string): SettingHit[] {
   const text = query.trim().toLowerCase();
   if (text === '') return [];
   const hits: SettingHit[] = [];
-  for (const { page, group, title, settings } of settingsIndex()) {
-    if (title.toLowerCase().includes(text)) hits.push({ page, group, label: title, where: PAGE_TITLE[page] });
+  for (const { group, title, settings } of settingsIndex()) {
+    if (title.toLowerCase().includes(text)) hits.push({ group, label: title, where: settingsPageCopy.pageTitle });
     for (const setting of settings) {
       if (!setting.toLowerCase().includes(text)) continue;
-      hits.push({ page, group, setting, label: setting, where: settingsPageCopy.search.where(PAGE_TITLE[page], title) });
+      hits.push({ group, setting, label: setting, where: settingsPageCopy.search.where(settingsPageCopy.pageTitle, title) });
     }
   }
   const rank = (hit: SettingHit): number => (hit.label.toLowerCase().startsWith(text) ? 0 : 1);

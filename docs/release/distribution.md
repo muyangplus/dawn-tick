@@ -82,7 +82,7 @@ node tools/release/publish-assets.mjs --dry-run
 
 ## GitHub 镜像加速
 
-「设备与同步 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。网页版不提供此项。
+「设置 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。网页版不提供此项。
 
 内置列表是 `packages/core/src/github-mirror.ts` 的 `GITHUB_MIRRORS`。收录前在国内网络直连实测，以下几项都要通过：
 

@@ -80,6 +80,8 @@ export interface TodoFormProps {
   /** 预设类型；打开时可在表单里改 */
   kind?: EventFormKind;
   semester?: SemesterRow | null;
+  /** 新建时的默认日期（正在查看的那天）；缺省为今天 */
+  defaultDate?: string | null;
   /** 新建时预选的关联课程；为空时沿用草稿 */
   courseId?: string | null;
   /** 供关联课程选择 */
@@ -118,6 +120,7 @@ export function TodoForm({
   kind = 'todo',
   courseId: presetCourseId = null,
   semester = null,
+  defaultDate: viewedDate = null,
   courses = [],
   slots = [],
   editing = null,
@@ -170,7 +173,7 @@ export function TodoForm({
   useEffect(() => {
     if (!open) return;
     if (editing === null) {
-      const today = formatDate(Date.now(), timeZone);
+      const today = viewedDate ?? formatDate(Date.now(), timeZone);
       const context = {
         kind,
         today,

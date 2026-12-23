@@ -33,6 +33,7 @@ export interface ScheduleCardContext {
   /** 打开「加日程 / 加考试」表单 */
   onAddTodo: () => void;
   onAddExam: () => void;
+  onSearch: () => void;
   /** 单击时间线里的日程：进入详情编辑 */
   onOpenEvent: (event: EventRow) => void;
   /** 打开调课弹窗；null 表示不预选某节课 */

@@ -9,7 +9,7 @@ export const freeTimeCopy = {
   fileAria: '选择课表分享文件',
   adding: '正在读取分享文件…',
   addWhat: '添加课表',
-  addNext: '请让对方在「设备与同步 → 本地存储」用「分享课表」重新导出',
+  addNext: '请让对方在「设置 → 本地存储」用「分享课表」重新导出',
   limit: (count: number) => `最多添加 ${count} 位同学`,
   defaultName: (index: number) => `同学 ${index}`,
   peersAria: '参与对比的同学',

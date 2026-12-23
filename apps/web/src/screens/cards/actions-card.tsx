@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, ChevronLeft, ChevronRight, MoreHorizontal, Plus } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { addDays } from '@dawn-tick/core';
 import { useAddActions, visibleAddActions } from '../../components/add-menu.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -10,6 +10,8 @@ import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { dateLabel } from './timeline.ts';
 import { MAX_HOLIDAY_RANGE_DAYS } from './use-schedule-actions.ts';
 import { countTodos } from '../../lib/repeats.ts';
+import { useBreakpoint } from '../../lib/use-media.ts';
+import { appShellCopy } from '../../copy/app-shell.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
 
 /** 顶部一行：日期选择器 + 加号菜单 + 溢出菜单 */
@@ -27,6 +29,7 @@ function ScheduleActions(ctx: ScheduleCardContext) {
   const { data, viewDate, onViewDateChange, onOpenAdjust, actions } = ctx;
   // 「添加」菜单与桌面工具栏、移动 FAB 同源：只派发动作，表单仍由 App 打开
   const addActions = useAddActions();
+  const isDesktop = useBreakpoint() === 'desktop';
   const addItems =
     addActions === null
       ? [{ label: scheduleCopy.addTodoFallback, onSelect: ctx.onAddTodo }]
@@ -76,7 +79,12 @@ function ScheduleActions(ctx: ScheduleCardContext) {
           {scheduleCopy.stats(data.week, data.todayLessons.length, countTodos(data))}
         </span>
 
-        <ActionMenu label={scheduleCopy.addMenu} icon={Plus} items={addItems} />
+        <Button size="icon" variant="ghost" aria-label={appShellCopy.toolbar.searchAria} aria-keyshortcuts="/" onClick={ctx.onSearch}>
+          <Search className="size-4" aria-hidden />
+        </Button>
+
+        {/* 非桌面宽度有悬浮「＋」，这里不再重复 */}
+        {isDesktop && <ActionMenu label={scheduleCopy.addMenu} icon={Plus} items={addItems} />}
 
         <ActionMenu
           label={scheduleCopy.moreMenu}

@@ -7,7 +7,7 @@ export const settingsPageCopy = {
   backButton: '返回',
   backToListAria: (pageTitle: string) => `返回${pageTitle}列表`,
   groups: {
-    semesters: '学期设置',
+    semesters: '学期与课程',
     reminders: '提醒设置',
     appearance: '外观与动效',
     timetable: '课表显示',
@@ -15,6 +15,20 @@ export const settingsPageCopy = {
     widget: '悬浮窗与小组件',
     time: '时间与日程',
     ai: 'AI',
+    storage: '本地存储',
+    backup: '备份与恢复',
+    update: '更新',
+    webdav: 'WebDAV 同步',
+    lan: '局域网同步',
+    maintenance: '诊断与维护',
+    about: '关于',
+  },
+  /** 清单里的分段标题 */
+  sections: {
+    course: '课程',
+    preference: '提醒与显示',
+    data: '数据与同步',
+    other: '其他',
   },
   search: {
     label: '搜索设置',
