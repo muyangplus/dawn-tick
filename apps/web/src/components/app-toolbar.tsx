@@ -32,6 +32,8 @@ export interface AppToolbarProps {
   semester: SemesterRow;
   semesters: readonly SemesterRow[];
   onSelectSemester: (id: string) => void;
+  /** 学期菜单末尾的「管理学期与课程」 */
+  onManageSemesters: () => void;
   mode: 'week' | 'today';
   onModeChange: (mode: 'week' | 'today') => void;
   week: WeekNavProps;
@@ -50,6 +52,9 @@ export interface AppToolbarProps {
   compact: boolean;
 }
 
+/** 学期菜单里「管理学期与课程」一项的值，不与学期 id 冲突 */
+const MANAGE_VALUE = '__manage__';
+
 /** 日模式的日期文案：10/19 周一。 */
 function dayLabel(date: string): string {
   const [, month, day] = date.split('-');
@@ -60,6 +65,7 @@ export function AppToolbar({
   semester,
   semesters,
   onSelectSemester,
+  onManageSemesters,
   mode,
   onModeChange,
   week,
@@ -91,7 +97,7 @@ export function AppToolbar({
   );
   return (
     <header className="dt-bar flex flex-wrap items-center gap-x-2 px-3 pt-2 tablet:px-4">
-      <Select value={semester.id} onValueChange={onSelectSemester}>
+      <Select value={semester.id} onValueChange={(value) => (value === MANAGE_VALUE ? onManageSemesters() : onSelectSemester(value))}>
         <SelectTrigger aria-label={appShellCopy.toolbar.semesterAria} className={compact ? 'w-auto max-w-52 border-transparent bg-transparent px-1 text-base font-semibold' : 'w-44'}>
           <span className="truncate">{semester.name}</span>
         </SelectTrigger>
@@ -101,6 +107,7 @@ export function AppToolbar({
               {item.name}
             </SelectItem>
           ))}
+          <SelectItem value={MANAGE_VALUE}>{appShellCopy.toolbar.manageSemesters}</SelectItem>
         </SelectContent>
       </Select>
 

@@ -20,7 +20,7 @@ export const importFlowCopy = {
       output: '产出：打开课程表单逐门录入，不经过预览',
     },
   },
-  backupHint: '备份恢复（JSON / Base64 / 整包 zip）在「设备与同步 → 备份恢复」',
+  backupHint: '备份恢复（JSON / Base64 / 整包 zip）在「设置 → 本地存储」',
 
   /** 步骤条 */
   steps: ['选择方式', '获取课表', '预览', '完成'],

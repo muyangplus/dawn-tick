@@ -14,9 +14,9 @@ const press = (overrides: Partial<ShortcutKeyEvent>): ShortcutKeyEvent => ({
   ...overrides,
 });
 
-const PAGES = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
+const PAGES = ['timetable', 'schedule', 'settings', 'help'] as const;
 
-test('Alt + 1 至 5 依次对应五个页面', () => {
+test('Alt + 1 至 4 依次对应课表、日程、设置、帮助', () => {
   PAGES.forEach((page, index) => {
     const digit = String(index + 1);
     assert.deepEqual(matchShortcut(press({ altKey: true, key: digit, code: `Digit${digit}` })), { kind: 'page', page });
@@ -24,7 +24,7 @@ test('Alt + 1 至 5 依次对应五个页面', () => {
 });
 
 test('Alt + 数字认物理键位：Option 把 key 变成符号也能切页', () => {
-  ['¡', '™', '£', '¢', '∞'].forEach((key, index) => {
+  ['¡', '™', '£', '¢'].forEach((key, index) => {
     assert.deepEqual(matchShortcut(press({ altKey: true, key, code: `Digit${index + 1}` })), { kind: 'page', page: PAGES[index] });
   });
   assert.equal(matchShortcut(press({ altKey: true, key: '1', code: 'KeyA' })), null);
@@ -32,6 +32,8 @@ test('Alt + 数字认物理键位：Option 把 key 变成符号也能切页', ()
 
 test('超出页面数或带其他修饰键的数字不触发', () => {
   const one = { altKey: true, key: '1', code: 'Digit1' };
+  assert.equal(matchShortcut(press({ altKey: true, key: '5', code: 'Digit5' })), null);
+  assert.equal(matchShortcut(press({ altKey: true, key: '∞', code: 'Digit5' })), null);
   assert.equal(matchShortcut(press({ altKey: true, key: '6', code: 'Digit6' })), null);
   assert.equal(matchShortcut(press({ altKey: true, key: '0', code: 'Digit0' })), null);
   assert.equal(matchShortcut(press({ ...one, shiftKey: true })), null);
@@ -63,7 +65,7 @@ test('/ 打开搜索，半角与全角问号都打开快捷键', () => {
 });
 
 test('pageShortcut 写成 aria-keyshortcuts 格式', () => {
-  assert.deepEqual(PAGES.map(pageShortcut), ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5']);
+  assert.deepEqual(PAGES.map(pageShortcut), ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4']);
 });
 
 test('清单与 PAGE_SHORTCUTS 同序，每页一行', () => {

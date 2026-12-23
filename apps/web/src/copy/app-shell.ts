@@ -32,7 +32,6 @@ export const appShellCopy = {
     timetable: '课表',
     schedule: '日程',
     settings: '设置',
-    devices: '设备与同步',
     help: '帮助',
     assistant: 'AI 助手',
     mainAria: '主导航',
@@ -42,6 +41,7 @@ export const appShellCopy = {
 
   toolbar: {
     semesterAria: '选择学期',
+    manageSemesters: '管理学期与课程',
     prevWindowAria: '上一屏',
     nextWindowAria: '下一屏',
     weekLabel,

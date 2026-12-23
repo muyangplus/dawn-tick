@@ -8,9 +8,8 @@ export { HELP_CATEGORIES };
 
 export type HelpIconId = 'update' | 'lan' | 'backup' | 'import' | 'widget' | 'notify' | 'storage' | 'about' | 'schedule';
 
-/** 「去设置」目标：pages 与 App 的 NavId 对齐，group 与分组导航的 data-group 对齐。 */
+/** 「去设置」目标：group 与分组导航的 data-group 对齐。 */
 export interface HelpTarget {
-  page: 'settings' | 'devices';
   group: string;
   /** 按钮文案里的目标分组名，例如「更新」「局域网同步」 */
   label: string;

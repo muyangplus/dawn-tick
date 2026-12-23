@@ -18,7 +18,7 @@ import { toast } from '../src/components/ui/toaster.tsx';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { setStorageOpenerForTests } from '../src/db/platform.ts';
 import { KIND_LABEL } from '../src/screens/todo-form/section-props.ts';
-import { clickByText, clickMenu, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
+import { clickByText, flush, mount, openAddAction, setInputValue, USER_ID, waitFor } from './kit.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -64,8 +64,8 @@ export async function runWeeklyHomeworkCases(check: Check): Promise<void> {
     await waitFor(() => app.container.querySelector('[data-role="bottom-nav"]') !== null, 80);
     const nav = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
     if (nav !== null) clickByText(nav, '日程');
-    await waitFor(() => app.container.querySelector(`summary[aria-label="${scheduleCopy.addMenu}"]`) !== null);
-    clickMenu(app.container, scheduleCopy.addMenu, '加待办');
+    await waitFor(() => app.container.querySelector('input[aria-label="查看日期"]') !== null);
+    await openAddAction(app.container, '加待办');
     await waitFor(() => document.querySelector('[data-role="todo-form"]') !== null);
     byLabel(todoFormCopy.typeButton(KIND_LABEL.homework))?.click();
     await flush(2);

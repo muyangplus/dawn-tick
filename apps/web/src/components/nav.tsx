@@ -3,7 +3,6 @@ import {
   CalendarDays,
   CircleHelp,
   ListChecks,
-  MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -19,7 +18,7 @@ import { appShellCopy } from '../copy/app-shell.ts';
 import { shortcutsCopy } from '../copy/shortcuts.ts';
 import { Kbd } from './ui/kbd.tsx';
 
-export type NavId = 'timetable' | 'schedule' | 'settings' | 'devices' | 'help';
+export type NavId = 'timetable' | 'schedule' | 'settings' | 'help';
 
 export interface NavItem {
   id: NavId;
@@ -28,21 +27,20 @@ export interface NavItem {
 }
 
 /**
- * 桌面侧栏：导入已并入设置；「设备与同步」承载存储、同步、更新与关于；
- * 「帮助」在设置/设备同一导航体系内，移动端从设置/设备列表进入（底栏不占位）。
+ * 桌面侧栏：存储、同步、更新与关于都在「设置」里；
+ * 移动端从设置列表进入帮助（底栏不占位）。
  */
 export const DESKTOP_NAV: readonly NavItem[] = [
   { id: 'timetable', label: appShellCopy.nav.timetable, icon: CalendarDays },
   { id: 'schedule', label: appShellCopy.nav.schedule, icon: ListChecks },
   { id: 'settings', label: appShellCopy.nav.settings, icon: Settings },
-  { id: 'devices', label: appShellCopy.nav.devices, icon: MonitorSmartphone },
   { id: 'help', label: appShellCopy.nav.help, icon: CircleHelp },
 ];
 
 /** 需要圆点的入口 → 读屏文字 */
 export type NavBadges = Partial<Record<NavId, string>>;
 
-/** 移动端底栏只放四个主页面，帮助从设置/设备列表或顶部「?」进入。 */
+/** 移动端底栏只放三个主页面，帮助从设置列表或顶部「?」进入。 */
 export const MOBILE_NAV: readonly NavItem[] = DESKTOP_NAV.filter((item) => item.id !== 'help');
 
 export function AppSidebar({

@@ -234,9 +234,8 @@ export async function seed(): Promise<SmokeSeed> {
   };
 }
 
-// 冒烟从「设备页默认只展开第一张」开始：清掉旧折叠记忆与手风琴记忆，避免影响断言
+// 清掉旧版本留下的折叠记忆与手风琴记忆，避免影响断言
 globalThis.localStorage?.setItem('dt.settings.collapsed', '[]');
-// 设备页的卡片手风琴从默认展开第一张开始；记忆行为由后面的重进页面用例单独验证
 globalThis.localStorage?.removeItem('dt.cards.expanded');
 
 /** 切换 jsdom 的通知权限桩（实现在 tools/verify/smoke-ui.mjs 的 setupDom 里）。 */
@@ -314,10 +313,10 @@ export function settingsNavItems(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>('[data-role="settings-nav-item"]')];
 }
 
-/** 按标题找分组入口：清单行同时带标题与摘要，用包含匹配足够稳。 */
+/** 按标题找分组入口：清单行同时带标题与摘要，摘要里也可能出现别组的名字，只比标题那一行。 */
 export function settingsNavItem(container: HTMLElement, title: string): HTMLElement | null {
   return (
-    settingsNavItems(container).find((item) => (item.textContent ?? '').includes(title)) ?? null
+    settingsNavItems(container).find((item) => (item.querySelector('span > span')?.textContent ?? '').trim() === title) ?? null
   );
 }
 
@@ -368,17 +367,40 @@ export async function openSettingsGroup(container: HTMLElement, title: string): 
   return false;
 }
 
-/** 移动端「＋」→「导入课表」：设置页没有「＋」，先回到课表；结束时停在设置页并开着导入弹窗。 */
-export async function openImportFromAdd(container: HTMLElement): Promise<void> {
+/**
+ * 进设置页并停在分组清单。已在设置页时再点导航不会重置分组，
+ * 所以先切到课表让设置页重新挂载。
+ */
+export async function openSettingsPage(container: HTMLElement): Promise<boolean> {
   clickByText(container, '课表');
+  await flush(6);
+  const clicked = clickByText(container, '设置');
   await flush(12);
+  return clicked;
+}
+
+/** 当前选中的设置分组 id（清单项的 aria-current=page）。 */
+export function activeSettingsGroup(container: HTMLElement): string {
+  return settingsNavItems(container).find((item) => item.getAttribute('aria-current') === 'page')?.dataset['group'] ?? '';
+}
+
+/** 非桌面宽度的悬浮「＋」→ 底部清单里的一项。 */
+export async function openAddAction(container: HTMLElement, label: string): Promise<boolean> {
   container.querySelector<HTMLElement>('button[aria-label="添加"]')?.click();
   await flush(10);
   const item = [...document.querySelectorAll<HTMLElement>('[data-role="add-actions"] button')].find(
-    (button) => (button.textContent ?? '').trim() === '导入课表',
+    (button) => (button.textContent ?? '').trim() === label,
   );
   item?.click();
   await flush(16);
+  return item !== undefined;
+}
+
+/** 移动端「＋」→「导入课表」：设置页没有「＋」，先回到课表；结束时停在课表并开着导入弹窗。 */
+export async function openImportFromAdd(container: HTMLElement): Promise<void> {
+  clickByText(container, '课表');
+  await flush(12);
+  await openAddAction(container, '导入课表');
 }
 
 /** 点顶部的「周 / 日」页签：Radix Tabs 在 mousedown 时切页，光 click 不生效。 */

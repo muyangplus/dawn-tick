@@ -12,7 +12,6 @@ import {
   type CardZone,
   type LayoutConfig,
 } from '../src/screens/cards/registry.ts';
-import { devicesCopy } from '../src/copy/sync-devices.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 
 const SRC_DIR = fileURLToPath(new URL('../src', import.meta.url));
@@ -70,16 +69,10 @@ test('上移下移只在同一区域内交换，不跨主列与侧列', () => {
   assert.deepEqual(moveCard({}, 'schedule', 'layout-test-b', 'down'), {});
 });
 
-test('设备与同步页改用分组导航：七组交给 GroupedSettings，不再走卡片注册表与手风琴', () => {
-  const source = readSource('screens/devices-view.tsx');
-  assert.ok(source.includes('<GroupedSettings'), '设备页要渲染 GroupedSettings');
-  assert.ok(source.includes('pageTitle={devicesCopy.pageTitle}'), '分组导航的页面标题取自 devicesCopy');
-  assert.ok(source.includes('ariaLabel={devicesCopy.groupsLabel}'), '分组清单的无障碍名称取自 devicesCopy');
-  assert.equal(devicesCopy.pageTitle, '设备与同步');
-  assert.equal(devicesCopy.groupsLabel, '设备与同步分组');
-
+test('存储与同步类七组并入设置页，不再走卡片注册表与手风琴', () => {
+  const source = readSource('screens/settings/use-data-groups.tsx');
   for (const id of ['storage', 'backup', 'update', 'webdav', 'lan', 'maintenance', 'about']) {
-    assert.ok(source.includes(`id: '${id}'`), `设备页分组清单缺少 ${id}`);
+    assert.match(source, new RegExp(`^\\s+${id}: [(<]`, 'm'), `缺少 ${id} 的内容`);
   }
   for (const removed of [
     'CollapsibleCard',
@@ -89,13 +82,12 @@ test('设备与同步页改用分组导航：七组交给 GroupedSettings，不�
     'devices-cards.tsx',
     'dt-stagger',
   ]) {
-    assert.ok(!source.includes(removed), `设备页不应再引用 ${removed}`);
+    assert.ok(!source.includes(removed), `不应再引用 ${removed}`);
   }
-  assert.equal(
-    existsSync(join(SRC_DIR, 'screens/cards/devices-cards.tsx')),
-    false,
-    '设备页卡片注册表应已删除',
-  );
+  assert.ok(readSource('screens/settings-view.tsx').includes('useDataGroups('), '设置页要接上这七组');
+  for (const gone of ['screens/cards/devices-cards.tsx', 'screens/devices-view.tsx']) {
+    assert.equal(existsSync(join(SRC_DIR, gone)), false, `${gone} 应已删除`);
+  }
 });
 
 test('设置页改用分组导航：七组交给 GroupedSettings，不再走卡片注册表与手风琴', () => {

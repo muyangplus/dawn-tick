@@ -1,4 +1,4 @@
-// 设置 → 学期设置 →「对比空闲时间」的真实渲染用例。
+// 设置 → 学期与课程 →「对比空闲时间」的真实渲染用例。
 import {
   createCourse,
   createSchedule,

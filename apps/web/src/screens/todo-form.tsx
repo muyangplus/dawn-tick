@@ -84,6 +84,8 @@ export interface TodoFormProps {
   /** 预设类型；打开时可在表单里改 */
   kind?: EventFormKind;
   semester?: SemesterRow | null;
+  /** 新建时的默认日期（正在查看的那天）；缺省为今天 */
+  defaultDate?: string | null;
   /** 新建时预选的关联课程；为空时沿用草稿 */
   courseId?: string | null;
   /** 供关联课程选择 */
@@ -122,6 +124,7 @@ export function TodoForm({
   kind = 'todo',
   courseId: presetCourseId = null,
   semester = null,
+  defaultDate: viewedDate = null,
   courses = [],
   slots = [],
   editing = null,
@@ -175,7 +178,7 @@ export function TodoForm({
   useEffect(() => {
     if (!open) return;
     if (editing === null) {
-      const today = formatDate(Date.now(), timeZone);
+      const today = viewedDate ?? formatDate(Date.now(), timeZone);
       const context = {
         kind,
         today,
@@ -184,6 +187,8 @@ export function TodoForm({
         totalWeeks,
         courseId: presetCourseId,
       };
+      // 手动改过的草稿日期一直保留；没改过的才换成这次的默认日期
+      const replaced = context.afterEdit || form.dueDate === defaultDate.current;
       const carried = lastPreset.current;
       lastPreset.current = presetCourseId;
       setForm((previous) => ({
@@ -196,7 +201,7 @@ export function TodoForm({
       setAiOpen(sharedText !== null && featureVisible('ai'));
       // 分享来的内容不当草稿留给下一次新建
       afterEdit.current = sharedText !== null;
-      defaultDate.current = today;
+      if (replaced) defaultDate.current = today;
       return;
     }
     afterEdit.current = true;
@@ -356,7 +361,7 @@ export function TodoForm({
       await addStepsOrUndo(storage, { id: createdId, userId, semesterId }, form.steps);
       logInfo('todo', '已添加待办', { id: createdId, kind: current });
       toast.success(todoFormCopy.added(KIND_LABEL[current], title.trim()));
-      update({ title: '', note: '', location: '', seatNo: '', steps: [] });
+      update({ title: '', note: '', location: '', seatNo: '', steps: [], dueDate: defaultDate.current });
       onCreated();
       onOpenChange(false);
     } catch (cause: unknown) {

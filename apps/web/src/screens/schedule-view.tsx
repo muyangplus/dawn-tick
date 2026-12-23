@@ -22,6 +22,7 @@ export interface ScheduleViewProps {
   onViewDateChange: (date: string) => void;
   onAddTodo: () => void;
   onAddExam: () => void;
+  onSearch: () => void;
   /** 单击时间线里的日程：进入详情编辑 */
   onOpenEvent: (event: EventRow) => void;
   /** 某天没有日程时提示明日预告 */
@@ -41,6 +42,7 @@ export function ScheduleView({
   onViewDateChange,
   onAddTodo,
   onAddExam,
+  onSearch,
   onOpenEvent,
   tomorrowPreview,
   semesterCountdown,
@@ -74,6 +76,7 @@ export function ScheduleView({
     onViewDateChange,
     onAddTodo,
     onAddExam,
+    onSearch,
     onOpenEvent,
     onOpenAdjust: (target) => {
       setAdjustTarget(target);

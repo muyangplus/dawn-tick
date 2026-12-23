@@ -45,8 +45,11 @@ export interface WeekViewProps {
   onQuickCreate: (preset: QuickCreatePreset) => void;
   onPrevWindow: () => void;
   onNextWindow: () => void;
-  /** 空态主按钮：切到设置页并打开导入 */
+  /** 空态主按钮：打开导入弹窗 */
   onImport: () => void;
+  /** 学期里还没有课程时的手动添加与恢复备份 */
+  onAddCourse: () => void;
+  onRestore: () => void;
   /** 移动端文案分支 */
   compact: boolean;
   /** 字号设置：行高范围随它放大 */
@@ -67,6 +70,8 @@ export function WeekView({
   onPrevWindow,
   onNextWindow,
   onImport,
+  onAddCourse,
+  onRestore,
   compact,
   fontSize = 'standard',
   overlay = null,
@@ -202,6 +207,8 @@ export function WeekView({
           onNextWindow={onNextWindow}
           onImport={onImport}
           onAddCourse={() => openQuickCreate({ date: data.windowDates[0] ?? data.windowStart, start: 1, end: 1 })}
+          onFirstCourse={onAddCourse}
+          onRestore={onRestore}
         />
       )}
 

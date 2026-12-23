@@ -5,16 +5,11 @@
 import type { AiCoreContext, AppSettings } from '@dawn-tick/core';
 import type { ApplyMode } from '../webdav.ts';
 import type { NavId } from '../components/nav.tsx';
-import type { SettingsGroupId } from '../screens/settings-group-summaries.ts';
-
-/** 设备与同步页的分组 */
-export const DEVICES_GROUP_IDS = ['storage', 'backup', 'update', 'webdav', 'lan', 'maintenance', 'about'] as const;
-export type DevicesGroupId = (typeof DEVICES_GROUP_IDS)[number];
+import type { SettingsGroupId } from '../screens/settings-groups.ts';
 
 export type AssistantNavTarget =
-  | { kind: 'page'; page: Exclude<NavId, 'settings' | 'devices'> }
+  | { kind: 'page'; page: Exclude<NavId, 'settings'> }
   | { kind: 'settings'; group: SettingsGroupId | null }
-  | { kind: 'devices'; group: DevicesGroupId | null }
   /** 课表跳到某天（日模式）或某天所在的一屏（周模式） */
   | { kind: 'date'; date: string; mode: 'day' | 'week' };
 

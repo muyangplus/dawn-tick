@@ -6,11 +6,12 @@ import {
   findHelpEntry,
   searchHelp,
 } from '../src/help/help-content.ts';
+import { SETTINGS_GROUP_IDS } from '../src/screens/settings-groups.ts';
+import { settingsPageCopy } from '../src/copy/settings-page.ts';
 
 /** 帮助页的内容与搜索契约：分类齐全、每条可引导、搜索覆盖标题/关键词/正文。 */
 
-const SETTINGS_GROUPS = new Set(['semesters', 'reminders', 'appearance', 'timetable', 'slots', 'widget', 'time', 'ai']);
-const DEVICES_GROUPS = new Set(['storage', 'backup', 'update', 'webdav', 'lan', 'maintenance', 'about']);
+const SETTINGS_GROUPS: ReadonlySet<string> = new Set(SETTINGS_GROUP_IDS);
 
 test('帮助分类覆盖九类常见问题，分类与条目 id 都唯一', () => {
   assert.equal(HELP_CATEGORIES.length, 9);
@@ -39,9 +40,22 @@ test('「去设置」目标都落在真实存在的分组', () => {
     for (const entry of category.entries) {
       const target = entry.goTo;
       if (target === undefined) continue;
-      const groups = target.page === 'settings' ? SETTINGS_GROUPS : DEVICES_GROUPS;
-      assert.ok(groups.has(target.group), `${entry.id} → ${target.page}/${target.group}`);
+      assert.ok(SETTINGS_GROUPS.has(target.group), `${entry.id} → ${target.group}`);
+      assert.ok(!('page' in target), `${entry.id} 不再带页面`);
       assert.ok(target.label.length > 0, entry.id);
+    }
+  }
+});
+
+test('帮助里不再出现已取消的页面与改过的分组名，写到的「设置 → 某组」都存在', () => {
+  const titles: readonly string[] = Object.values(settingsPageCopy.groups);
+  for (const category of HELP_CATEGORIES) {
+    for (const entry of category.entries) {
+      const text = [entry.title, entry.summary, ...entry.steps, entry.goTo?.label ?? ''].join('\n');
+      assert.ok(!/设备与同步|学期设置|设备页/.test(text), entry.id);
+      for (const [, title = ''] of text.matchAll(/「设置 → ([^」→]+?)(?: →[^」]*)?」/g)) {
+        assert.ok(titles.includes(title.trim()), `${entry.id} → ${title}`);
+      }
     }
   }
 });

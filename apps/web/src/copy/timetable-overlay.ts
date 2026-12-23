@@ -2,7 +2,7 @@
 export const overlayCopy = {
   label: '叠加另一张课表',
   hint: '淡色显示，只在本机生效',
-  help: '可选其他学期，或在「学期设置 → 对比空闲时间」添加的同学课表',
+  help: '可选其他学期，或在「设置 → 学期与课程」的对比空闲时间里添加的同学课表',
   none: '不叠加',
   saveWhat: '保存失败',
   saveNext: '请重试',

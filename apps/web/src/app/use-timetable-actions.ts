@@ -17,6 +17,14 @@ import { adjustmentEditTarget, adjustTargetOf } from '../screens/timetable/lesso
 /** 事件表单打开时的种类：待办 / 作业 / 考试 */
 export type EventFormKind = 'todo' | 'homework' | 'exam';
 
+/** 打开导入弹窗的一次请求 */
+export interface ImportRequest {
+  /** 每次打开递增，弹窗据此从第一步开始 */
+  nonce: number;
+  text: string | null;
+  file: ImportFileSeed | null;
+}
+
 /**
  * 课表与日程的交互动作：课程详情、调课弹窗、搜索命中跳转、四个新增动作与各类表单开关。
  *
@@ -48,18 +56,16 @@ export interface TimetableActions {
   /** 从其他应用分享来的文字：新建日程时填进表单；普通打开为 null */
   todoFormText: string | null;
   openTodoWithText: (text: string) => void;
-  /** 课表空态点「导入课表」时递增：设置页收到后自动打开导入抽屉 */
-  settingsImportSignal: number;
-  /** 切到设置页并让设置页打开导入抽屉 */
+  /** 最近一次打开导入弹窗的请求；从未打开过为 null */
+  importRequest: ImportRequest | null;
+  importOpen: boolean;
+  /** 在当前页面上打开导入弹窗 */
   openImport: () => void;
-  /** 助手送来的课表原文：打开导入抽屉时填进粘贴框；普通打开为 null */
-  settingsImportText: string | null;
+  /** 助手或其他应用送来的课表原文：填进粘贴框 */
   openImportWithText: (text: string) => void;
-  /** 从其他应用分享来的课表文件或截图：打开导入抽屉时直接读取；普通打开为 null */
-  settingsImportFile: ImportFileSeed | null;
+  /** 从其他应用分享来的课表文件或截图：直接读取 */
   openImportWithFile: (seed: ImportFileSeed) => void;
-  /** 设置页已打开导入抽屉：清掉请求，设置页重新挂载时不再自动打开 */
-  consumeImportRequest: () => void;
+  closeImport: () => void;
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean) => void;
   /** 周视图空白格拖动松手：带着预填范围打开课程表单 */
@@ -84,7 +90,7 @@ export interface TimetableActions {
 
 export function useTimetableActions(input: {
   session: AppSession;
-  /** 切页：搜索命中与「导入课表」会换页 */
+  /** 切页：搜索命中会换页 */
   onNavigate: (view: NavId) => void;
 }): TimetableActions {
   const { session, onNavigate } = input;
@@ -108,7 +114,6 @@ export function useTimetableActions(input: {
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const [eventFormKind, setEventFormKind] = useState<EventFormKind>('todo');
   const [eventFormCourseId, setEventFormCourseId] = useState<string | null>(null);
-  const [settingsImportSignal, setSettingsImportSignal] = useState(0);
 
   const closeDetail = useCallback(() => setDetail(null), []);
 
@@ -141,32 +146,16 @@ export function useTimetableActions(input: {
     setTodoFormOpenState(true);
   }, []);
 
-  const [settingsImportText, setSettingsImportText] = useState<string | null>(null);
-  const [settingsImportFile, setSettingsImportFile] = useState<ImportFileSeed | null>(null);
-  const openImport = useCallback(() => {
-    setSettingsImportText(null);
-    setSettingsImportFile(null);
-    onNavigate('settings');
-    setSettingsImportSignal((value) => value + 1);
-  }, [onNavigate]);
-  const openImportWithText = useCallback(
-    (text: string) => {
-      setSettingsImportText(text);
-      setSettingsImportFile(null);
-      onNavigate('settings');
-      setSettingsImportSignal((value) => value + 1);
-    },
-    [onNavigate],
-  );
-  const openImportWithFile = useCallback(
-    (seed: ImportFileSeed) => {
-      setSettingsImportText(null);
-      setSettingsImportFile(seed);
-      onNavigate('settings');
-      setSettingsImportSignal((value) => value + 1);
-    },
-    [onNavigate],
-  );
+  const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const requestImport = useCallback((text: string | null, file: ImportFileSeed | null) => {
+    setImportRequest((previous) => ({ nonce: (previous?.nonce ?? 0) + 1, text, file }));
+    setImportOpen(true);
+  }, []);
+  const openImport = useCallback(() => requestImport(null, null), [requestImport]);
+  const openImportWithText = useCallback((text: string) => requestImport(text, null), [requestImport]);
+  const openImportWithFile = useCallback((seed: ImportFileSeed) => requestImport(null, seed), [requestImport]);
+  const closeImport = useCallback(() => setImportOpen(false), []);
   const [assistantOpen, setAssistantOpen] = useState(false);
 
   /** 拖动入口的加课：预填节次与周次后打开课程表单 */
@@ -426,17 +415,12 @@ export function useTimetableActions(input: {
     eventFormCourseId,
     todoFormText,
     openTodoWithText,
-    settingsImportSignal,
+    importRequest,
+    importOpen,
     openImport,
-    settingsImportText,
     openImportWithText,
-    settingsImportFile,
     openImportWithFile,
-    consumeImportRequest: () => {
-      setSettingsImportText(null);
-      setSettingsImportFile(null);
-      setSettingsImportSignal(0);
-    },
+    closeImport,
     assistantOpen,
     setAssistantOpen,
     openQuickCreate,

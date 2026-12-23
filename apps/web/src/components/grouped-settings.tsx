@@ -44,18 +44,26 @@ export interface GroupOpenRequest {
   setting?: string | undefined;
 }
 
+/** 清单里带小标题的一段；没有分组的段不显示。 */
+export interface SettingsNavSection {
+  id: string;
+  title: string;
+  groups: readonly SettingsGroup[];
+}
+
 export interface GroupedSettingsProps {
-  /** 页面标题，例如「设置」「设备与同步」 */
+  /** 页面标题，例如「设置」 */
   pageTitle: string;
   /** 分组清单的无障碍名称 */
   ariaLabel: string;
-  groups: readonly SettingsGroup[];
+  /** 分段的分组清单 */
+  sections: readonly SettingsNavSection[];
   /**
    * 外部请求打开某个分组（如扫一扫配对后直达「局域网同步」）。
    * `nonce` 每次变化都会重新应用，方便重复请求同一组。
    */
   openRequest?: GroupOpenRequest | null;
-  /** 搜索选中一项：可能在另一页，由上层切页并发回打开请求 */
+  /** 搜索选中一项：由上层发回打开请求 */
   onOpenSetting: (target: SettingTarget) => void;
   /** 分组清单末尾的附加入口（帮助页），不参与分组切换与计数 */
   extraNav?: ReactNode;
@@ -91,7 +99,7 @@ function SearchHits({ hits, onOpen }: { hits: readonly SettingHit[]; onOpen: (ta
   }
   return hits.map((hit) => (
     <button
-      key={`${hit.page}:${hit.group}:${hit.setting ?? ''}`}
+      key={`${hit.group}:${hit.setting ?? ''}`}
       type="button"
       data-role="settings-search-hit"
       className="dt-nav-item flex min-h-tap flex-col justify-center rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-muted"
@@ -106,7 +114,7 @@ function SearchHits({ hits, onOpen }: { hits: readonly SettingHit[]; onOpen: (ta
 export function GroupedSettings({
   pageTitle,
   ariaLabel,
-  groups,
+  sections,
   openRequest = null,
   onOpenSetting,
   extraNav,
@@ -116,6 +124,7 @@ export function GroupedSettings({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const groups = sections.flatMap((section) => section.groups);
   const active = groups.find((group) => group.id === activeId) ?? groups[0];
   const navVisibleOnMobile = activeId === null;
   // 桌面两栏没有「清单页」这一级；移动端在分组里时 Esc / 返回键回清单
@@ -165,31 +174,38 @@ export function GroupedSettings({
           }}
         />
         {hits !== null && <SearchHits hits={hits} onOpen={onOpenSetting} />}
-        {hits === null && groups.map((group) => {
-          const selected = active?.id === group.id;
-          return (
-            <button
-              key={group.id}
-              type="button"
-              data-role="settings-nav-item"
-              data-group={group.id}
-              aria-current={selected ? 'page' : undefined}
-              className={cn(
-                'dt-nav-item flex min-h-tap items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left',
-                selected ? 'dt-selected' : 'hover:bg-surface-muted',
-              )}
-              onClick={() => setActiveId(group.id)}
-            >
-              {group.icon !== undefined && <group.icon className={cn('size-4 shrink-0', !selected && 'text-ink')} aria-hidden />}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-ink">{group.title}</span>
-                <span className="block truncate text-2xs font-normal leading-tight text-muted">{group.summary}</span>
-              </span>
-              {group.badge !== undefined && <BadgeDot label={group.badge} />}
-              <ChevronRight className="size-4 shrink-0 text-muted desktop:hidden" aria-hidden />
-            </button>
-          );
-        })}
+        {hits === null && sections.filter((section) => section.groups.length > 0).map((section) => (
+          <div key={section.id} role="group" aria-label={section.title} data-role="settings-nav-section" className="flex flex-col gap-0.5 pb-2">
+            <span className="px-2.5 pt-1 text-xs text-muted" aria-hidden>
+              {section.title}
+            </span>
+            {section.groups.map((group) => {
+              const selected = active?.id === group.id;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  data-role="settings-nav-item"
+                  data-group={group.id}
+                  aria-current={selected ? 'page' : undefined}
+                  className={cn(
+                    'dt-nav-item flex min-h-tap items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left',
+                    selected ? 'dt-selected' : 'hover:bg-surface-muted',
+                  )}
+                  onClick={() => setActiveId(group.id)}
+                >
+                  {group.icon !== undefined && <group.icon className={cn('size-4 shrink-0', !selected && 'text-ink')} aria-hidden />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-ink">{group.title}</span>
+                    <span className="block truncate text-2xs font-normal leading-tight text-muted">{group.summary}</span>
+                  </span>
+                  {group.badge !== undefined && <BadgeDot label={group.badge} />}
+                  <ChevronRight className="size-4 shrink-0 text-muted desktop:hidden" aria-hidden />
+                </button>
+              );
+            })}
+          </div>
+        ))}
         {hits === null && extraNav}
       </nav>
 

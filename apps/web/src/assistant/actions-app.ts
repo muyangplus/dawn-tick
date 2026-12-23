@@ -32,8 +32,8 @@ import {
   type QuietHours,
 } from '@dawn-tick/core';
 import type { ApplyMode } from '../webdav.ts';
-import { SETTINGS_GROUP_IDS } from '../screens/settings-group-summaries.ts';
-import { DEVICES_GROUP_IDS, type AssistantContext, type AssistantLanScope, type AssistantNavTarget } from './host.ts';
+import { SETTINGS_GROUP_IDS } from '../screens/settings-groups.ts';
+import type { AssistantContext, AssistantLanScope, AssistantNavTarget } from './host.ts';
 
 // ---- 设置 ----
 
@@ -308,7 +308,7 @@ export const restoreSnapshotAction = defineAction<AssistantContext, string>({
 // ---- 同步 ----
 
 function requireDav(context: AssistantContext): void {
-  if (!context.host.webdavConfigured()) throw new AiArgError('还没有配置 WebDAV，先在 设备与同步 → WebDAV 填好地址与密码');
+  if (!context.host.webdavConfigured()) throw new AiArgError('还没有配置 WebDAV，先在 设置 → WebDAV 填好地址与密码');
 }
 
 export const webdavUploadAction = defineAction<AssistantContext, null>({
@@ -375,7 +375,7 @@ export const lanSyncAction = defineAction<AssistantContext, { device: { id: stri
   risk: 'write',
   async parse(args, context) {
     const devices = await context.host.lanDevices();
-    if (devices.length === 0) throw new AiArgError('没有已配对的设备，配对要在 设备与同步 → 局域网同步 里操作');
+    if (devices.length === 0) throw new AiArgError('没有已配对的设备，配对要在 设置 → 局域网同步 里操作');
     const id = args['deviceId'] === undefined || args['deviceId'] === null ? undefined : reqString(args, 'deviceId');
     const device = id === undefined ? (devices.length === 1 ? devices[0] : undefined) : devices.find((item) => item.id === id);
     if (device === undefined) throw new AiArgError(id === undefined ? '有多台已配对设备，要给出 deviceId' : `找不到设备 ${id}`);
@@ -405,16 +405,16 @@ export const checkUpdateAction = defineAction<AssistantContext, null>({
 
 // ---- 界面 ----
 
-const PAGES = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
+const PAGES = ['timetable', 'schedule', 'settings', 'help'] as const;
 
 export const openPageAction = defineAction<AssistantContext, AssistantNavTarget>({
   name: 'open_page',
   description:
-    '打开某个页面：timetable 课表 / schedule 日程 / settings 设置 / devices 设备与同步 / help 帮助；settings 与 devices 可带 group 直接打开分组',
+    '打开某个页面：timetable 课表 / schedule 日程 / settings 设置 / help 帮助；settings 可带 group 直接打开分组',
   parameters: objectSchema(
     {
       page: schema.enumOf('页面', PAGES),
-      group: schema.string(`分组。settings：${SETTINGS_GROUP_IDS.join(' / ')}；devices：${DEVICES_GROUP_IDS.join(' / ')}`),
+      group: schema.string(`设置里的分组：${SETTINGS_GROUP_IDS.join(' / ')}`),
     },
     ['page'],
   ),
@@ -422,7 +422,6 @@ export const openPageAction = defineAction<AssistantContext, AssistantNavTarget>
   parse(args) {
     const page = reqEnum(args, 'page', PAGES);
     if (page === 'settings') return { kind: 'settings', group: optEnum(args, 'group', SETTINGS_GROUP_IDS) ?? null };
-    if (page === 'devices') return { kind: 'devices', group: optEnum(args, 'group', DEVICES_GROUP_IDS) ?? null };
     return { kind: 'page', page };
   },
   preview: () => '',

@@ -1,6 +1,6 @@
 # 局域网同步契约
 
-设备与同步页的「局域网同步」：一端开配对，另一端**扫码或粘贴标准配对信息**连上，然后在
+设置页的「局域网同步」：一端开配对，另一端**扫码或粘贴标准配对信息**连上，然后在
 **课表 / 待办 / 设置**三个范围里拉取或推送。本文件是 TS、Rust、Kotlin 三端唯一对照表。
 
 同步信封的 `schemaVersion` 为 **1**。
@@ -53,7 +53,7 @@
   只有 VPN、没有网卡）保留「未发现局域网地址：请确认已连接 Wi-Fi/热点」并附
   「诊断信息：`<interfaceSummary>`」。空态旁有「复制诊断信息」文本按钮（候选 / 状态 / 网卡摘要 /
   读取错误，不含配对码或令牌）与「刷新」按钮。
-- 设备页显示「网络：`<地址> · <分类>`」与「切换网络」下拉；选中的地址写入
+- 设置页显示「网络：`<地址> · <分类>`」与「切换网络」下拉；选中的地址写入
   `localStorage` 的 `dt.lan.host`（只存地址，不存凭据），下次开配对优先使用。
   **Android 上网络行始终显示**：没有候选时给出上面的空态，不把权限 / ROM 失败伪装成没有网络；
   `networks()` reject 时界面显示「读取本机网络失败：<异常类: message>」。选择新地址后若正在监听，
@@ -62,7 +62,7 @@
   `deviceId` 是本机稳定设备 id（见 §3.3），缺省时广播不带该字段（旧版本行为）；
   缺省或该地址已不在本机网卡上时回退 `LanNetworks.preferredAddress()`（通配绑定）。
   安卓在 `start` 里另有 **10 秒看门狗**；TS 对 `start` 同样是 **10 秒超时**。失败文案统一为
-  `开启配对失败：<异常类: message>`，设备页提供「重试」。
+  `开启配对失败：<异常类: message>`，设置页提供「重试」。
 - 发现使用 **UDP 8766**（`LAN_DISCOVERY_PORT`）；广播目标是选中地址**所属网段的广播地址**
   （桌面按 `ipconfig` 的子网掩码计算，Android 取 `InterfaceAddress.broadcast`），
   同时保留 `255.255.255.255:8766` 兜底，同机自测额外发一份到 `127.0.0.1:8766`。
@@ -132,7 +132,7 @@
    保留到新令牌第一次使用（`/export`、`/import`、`/pair/refresh` 任一请求带上它）：刷新响应丢失时，
    客户端用旧令牌再刷新一次即可，不必重新配对；未送达的那枚新令牌随之作废。
    客户端在页面打开、`online` 事件与每 30 秒自动调用它做重连探测。
-6. `POST /pair/revoke` 吊销当前令牌（设备页「移除」时调用）；成功返回
+6. `POST /pair/revoke` 吊销当前令牌（设置页「移除」时调用）；成功返回
    `{"revoked":true}`，之后该设备的新旧令牌一律 401。
 7. 服务端可信令牌列表持久化在 `app_meta` 键 **`lan_trusted_tokens_v1`**：
    `{ tokenHash, previousHash?, name, createdAt, lastUsedAt, expiresAt }[]`；`previousHash` 是上述保留的
@@ -182,7 +182,7 @@ dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=123456&name=PC&device
     **扫到第一条即 `stopScan`**；用户取消返回 `null`；权限被拒 / 组件缺失 / 相机被占用
     都抛出可读原因；
   - `parseScannedPayload()` 把 `dawn-tick://pair?…` 归为 `pair`，其它 `dawn-tick://…`、
-    http(s)、纯文本归为 `text`（未知 scheme 附带说明）；配对结果跳转「设备与同步 →
+    http(s)、纯文本归为 `text`（未知 scheme 附带说明）；配对结果跳转「设置 →
     局域网同步」自动填入并配对，普通文本进结果面板（显示 / 复制 / 关闭）；
   - 配对面板原有「扫码配对」按钮保留，调用同一个 `scanCodeOnce()`；
   - `stopScanCode()` 幂等，离开页面时关闭相机；
@@ -340,7 +340,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 
 ### 8.1 已配对设备与自动重连
 
-设备页「已配对设备」列表每行显示：名称 / 地址、在线状态、上次同步时间、
+设置页「已配对设备」列表每行显示：名称 / 地址、在线状态、上次同步时间、
 [立即同步] [移除]。
 
 - 数据来自 §4 第 8 条的 `lan_pairings_v1`（Web 为 localStorage）；配对成功立即写入
@@ -353,7 +353,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 - 离线：显示「离线，仍在重试」，**不删除配对**；断网恢复后下一次探测自动回到在线。
 - 401：显示「配对已失效，可移除后重新配对」；不自动删除，避免误删用户数据。
 - 移除：先调 `POST /pair/revoke`；失败也删除本地记录，并提示「对方未响应，可能仍保留授权」。
-- 安全提示：**配对设备可长期访问本机同步接口（180 天），可随时在设备页移除**。
+- 安全提示：**配对设备可长期访问本机同步接口（180 天），可随时在设置页移除**。
 
 ## 9. 原生转发协议（poll / respond / scan）
 
@@ -406,7 +406,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
 | `apps/web/src/lan-sync-preview.ts` | 预览统计、拉取信封、确认后合并 |
 | `apps/web/src/lan-sync-auto.ts` | 自动同步配置编解码、启动/30 分钟策略、失败重试一次 |
 | `apps/web/src/lan-sync-qr.ts` | 二维码矩阵（字节模式、纠错 M、版本 1–6）与人类可读文本 |
-| `apps/web/src/screens/settings/lan-sync-block.tsx` | 设备页卡片：服务端状态、令牌哈希落盘、发起方入口 |
+| `apps/web/src/screens/settings/lan-sync-block.tsx` | 设置页卡片：服务端状态、令牌哈希落盘、发起方入口 |
 | `apps/web/src/screens/settings/lan-sync-server-panel.tsx` | Android 始终显示网络行（按 `status` 分支的空态 / 刷新 / 复制诊断 / 切换后重启）、开/停配对、新配对码、二维码与复制 |
 | `apps/web/src/screens/settings/lan-sync-pair-panel.tsx` | 手输/扫码/粘贴配对、配对失败原因、通用扫码覆盖层 |
 | `apps/web/src/screens/settings/lan-sync-devices-panel.tsx` | 已配对设备列表、在线状态、立即同步与移除 |
@@ -460,7 +460,7 @@ Windows 开着系统代理时，`@tauri-apps/plugin-http` 会套用系统代理�
   候选为空时还有 `networks 为空，全部网卡：…`（含 IPv6 / 回环）。
 - **相机扫码**：首次请求 CAMERA 权限、拒绝后提示、扫到即停、取消返回空、
   微信/系统相机扫同一二维码也可读；验证 `startScan` 相机预览与 WebView 透明覆盖层。
-  另测主界面「扫一扫」：配对链接 → 自动跳设备页配对；普通文本 → 结果面板复制/关闭；
+  另测主界面「扫一扫」：配对链接 → 自动跳设置页配对；普通文本 → 结果面板复制/关闭；
   未知 scheme 有说明。
 - 重启应用 / 切换 Wi-Fi / 飞行模式恢复后，「已配对设备」自动回到在线，不需要重输配对码。
 - 移除配对后，对方设备再请求应得 401；服务端 `app_meta` 的
