@@ -189,6 +189,14 @@
         <receiver
             android:name=".reminder.ReminderActionReceiver"
             android:exported="false" />
+        <!-- 每晚预告「设闹钟」的中转页：独立 taskAffinity，不带出主界面 -->
+        <activity
+            android:name=".reminder.AlarmClockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- 开机/应用更新后 AlarmManager 闹钟会被清掉：重新排定持久化里的提醒 -->
         <receiver
             android:name=".reminder.ReminderBootReceiver"
@@ -238,6 +246,8 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="tiramisu" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 每晚预告里按第一节课设系统闹钟：普通权限，安装即有 -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- 上课进度：安卓 16 显示为实时更新 -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- 上课自动静音：开关系统勿扰，另需用户在系统设置里允许 -->

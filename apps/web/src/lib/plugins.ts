@@ -255,6 +255,8 @@ export interface ReminderActionsPlugin {
     at: number;
     kind: ReminderKind;
     targetId?: string;
+    /** 只用于 `preview`：通知上给出「设闹钟」，点后按这一时刻设系统闹钟 */
+    alarmAt?: number;
   }): Promise<void>;
   /** 取消一条提醒：闹钟与已展示的通知一起清掉。 */
   cancel(options: { id: number }): Promise<void>;

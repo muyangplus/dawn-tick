@@ -58,6 +58,11 @@
     <string name="reminder_action_snooze">贪睡 %1$d 分钟</string>
     <string name="reminder_action_done">完成</string>
     <string name="reminder_action_mute">勿扰 %1$d 分钟</string>
+    <string name="reminder_action_alarm">设 %1$s 闹钟</string>
+    <string name="reminder_alarm_label">第一节课</string>
+    <string name="reminder_alarm_sent">已交给系统时钟：%1$s</string>
+    <string name="reminder_alarm_expired">闹钟时间已过</string>
+    <string name="reminder_alarm_failed">系统时钟打不开，请手动设闹钟</string>
     <string name="reminder_missing_schedule_fields">缺少 id / at / title</string>
     <string name="reminder_missing_id">缺少 id</string>
 

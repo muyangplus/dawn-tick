@@ -237,7 +237,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `schedule` | `id: number`、`title: string`、`body?: string`、`at: number`、`kind: string`、`targetId?: string` | 无（resolve 空） | `at` 是 epoch 毫秒；`kind` 决定动作集合（见下表）；同一 `id` 重复调用按最后一次覆盖 |
+| `schedule` | `id: number`、`title: string`、`body?: string`、`at: number`、`kind: string`、`targetId?: string`、`alarmAt?: number` | 无（resolve 空） | `at` 是 epoch 毫秒；`alarmAt` 只用于 `preview`，见下；`kind` 决定动作集合（见下表）；同一 `id` 重复调用按最后一次覆盖 |
 | `cancel` | `id: number` | 无（resolve 空） | 取消闹钟并清掉已展示的通知 |
 | `pending` | 无 | `reminders?: { id?: number; at?: number; snoozed?: boolean }[]` | 持久化里的全部提醒（含已展示、等待动作回传的）；前端按 `at > now` 过滤后与扫描结果对账。`snoozed` 为 true 时 `at` 是贪睡后的时刻，对账不撤销也不改回；旧记录缺省为 false，再次 `schedule` 同一 id 后清除 |
 | `requestPermissionInfo` | 无 | `notifications?: string`、`exactAlarm?: string` | 只报告不弹窗；取值 `granted` / `denied` |
@@ -250,6 +250,8 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 | `class`（课前提醒） | `snooze`、`mute` |
 | `todo` / `homework` / `exam` / `lab`（日程提醒） | `snooze`、`done`、`mute` |
 | `preview`（每晚预告） | 无；不进 Windows 托盘菜单 |
+
+`preview` 带 `alarmAt`（epoch 毫秒）且还没过时，通知上多一个「设闹钟」：由 `reminder/AlarmClockActivity.kt` 用 `ACTION_SET_ALARM` 交给系统时钟，不回传 JS。
 
 动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给 JS；进程重启后由前端 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），JS 负责写回 `events.done` 与维护勿扰窗口。
 

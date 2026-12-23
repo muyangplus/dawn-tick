@@ -102,6 +102,10 @@ export interface AppSettings {
   nightlyPreview: boolean;
   /** 每晚预告的时间（HH:MM，按显示时区） */
   nightlyPreviewTime: string;
+  /** 预告通知上给出「设闹钟」，按第一节课设系统闹钟（安卓） */
+  nightlyAlarm: boolean;
+  /** 闹钟比第一节课提前几分钟 */
+  nightlyAlarmMinutes: number;
   /** 上课自动静音：上课开启系统勿扰，下课恢复（安卓） */
   classMute: boolean;
   /** 不自动静音的课程 id */
@@ -192,6 +196,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quietHours: DEFAULT_QUIET_HOURS,
   nightlyPreview: false,
   nightlyPreviewTime: '21:00',
+  nightlyAlarm: false,
+  nightlyAlarmMinutes: 60,
   classMute: false,
   classMuteExcluded: [],
   classProgress: false,
@@ -353,6 +359,8 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   quietHours: { key: 'quiet_hours', parse: parseQuietHours, encode: encodeQuietHours, check: checkQuietHours },
   nightlyPreview: flag('nightly_preview'),
   nightlyPreviewTime: clock('nightly_preview_time', '每晚预告时间'),
+  nightlyAlarm: flag('nightly_alarm'),
+  nightlyAlarmMinutes: intRange('nightly_alarm_minutes', 0, 240, '闹钟提前分钟数需要在 0 到 240 之间'),
   classMute: flag('class_mute'),
   classMuteExcluded: idList('class_mute_excluded'),
   classProgress: flag('class_progress'),
