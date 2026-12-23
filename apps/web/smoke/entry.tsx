@@ -205,6 +205,7 @@ import { runExamImportCases } from './exam-import.tsx';
 import { runDailyRepeatCases } from './daily-repeat.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runQuickAddCases } from './quick-add.tsx';
+import { runMonthCalendarCases } from './month-calendar.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
 import { runUiStyleCases } from './ui-style.tsx';
@@ -9495,6 +9496,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);
+  await runMonthCalendarCases(check);
   await runNextSemesterCases(check);
   await runShareTargetCases(check);
   await runAiEventImageCases(check);
