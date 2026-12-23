@@ -1,11 +1,12 @@
 import { CalendarClock, MapPin, PencilLine, Plus, Trash2, User, X } from 'lucide-react';
-import { deleteCourse, deleteEvent, deleteSchedule, WEEKDAY_LABELS, type EventRow, type Storage } from '@dawn-tick/core';
+import { deleteCourse, deleteEvent, deleteSchedule, WEEKDAY_LABELS, type EventRow, type RemovedRow, type Storage } from '@dawn-tick/core';
 import type { CourseDetail, LessonCell } from '../data.ts';
 import { Button } from './ui/button.tsx';
 import { NoteText } from './note-text.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
-import { COUNT, DELETE, fail } from '../copy/common.ts';
+import { COUNT, DELETE_UNDOABLE, fail } from '../copy/common.ts';
 import { errorMessage } from '../lib/errors.ts';
+import { toastDeleted } from '../lib/undo-delete.ts';
 import { logWarn } from '../log.ts';
 import { adjustmentSummary } from '../screens/timetable/lesson-adjustment.ts';
 import { formatPeriodRange } from '../lib/format.ts';
@@ -62,14 +63,15 @@ export function LessonDetail({
       confirmLabel: lessonCopy.deleteAdjustConfirm,
     });
     if (!ok) return;
+    const removed: RemovedRow[] = [];
     try {
-      await deleteEvent(storage, event.id);
+      await deleteEvent(storage, event.id, { removed });
     } catch (cause: unknown) {
       logWarn('timetable', '删除调整失败', { eventId: event.id, error: errorMessage(cause) });
       toast.error(fail(lessonCopy.adjustDeleteWhat, errorMessage(cause)));
       return;
     }
-    toast.success(lessonCopy.adjustDeleted);
+    toastDeleted(lessonCopy.adjustDeleted, { storage, removed, onRestored: onChanged });
     onChanged();
     onClose();
   }
@@ -77,18 +79,19 @@ export function LessonDetail({
   async function removeSchedule(id: string, label: string): Promise<void> {
     const ok = await confirmAction({
       title: lessonCopy.deleteScheduleTitle,
-      description: DELETE(label),
+      description: DELETE_UNDOABLE(label),
       confirmLabel: lessonCopy.deleteScheduleConfirm,
     });
     if (!ok) return;
+    const removed: RemovedRow[] = [];
     try {
-      await deleteSchedule(storage, id);
+      await deleteSchedule(storage, id, { removed });
     } catch (cause: unknown) {
       logWarn('timetable', '删除排课失败', { scheduleId: id, error: errorMessage(cause) });
       toast.error(fail(lessonCopy.scheduleDeleteWhat, errorMessage(cause)));
       return;
     }
-    toast.success(lessonCopy.scheduleDeleted);
+    toastDeleted(lessonCopy.scheduleDeleted, { storage, removed, onRestored: onChanged });
     onChanged();
     onClose();
   }
@@ -96,21 +99,22 @@ export function LessonDetail({
   async function removeCourse(id: string, name: string): Promise<void> {
     const ok = await confirmAction({
       title: lessonCopy.deleteCourseTitle,
-      description: DELETE(name, [
+      description: DELETE_UNDOABLE(name, [
         `${lessonCopy.schedulesPart} ${COUNT('schedule', detail.schedules.length)}`,
         `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminders.length)}`,
       ]),
       confirmLabel: lessonCopy.deleteCourseConfirm,
     });
     if (!ok) return;
+    const removed: RemovedRow[] = [];
     try {
-      await deleteCourse(storage, id);
+      await deleteCourse(storage, id, { removed });
     } catch (cause: unknown) {
       logWarn('timetable', '删除课程失败', { courseId: id, error: errorMessage(cause) });
       toast.error(fail(lessonCopy.courseDeleteWhat, errorMessage(cause)));
       return;
     }
-    toast.success(lessonCopy.courseDeleted(name));
+    toastDeleted(lessonCopy.courseDeleted(name), { storage, removed, onRestored: onChanged });
     onChanged();
     onClose();
   }
