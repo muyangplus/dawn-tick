@@ -79,6 +79,9 @@ export const SYSTEM_CALENDAR_META_KEY = 'system_calendar_v1';
 /** 空闲时间对比：同学的课表分享文件。只存本机，不进备份与同步。 */
 export const FREE_TIME_PEERS_META_KEY = 'free_time_peers_v1';
 
+/** 「新建下学期」提示：点了「不再提示」的学期 id。只存本机，不进备份与同步。 */
+export const NEXT_SEMESTER_DISMISSED_META_KEY = 'next_semester_dismissed';
+
 /** 库内 JSON 快照：正文键为 `backup:<createdAt>`，列表索引见下。 */
 export const SNAPSHOT_META_PREFIX = 'backup:';
 /** 快照列表的轻量索引 `{ id, createdAt, bytes }[]`：列表只读它，不再读快照正文。 */
@@ -124,6 +127,7 @@ export const APP_META_KEYS: readonly string[] = [
     MCP_SERVERS_META_KEY,
     SYSTEM_CALENDAR_META_KEY,
     FREE_TIME_PEERS_META_KEY,
+    NEXT_SEMESTER_DISMISSED_META_KEY,
   ]),
 ];
 

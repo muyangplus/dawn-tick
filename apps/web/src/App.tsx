@@ -21,6 +21,7 @@ import { ShortcutsDialog } from './components/shortcuts-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
 import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
+import { NextSemesterBar } from './components/next-semester-bar.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
@@ -49,6 +50,8 @@ import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloa
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
+import { useTrayTooltip } from './app/use-tray-tooltip.ts';
+import { useWidgetTodos } from './app/use-widget-todos.ts';
 import { hasClassMode } from './lib/capabilities.ts';
 import { useUpdateBadge } from './lib/update-badge.ts';
 import { fail } from './copy/common.ts';
@@ -128,6 +131,8 @@ export function App() {
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   useClassSessions(data, settings, session.fallback);
+  useTrayTooltip(data);
+  useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
@@ -582,8 +587,19 @@ export function App() {
           </div>
         )}
         {/* 切页时只藏不卸载：「稍后」要在这次运行里一直有效 */}
-        <div className="empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
+        <div className="flex flex-col gap-2 empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
           <MakeupPromptBar storage={screenStorage} data={data} onChanged={session.refresh} />
+          <NextSemesterBar
+            storage={screenStorage}
+            userId={USER_ID}
+            settings={settings}
+            data={data}
+            onCreated={() => {
+              session.backToToday();
+              // 等数据换到新学期再开导入，否则会写进旧学期
+              void session.reload(storage, settings, null).then(actions.openImport);
+            }}
+          />
         </div>
         <main
           className={cn(

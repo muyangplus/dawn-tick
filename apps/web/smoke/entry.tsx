@@ -204,6 +204,7 @@ import { runCourseEventCases } from './course-events.tsx';
 import { runExamImportCases } from './exam-import.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runQuickAddCases } from './quick-add.tsx';
+import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
@@ -666,7 +667,12 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
         view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${remindersCopy.nightlySwitch}"]`);
       const time = (): HTMLInputElement | null =>
         view.container.querySelector<HTMLInputElement>(`input[aria-label="${remindersCopy.nightlyTimeLabel}"]`);
+      const alarm = (): HTMLElement | null =>
+        view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${remindersCopy.alarmSwitch}"]`);
+      const lead = (): HTMLInputElement | null =>
+        view.container.querySelector<HTMLInputElement>(`input[aria-label="${remindersCopy.alarmLeadLabel}"]`);
       const off = toggle()?.getAttribute('aria-checked') === 'false' && time() === null;
+      const alarmBefore = alarm() !== null;
       const described = (view.container.textContent ?? '').includes(note);
       toggle()?.click();
       await flush(4);
@@ -684,8 +690,25 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
           JSON.stringify(patches) === JSON.stringify([{ nightlyPreview: true }, { nightlyPreviewTime: '22:15' }]),
         `默认关=${off} 说明=${described} 初始=${initial} 写入=${JSON.stringify(patches)}`,
       );
+      const alarmAfter = alarm() !== null;
+      check(
+        `${name} 提醒设置：「设闹钟」开关${name === '安卓' ? '开启预告后才出现' : '不出现'}`,
+        !alarmBefore && alarmAfter === (name === '安卓'),
+        `开启前=${alarmBefore} 开启后=${alarmAfter}`,
+      );
+      if (name === '安卓') {
+        const leadBefore = lead() !== null;
+        alarm()?.click();
+        await flush(4);
+        check(
+          '安卓提醒设置：打开「设闹钟」后可改提前分钟，默认 60',
+          !leadBefore && lead()?.value === '60' && patches.at(-1)?.nightlyAlarm === true,
+          `打开前=${leadBefore} 初始=${lead()?.value ?? '(无)'}`,
+        );
+      }
       toggle()?.click();
       await flush(4);
+      check(`${name} 提醒设置：关掉每晚预告后收起「设闹钟」`, alarm() === null && lead() === null, '');
       check(`${name} 提醒设置：关掉每晚预告后收起时间`, time() === null && patches.at(-1)?.nightlyPreview === false, '');
       view.root.unmount();
     } finally {
@@ -1300,7 +1323,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const confirmText = document.body.textContent ?? '';
   check(
     '删除排课先弹确认并说明后果',
-    confirmText.includes('将删除') && confirmText.includes('不可撤销'),
+    confirmText.includes('将删除') && confirmText.includes('8 秒内可撤销'),
     confirmText.slice(-80),
   );
   if (clickByText(document.body, '取消')) await flush(8);
@@ -3853,7 +3876,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   check(
     '手机端小组件清单与引导只在 Android 出现',
-    MOBILE_WIDGETS.length === 4 &&
+    MOBILE_WIDGETS.map((item) => item.id).join() === 'next,today,week,exam,todo' &&
       MOBILE_WIDGETS.every((item) => item.size.length > 0 && item.description.length > 0) &&
       hasMobileWidgets() === false &&
       view.container.querySelector('[data-role="mobile-widget-guide"]') === null &&
@@ -7224,6 +7247,24 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       ),
       '',
     );
+    // 点提示里的「撤销」条目回到时间线；随后再删一次，后面的用例仍从已删除的状态开始
+    const deletedRow = (): HTMLElement | undefined =>
+      [...todoApp.container.querySelectorAll<HTMLElement>('[data-role="timeline-event"]')].find((node) =>
+        (node.getAttribute('aria-label') ?? '').includes(eventTitle),
+      );
+    const deletedToast = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find((item) =>
+      (item.textContent ?? '').includes(`已删除「${eventTitle}」`),
+    );
+    const undone = deletedToast !== undefined && clickByText(deletedToast, '撤销');
+    const restored = await waitFor(() => deletedRow() !== undefined);
+    check('点「撤销」后条目回到时间线', undone && restored, `按钮=${undone} 恢复=${restored}`);
+    deletedRow()?.click();
+    await flush(8);
+    document.querySelector<HTMLElement>('[aria-label^="删除条目 "]')?.click();
+    await flush(8);
+    if (clickByText(document.body, '确认删除')) await flush(20);
+    check('撤销后可以再次删除', deletedRow() === undefined, '');
+    toast.dismiss();
     todoApp.root.unmount();
   }
 
@@ -9450,6 +9491,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);
+  await runNextSemesterCases(check);
   await runShareTargetCases(check);
   await runAiEventImageCases(check);
   await runQuickAddCases(check);

@@ -1,4 +1,4 @@
-import { DELETE, fail } from './common.ts';
+import { DELETE_UNDOABLE, fail } from './common.ts';
 
 /** 待办表单：添加与详情编辑共用（日程 / 作业 / 考试 / 实验）。 */
 export const todoFormCopy = {
@@ -36,7 +36,7 @@ export const todoFormCopy = {
   saveFailed: (reason: string) => fail('保存', reason, '请重试'),
   deleteTitle: '删除待办',
   deleteDescription: (title: string, repeating: boolean) =>
-    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
+    DELETE_UNDOABLE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
   deleting: '正在删除…',
   deleted: (title: string) => `已删除「${title}」`,

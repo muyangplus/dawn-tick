@@ -7,18 +7,23 @@ import {
   createCourse,
   createSchedule,
   createSemester,
+  expandRepeats,
   validatedStorage,
+  weeksToMask,
+  type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
 import { semesterRow } from '@dawn-tick/core/testing';
 import {
   WIDGET_SNAPSHOT_KEY,
+  WIDGET_TODO_LIMIT,
   WIDGET_TRANSPARENT_ALPHA,
   buildWidgetColors,
   buildWidgetSnapshot,
   buildWidgetSurface,
   withAlpha,
   writeWidgetSnapshot,
+  type WidgetTodo,
 } from '../src/widget-snapshot.ts';
 import { PRESETS } from '../src/design/tokens.ts';
 import { loadAppData, type LessonCell } from '../src/data.ts';
@@ -448,4 +453,124 @@ test('写入的快照按真实课表分出本周与下一周，学期最后一�
   };
   assert.deepEqual(await written('2026-09-23T12:00:00+08:00', '2026-09-21', '2026-09-28'), [['第三周课'], 4, ['第四周课']]);
   assert.deepEqual(await written('2026-09-30T12:00:00+08:00', '2026-09-28', '2026-10-05'), [['第四周课'], 5, []]);
+});
+
+/* ---------- 待办小组件 ---------- */
+
+/** 2026-10-13（周二）10:30，课表时区 */
+const TODO_NOW = Date.parse('2026-10-13T10:30:00+08:00');
+const HOUR = 3_600_000;
+
+const todosOf = (rows: EventRow[], now = TODO_NOW, repeats = new Map<string, EventRow>()): WidgetTodo[] =>
+  buildWidgetSnapshot(appData({ todos: rows, repeats }), DEFAULT_SETTINGS, now).todos;
+
+const ids = (todos: readonly WidgetTodo[]): string[] => todos.map((item) => item.id);
+
+test('待办快照：没有待办时为空列表', () => {
+  assert.deepEqual(todosOf([]), []);
+});
+
+test('待办快照：已完成与到点自动完成的不列，过期需手动确认的留着', () => {
+  const past = TODO_NOW - HOUR;
+  const rows = [
+    eventRowOf({ id: 'done', done: 1 }),
+    eventRowOf({ id: 'past', type: 'homework', due_at: past }),
+    eventRowOf({ id: 'past-manual', type: 'homework', due_at: past, manual_done: 1 }),
+    eventRowOf({ id: 'past-manual-done', type: 'homework', due_at: past, manual_done: 1, done: 1 }),
+    eventRowOf({ id: 'running', start_at: past, end_at: TODO_NOW + HOUR }),
+    eventRowOf({ id: 'future', type: 'homework', due_at: TODO_NOW + 2 * HOUR }),
+  ];
+  assert.deepEqual(ids(todosOf(rows)), ['past-manual', 'running', 'future']);
+});
+
+test('待办快照：截止那一刻起算到点', () => {
+  const row = eventRowOf({ id: 'hw', type: 'homework', due_at: TODO_NOW });
+  assert.deepEqual(ids(todosOf([row], TODO_NOW - 1)), ['hw']);
+  assert.deepEqual(ids(todosOf([row], TODO_NOW)), []);
+});
+
+test('待办快照：时刻取开始，没有开始取截止；到点消失与标为已过期二选一', () => {
+  const start = TODO_NOW + HOUR;
+  const end = TODO_NOW + 2 * HOUR;
+  const times = (overrides: Partial<EventRow>): number[] => {
+    const [item] = todosOf([eventRowOf({ id: 'x', ...overrides })]);
+    assert.ok(item);
+    return [item.at, item.overdueAt, item.hideAt];
+  };
+  assert.deepEqual(times({ start_at: start, end_at: end }), [start, 0, end]);
+  assert.deepEqual(times({ start_at: start, end_at: end, manual_done: 1 }), [start, end, 0]);
+  // 作业只有截止，开始时刻不当作开始
+  assert.deepEqual(times({ type: 'homework', start_at: start, due_at: end }), [end, 0, end]);
+  assert.deepEqual(times({ type: 'homework', due_at: end, manual_done: 1 }), [end, end, 0]);
+  assert.deepEqual(times({ due_at: end }), [end, 0, end]);
+  // 只填一个时刻：到点不消失，也不算过期
+  assert.deepEqual(times({ start_at: start, due_at: start }), [start, 0, 0]);
+  assert.deepEqual(times({ start_at: start, due_at: start, manual_done: 1 }), [start, 0, 0]);
+  assert.deepEqual(times({ on_date: '2026-10-14' }), [0, 0, 0]);
+});
+
+test('待办快照：字段取自条目，没有日期为空串，没定时间的考试也在', () => {
+  assert.deepEqual(
+    todosOf([
+      eventRowOf({ id: 'exam', type: 'exam', title: '待定考试', on_date: '2026-10-20' }),
+      eventRowOf({ id: 'memo', title: '买书' }),
+    ]),
+    [
+      { id: 'exam', date: '2026-10-20', title: '待定考试', repeats: false, at: 0, overdueAt: 0, hideAt: 0 },
+      { id: 'memo', date: '', title: '买书', repeats: false, at: 0, overdueAt: 0, hideAt: 0 },
+    ],
+  );
+});
+
+test('待办快照：按时间升序，只有日期的按课表时区当天零点排，没有时间的在最后且保持原顺序', () => {
+  const at = (text: string): number => Date.parse(`${text}+08:00`);
+  const rows = [
+    eventRowOf({ id: 'none-1' }),
+    eventRowOf({ id: 'late', start_at: at('2026-10-15T00:01:00') }),
+    eventRowOf({ id: 'day', on_date: '2026-10-15' }),
+    eventRowOf({ id: 'none-2' }),
+    eventRowOf({ id: 'before', type: 'homework', due_at: at('2026-10-14T23:59:00') }),
+    eventRowOf({ id: 'overdue', type: 'homework', due_at: at('2026-10-10T08:00:00'), manual_done: 1 }),
+  ];
+  assert.deepEqual(ids(todosOf(rows)), ['overdue', 'before', 'day', 'late', 'none-1', 'none-2']);
+});
+
+test('待办快照：重复条目过期未完成的都留，未到期的只列最近一次，id 相同而日期不同', () => {
+  const due = Date.parse('2026-10-01T20:00:00+08:00');
+  const semester = semesterRow({ start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow;
+  const weekly = (overrides: Partial<EventRow>): WidgetTodo[] => {
+    const row = eventRowOf({
+      id: 'hw',
+      type: 'homework',
+      title: '周报',
+      on_date: '2026-10-01',
+      due_at: due,
+      weeks_mask: weeksToMask([4, 5, 6, 7]),
+      as_day_of_week: 4,
+      done_mask: 0,
+      ...overrides,
+    });
+    return todosOf(expandRepeats([row], semester, 'Asia/Shanghai'), TODO_NOW, new Map([['hw', row]]));
+  };
+  const manual = weekly({ manual_done: 1 });
+  assert.deepEqual(ids(manual), ['hw', 'hw', 'hw']);
+  assert.deepEqual(manual.map((item) => item.date), ['2026-10-01', '2026-10-08', '2026-10-15']);
+  assert.ok(manual.every((item) => item.repeats));
+  assert.deepEqual(manual.map((item) => item.overdueAt), manual.map((item) => item.at));
+  assert.equal(manual[2]?.at, Date.parse('2026-10-15T20:00:00+08:00'));
+  // 自动完成的只剩最近一次；这一次勾完后换成下一周
+  assert.deepEqual(weekly({}).map((item) => item.date), ['2026-10-15']);
+  assert.deepEqual(weekly({ done_mask: weeksToMask([6]) }).map((item) => item.date), ['2026-10-22']);
+});
+
+test('待办快照：排序后取前 50 条', () => {
+  assert.equal(WIDGET_TODO_LIMIT, 50);
+  const rows = Array.from({ length: WIDGET_TODO_LIMIT + 1 }, (_, index) =>
+    eventRowOf({ id: `e-${index}`, start_at: TODO_NOW + (WIDGET_TODO_LIMIT + 1 - index) * HOUR }),
+  );
+  const todos = todosOf(rows);
+  assert.equal(todos.length, WIDGET_TODO_LIMIT);
+  // 去掉的是时间最晚的 e-0
+  assert.equal(todos[0]?.id, `e-${WIDGET_TODO_LIMIT}`);
+  assert.equal(todos.at(-1)?.id, 'e-1');
 });

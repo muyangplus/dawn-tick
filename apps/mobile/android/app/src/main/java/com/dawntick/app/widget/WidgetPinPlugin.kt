@@ -19,12 +19,13 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 
-/** 桌面小组件的四种尺寸，与 AndroidManifest 里注册的 receiver 一一对应。 */
+/** 桌面小组件的五种样式，与 AndroidManifest 里注册的 receiver 一一对应。 */
 private val WIDGET_PROVIDERS = mapOf(
     "next" to NextLessonWidget::class.java,
     "today" to TodayWidget::class.java,
     "week" to WeekOverviewWidget::class.java,
     "exam" to ExamCountdownWidget::class.java,
+    "todo" to TodoWidget::class.java,
 )
 
 /** 等系统确认添加的最长时间：超过就按「没收到确认」处理，再去查一次数量兜底。 */

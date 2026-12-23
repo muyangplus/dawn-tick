@@ -13,6 +13,7 @@ import {
   updateEvent,
   weeksToMask,
   type EventRow,
+  type RemovedRow,
   type SemesterRow,
   type Storage,
   type TimeSlotRow,
@@ -21,6 +22,7 @@ import { logDebug, logError, logInfo } from '../log.ts';
 import { useBusyAction } from '../lib/busy.ts';
 import { periodClockOf } from '../lib/period-clock.ts';
 import { errorMessage } from '../lib/errors.ts';
+import { toastDeleted } from '../lib/undo-delete.ts';
 import { confirmAction } from '../components/ui/confirm-dialog.tsx';
 import { reviewPlanCopy } from '../copy/review-plan.ts';
 import { examImportCopy } from '../copy/exam-import.ts';
@@ -348,7 +350,7 @@ export function TodoForm({
     }
   }
 
-  /** 删除当前待办：详情页 footer 的 danger 入口，确认后硬删并关闭。 */
+  /** 删除当前待办：详情页 footer 的 danger 入口，确认后删除并关闭。 */
   async function remove(): Promise<void> {
     if (editing === null) return;
     const target = editing;
@@ -361,9 +363,10 @@ export function TodoForm({
     if (!ok) return;
     await run(todoFormCopy.deleting, async () => {
       try {
-        await deleteEvent(storage, target.id);
+        const removed: RemovedRow[] = [];
+        await deleteEvent(storage, target.id, { removed });
         logInfo('todo', '已删除待办', { id: target.id, kind: current });
-        toast.success(todoFormCopy.deleted(name));
+        toastDeleted(todoFormCopy.deleted(name), { storage, removed, onRestored: onCreated });
         onCreated();
         onOpenChange(false);
       } catch (cause: unknown) {

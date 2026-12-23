@@ -33,6 +33,31 @@ object WidgetText {
         append(title)
     }
 
+    /** 待办行：今天 23:00 高数习题；12月20日 报告；没有时间的只有标题。过期的前面加「已过期」。 */
+    fun todoLine(context: Context, todo: WidgetTodo, zone: TimeZone, now: Long): String {
+        val date = if (todo.at > 0) WidgetClock.dateOf(todo.at, zone) else todo.date
+        return listOf(
+            if (isOverdue(todo, now)) context.getString(R.string.widget_todo_overdue) else "",
+            dayText(context, date, zone, now),
+            if (todo.at > 0) timeText(todo.at, 0L, zone) else "",
+            todo.title,
+        ).filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    fun isOverdue(todo: WidgetTodo, now: Long): Boolean = todo.overdueAt in 1..now
+
+    /** `YYYY-MM-DD` 写成今天、明天或「12月20日」。 */
+    private fun dayText(context: Context, date: String, zone: TimeZone, now: Long): String {
+        val parts = date.split("-").mapNotNull { it.toIntOrNull() }
+        return when {
+            parts.size != 3 -> ""
+            date == WidgetClock.dateOf(now, zone) -> context.getString(R.string.widget_exam_today)
+            date == WidgetClock.dateOf(WidgetClock.nextMidnight(now, zone), zone) ->
+                context.getString(R.string.widget_tomorrow)
+            else -> context.getString(R.string.widget_month_day, parts[1], parts[2])
+        }
+    }
+
     private fun timeText(startsAt: Long, endsAt: Long, zone: TimeZone): String = buildString {
         val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = zone }
         append(timeFormat.format(Date(startsAt)))

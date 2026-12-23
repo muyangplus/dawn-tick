@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
-import { supportsNightlyPreview } from '../lib/capabilities.ts';
+import { canSetSystemAlarm, supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
@@ -154,6 +154,7 @@ export function useAppSession(): AppSession {
     minutes: settings.classReminderMinutes,
     quietHours: settings.quietHours,
     ...(settings.nightlyPreview && supportsNightlyPreview() ? { nightlyPreviewTime: settings.nightlyPreviewTime } : {}),
+    ...(settings.nightlyAlarm && canSetSystemAlarm() ? { nightlyAlarmMinutes: settings.nightlyAlarmMinutes } : {}),
   });
 
   /** 每次载入的序号：连点翻页、改设置与窗口 effect 交错时，只采用最后一次发起的结果 */
@@ -304,9 +305,12 @@ export function useAppSession(): AppSession {
     [storage, reload, windowStart, guardWrite],
   );
 
+  /** 删除提示里的「撤销」过几秒才点：按当时的设置与窗口刷新，不跳回删除时的那一周 */
+  const latest = useRef({ settings, windowStart });
+  latest.current = { settings, windowStart };
   const refresh = useCallback(() => {
-    void reload(storage, settings, windowStart);
-  }, [reload, storage, settings, windowStart]);
+    void reload(storage, latest.current.settings, latest.current.windowStart);
+  }, [reload, storage]);
 
   const reloadSettings = useCallback(async (): Promise<void> => {
     if (storage === null) return;
