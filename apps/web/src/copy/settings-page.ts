@@ -29,7 +29,7 @@ export const settingsPageCopy = {
 
 export const settingsSummaryCopy = {
   themeMode: { system: '跟随系统', light: '浅色', dark: '深色' },
-  todoSort: { start: '按开始时间', type: '按类型' },
+  todoSort: { start: '按开始时间', type: '按类型', priority: '按优先级' },
   widgetVariantShort: {
     bar: '条形',
     today: '今日课表',

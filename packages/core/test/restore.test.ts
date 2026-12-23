@@ -168,6 +168,17 @@ test('撤销只恢复这一次删掉的行，更早删除的保持删除', async
   assert.ok(await isDeleted(storage, 'events', 'grandchild-1'));
 });
 
+test('重复删除同一门课：第二次没有删掉任何行，撤销清单为空', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  await deleteCourse(storage, 'c-1', at(DELETE_AT));
+  const before = await dump(storage);
+  const removed: RemovedRow[] = [];
+  await deleteCourse(storage, 'c-1', { ...at(UNDO_AT), removed });
+  assert.deepEqual(removed, []);
+  assert.deepEqual(await dump(storage), before, '已删除的行不再改写');
+});
+
 test('撤销删除作业：步骤与各次提醒一并恢复', async () => {
   const storage = await seeded();
   await createEvent(

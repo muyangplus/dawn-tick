@@ -214,9 +214,9 @@ test('007 迁移保留提醒并放宽到 7 天，索引仍在', async () => {
   assert.equal((await db.all('SELECT id FROM reminders')).length, 0, '删除用户仍级联删除提醒');
 });
 
-test('版本号被改小也不重放：007 与 008 的库都直接补到最新', async () => {
+test('版本号被改小也不重放：007 到 009 的库都直接补到最新', async () => {
   const list = migrations();
-  for (const id of ['007_reminder_advance', '008_weekly_done']) {
+  for (const id of ['007_reminder_advance', '008_weekly_done', '009_event_repeat']) {
     const db = openNodeSqlite(':memory:');
     await migrate(db, list.filter((item) => item.id <= id));
     assert.equal(await probeSchemaVersion(db), id);
@@ -246,14 +246,14 @@ async function before008(): Promise<SqlDriver> {
   return db;
 }
 
-test('008 迁移：旧条目逐列保留，done_mask 补 0，提醒不动', async () => {
+test('008 起的迁移：旧条目逐列保留，新列补默认值，提醒不动', async () => {
   const db = await before008();
   const events = await db.all<Record<string, unknown>>('SELECT * FROM events ORDER BY id');
   const reminders = await db.all('SELECT * FROM reminders');
   assert.equal(await migrate(db, migrations()), LATEST);
   assert.deepEqual(
     (await db.all<Record<string, unknown>>('SELECT * FROM events ORDER BY id')).map((row) => ({ ...row })),
-    events.map((row) => ({ ...row, done_mask: 0 })),
+    events.map((row) => ({ ...row, done_mask: 0, repeat_freq: null, repeat_until: null, done_dates: '', skip_dates: '' })),
   );
   assert.deepEqual(await db.all('SELECT * FROM reminders'), reminders);
   assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
@@ -297,4 +297,43 @@ test('008 迁移：作业可带周次，待办与考试仍不行，done_mask 不
   await assert.rejects(weekly('todo', 'todo'));
   await assert.rejects(weekly('exam', 'exam'));
   await assert.rejects(weekly('negative', 'homework', { done_mask: -1 }));
+});
+
+/** 停在 008 的库：在 008 之前的样例上再加两周只完成一周的作业、待办优先级与已删除的日程。 */
+async function before009(): Promise<SqlDriver> {
+  const list = migrations();
+  const db = await before008();
+  await migrate(db, list.slice(0, list.findIndex((item) => item.id === '009_event_repeat')));
+  const put = (row: object): Promise<void> => insertSql(db, 'events', row as Record<string, SqlValue>);
+  await put({ ...eventRow('weekly', 'homework', { on_date: '2026-09-10', weeks_mask: 3, as_day_of_week: 4 }), done_mask: 1 });
+  await put(eventRow('prio', 'todo', { priority: 2, start_time: '08:00', end_time: '09:00', all_day: 1, manual_done: 1 }));
+  await put(eventRow('gone', 'temp', { start_at: 5, end_at: 6, deleted_at: 7 }));
+  return db;
+}
+
+test('009 迁移：旧条目逐列保留，重复列补默认值，提醒与外键不受影响', async () => {
+  const db = await before009();
+  const read = async () => (await db.all<Record<string, unknown>>('SELECT * FROM events ORDER BY id')).map((row) => ({ ...row }));
+  const events = await read();
+  const reminders = await db.all('SELECT * FROM reminders');
+  assert.equal(events.length, 8);
+  assert.equal(await migrate(db, migrations()), LATEST);
+  assert.deepEqual(await read(), events.map((row) => ({ ...row, repeat_freq: null, repeat_until: null, done_dates: '', skip_dates: '' })));
+  assert.deepEqual(await db.all('SELECT * FROM reminders'), reminders);
+  assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
+  assert.ok(!(await tableNames(db)).some((name) => name.includes('legacy')));
+  await db.run("DELETE FROM events WHERE id = 'hw'");
+  assert.equal(await db.get("SELECT id FROM events WHERE id = 'step'"), undefined, '删作业仍带走步骤');
+});
+
+test('009 迁移：之后日程可带优先级与重复，作业仍不能按日期重复', async () => {
+  const db = await before009();
+  const put = (id: string, type: 'temp' | 'homework', extra: object): Promise<void> =>
+    insertSql(db, 'events', { ...eventRow(id, type, { on_date: '2026-09-10' }), ...extra } as Record<string, SqlValue>);
+  const rule = { repeat_freq: 'day', repeat_until: '2026-09-12' };
+  await assert.rejects(put('early', 'temp', { priority: 1 }), '迁移前日程不能带优先级');
+  await migrate(db, migrations());
+  await put('ok', 'temp', { priority: 1, ...rule });
+  await assert.rejects(put('hw-daily', 'homework', rule));
+  await assert.rejects(put('half', 'temp', { repeat_freq: 'day' }));
 });

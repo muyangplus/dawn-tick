@@ -3,8 +3,15 @@ import { UniqueIndex, validateRow } from './validation.ts';
 import { EXPORT_EXCLUDED_KEYS, SETTING_META_KEYS } from './settings.ts';
 
 export const BACKUP_FORMAT = 'dawn-tick-backup';
-/** 2：作业可带重复周次，重复条目带按周完成（done_mask）；旧版应用读不了，直接拒绝而不是漏掉条目。 */
-export const BACKUP_VERSION = 2;
+/**
+ * 2：作业可带重复周次，重复条目带按周完成（done_mask）。
+ * 3：日程可按日期重复，优先级放宽到各类条目。
+ * 旧版应用读不了新格式，直接拒绝而不是漏掉条目。
+ */
+export const BACKUP_VERSION = 3;
+
+/** 旧版备份里没有的条目列及其默认值；补上，免得 SQLite 留着本机的旧值。 */
+const EVENT_DEFAULTS = { done_mask: 0, repeat_freq: null, repeat_until: null, done_dates: '', skip_dates: '' } as const;
 
 /**
  * 参与备份的设置项：由 settings.ts 的键清单派生。
@@ -365,8 +372,7 @@ export async function importBackup(
       if (store === 'semesters' && (row['is_active'] === 0 || row['is_active'] === 1)) {
         row = { ...row, is_active: localActive.has(id) ? 1 : 0 };
       }
-      // 旧版备份没有这一列；补成未完成，免得 SQLite 留着本机的旧值
-      if (store === 'events' && row['done_mask'] === undefined) row = { ...row, done_mask: 0 };
+      if (store === 'events') row = { ...EVENT_DEFAULTS, ...row };
       const existing = existingById.get(id);
       if (existing !== undefined) {
         if (mode === 'skip') {

@@ -175,6 +175,13 @@ test('update_settings 接受布尔、枚举与整数范围内的值', async () =
   assert.equal(action('update_settings').risk, 'write');
 });
 
+test('update_settings 的 todoSort 接受按优先级', async () => {
+  const host = fakeHost();
+  assert.deepEqual(await parse('update_settings', { todoSort: 'priority' }, host), { todoSort: 'priority' });
+  assert.ok((await previewOf('update_settings', { todoSort: 'priority' }, host)).includes('start → priority'));
+  await assert.rejects(parse('update_settings', { todoSort: 'title' }, host), argError(/start \/ type \/ priority/));
+});
+
 test('update_settings 的 receiveBeta 接受 true / false / null', async () => {
   assert.deepEqual(await parse('update_settings', { receiveBeta: true }, fakeHost()), { receiveBeta: true });
   assert.deepEqual(await parse('update_settings', { receiveBeta: false }, fakeHost()), { receiveBeta: false });

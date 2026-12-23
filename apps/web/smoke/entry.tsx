@@ -201,6 +201,7 @@ import { runAiEventImageCases } from './ai-event-image.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
+import { runDailyRepeatCases } from './daily-repeat.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
@@ -3421,10 +3422,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(10);
   const sortOptions = [...document.querySelectorAll('[role="option"]')].map((item) => (item.textContent ?? '').trim());
   check(
-    '待办排序可选按开始时间与按类型',
+    '待办排序可选按开始时间、按类型与按优先级',
     sortTrigger !== null &&
       sortOptions.some((item) => item.includes('按开始时间')) &&
-      sortOptions.some((item) => item.includes('按类型')),
+      sortOptions.some((item) => item.includes('按类型')) &&
+      sortOptions.some((item) => item.includes('按优先级')),
     sortOptions.join(' / ') || '(无候选)',
   );
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -9486,6 +9488,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runRegressions(check);
   await runCourseEventCases(check);
   await runWeeklyHomeworkCases(check);
+  await runDailyRepeatCases(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);

@@ -159,6 +159,9 @@ function fieldsOf(overrides: Partial<EventDraftFields> = {}): EventDraftFields {
     periodEnd: null,
     weeks: null,
     dayOfWeek: null,
+    priority: null,
+    repeatFreq: null,
+    repeatUntil: null,
     ...overrides,
   };
 }
@@ -185,8 +188,24 @@ test('eventColumnsOf：未关联的待办写成 temp，不带截止、地点与�
     weeks_mask: null,
     as_day_of_week: null,
     nature: null,
+    priority: null,
+    repeat_freq: null,
+    repeat_until: null,
     show_in_timetable: 0,
   });
+});
+
+test('eventColumnsOf：重复只写给待办，优先级各类型都写', () => {
+  const rule = { repeatFreq: 'week', repeatUntil: '2026-06-30', priority: 2 } as const;
+  const pick = (overrides: Partial<EventDraftFields>) => {
+    const columns = eventColumnsOf(fieldsOf({ ...rule, ...overrides }), 'sem-1', TIME_ZONE);
+    return [columns['type'], columns['repeat_freq'], columns['repeat_until'], columns['priority']];
+  };
+  assert.deepEqual(pick({}), ['temp', 'week', '2026-06-30', 2]);
+  assert.deepEqual(pick({ courseId: 'c-1' }), ['todo', 'week', '2026-06-30', 2]);
+  assert.deepEqual(pick({ kind: 'homework' }), ['homework', null, null, 2]);
+  assert.deepEqual(pick({ kind: 'exam' }), ['exam', null, null, 2]);
+  assert.deepEqual(pick({ kind: 'lab', periodStart: 1 }), ['lab', null, null, 2]);
 });
 
 test('eventColumnsOf：关联课程的待办为 todo，自定义时间时截止取结束时刻', () => {
@@ -441,6 +460,43 @@ test('create_event：待办与考试给了周次也只有一次', async () => {
     const row = await createOne(seeded, { kind, title: kind, date: '2026-03-11', weeks: [3, 5] });
     assert.deepEqual([row.weeks_mask, row.as_day_of_week, row.on_date], [null, null, '2026-03-11']);
   }
+});
+
+test('create_event：待办按日期重复，默认到学期最后一天，预览写明重复与优先级', async () => {
+  const seeded = await seed();
+  const args = { kind: 'todo', title: '晨跑', date: '2026-03-10', time: '07:00', repeat: 'day', priority: 1 };
+  const { preview } = await call(seeded.context, 'create_event', args);
+  assert.match(preview, /每天重复到 2026-07-19/);
+  assert.match(preview, /优先级高/);
+  const row = await onlyEvent(seeded.storage);
+  assert.deepEqual(
+    [row.type, row.on_date, row.repeat_freq, row.repeat_until, row.priority, row.weeks_mask, row.done_dates, row.skip_dates],
+    ['temp', '2026-03-10', 'day', '2026-07-19', 1, null, '', ''],
+  );
+  assert.deepEqual(await loadEventAdvances(seeded.storage, row.id), [30]);
+  const monthly = await call(seeded.context, 'create_event', { ...args, repeat: 'month', repeatUntil: '2027-03-10', priority: 0 });
+  assert.match(monthly.preview, /每月重复到 2027-03-10/);
+  assert.doesNotMatch(monthly.preview, /优先级/);
+});
+
+test('create_event：不重复时不写截止，作业、考试与实验可带优先级', async () => {
+  const seeded = await seed();
+  const base = { title: '条目', date: '2026-03-10', priority: 3 };
+  for (const [kind, extra] of [['todo', { repeat: 'none', repeatUntil: '2026-04-01' }], ['homework', {}], ['exam', {}], ['lab', { periodStart: 1 }]] as const) {
+    const row = await createOne(seeded, { ...base, kind, ...extra });
+    assert.deepEqual([row.repeat_freq, row.repeat_until, row.priority], [null, null, 3], kind);
+  }
+});
+
+test('create_event：重复与优先级的参数校验', async () => {
+  const { context } = await seed();
+  const base = { kind: 'todo', title: '晨跑', date: '2026-03-10', repeat: 'day' };
+  await rejectsArg(context, 'create_event', { ...base, repeat: 'year' }, /参数 repeat 只能是/);
+  await rejectsArg(context, 'create_event', { ...base, repeatUntil: '2026-03-09' }, 'repeatUntil 不能早于 date');
+  await rejectsArg(context, 'create_event', { ...base, repeatUntil: '2028-03-11' }, 'repeatUntil 最多到首次日期后两年');
+  await rejectsArg(context, 'create_event', { ...base, kind: 'homework' }, 'repeat 只用于待办，作业与实验用 weeks');
+  await rejectsArg(context, 'create_event', { ...base, priority: 4 }, /priority/);
+  assert.equal((await liveEvents(context.storage)).length, 0);
 });
 
 test('create_event：advanceMinutes 为 -1 不提醒，0 为准时提醒', async () => {
@@ -704,6 +760,47 @@ test('update_event：作业改为重复、增减周次与取消重复时保留�
   await setEventDone(seeded.storage, id, true, '2026-03-18');
   await call(seeded.context, 'update_event', { id, weeks: [] });
   assert.deepEqual(await state(), ['2026-03-18', null, 1, 0]);
+});
+
+test('update_event：待办改为重复、改截止与取消重复时保留各次的完成状态', async () => {
+  const seeded = await seed();
+  const { id } = await createOne(seeded, { kind: 'todo', title: '晨跑', date: '2026-03-10', time: '07:00' });
+  const state = async () => {
+    const row = await reload(seeded.storage, id);
+    return [row.on_date, row.repeat_freq, row.repeat_until, row.done, row.done_dates];
+  };
+  await setEventDone(seeded.storage, id, true);
+  const { preview } = await call(seeded.context, 'update_event', { id, repeat: 'day', repeatUntil: '2026-03-20' });
+  assert.equal(preview, '修改待办「晨跑」：重复 不重复 → 每天重复到 2026-03-20');
+  assert.deepEqual(await state(), ['2026-03-10', 'day', '2026-03-20', 0, '2026-03-10']);
+  await setEventDone(seeded.storage, id, true, '2026-03-12');
+  await call(seeded.context, 'update_event', { id, title: '晨跑五公里' });
+  assert.deepEqual(await state(), ['2026-03-10', 'day', '2026-03-20', 0, '2026-03-10,2026-03-12'], '只改标题');
+  await call(seeded.context, 'update_event', { id, repeatUntil: '2026-03-11' });
+  assert.deepEqual(await state(), ['2026-03-10', 'day', '2026-03-11', 0, '2026-03-10']);
+  await rejectsArg(seeded.context, 'update_event', { id, date: '2026-03-12' }, 'repeatUntil 不能早于 date');
+  await call(seeded.context, 'update_event', { id, repeat: 'none' });
+  assert.deepEqual(await state(), ['2026-03-10', null, null, 1, '']);
+});
+
+test('update_event：重复的待办改成作业时不再重复', async () => {
+  const seeded = await seed();
+  const { id } = await createOne(seeded, { kind: 'todo', title: '周报', date: '2026-03-10', repeat: 'week' });
+  await call(seeded.context, 'update_event', { id, kind: 'homework' });
+  const row = await reload(seeded.storage, id);
+  assert.deepEqual([row.type, row.repeat_freq, row.repeat_until], ['homework', null, null]);
+});
+
+test('update_event：优先级可改，0 取消，不传不动', async () => {
+  const seeded = await seed();
+  const { id } = await createOne(seeded, { kind: 'exam', title: '期末', date: '2026-03-10', priority: 1 });
+  const change = async (args: AiArgs) => {
+    const { preview } = await call(seeded.context, 'update_event', { id, ...args });
+    return [preview, (await reload(seeded.storage, id)).priority];
+  };
+  assert.deepEqual(await change({ priority: 2 }), ['修改考试「期末」：优先级 高 → 中', 2]);
+  assert.equal((await change({ title: '期末考' }))[1], 2);
+  assert.deepEqual(await change({ priority: 0 }), ['修改考试「期末考」：优先级 中 → 无', null]);
 });
 
 test('update_event：实验改回待办时去掉节次，保留原性质标签', async () => {

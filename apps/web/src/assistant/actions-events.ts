@@ -22,6 +22,7 @@ import {
   optInts,
   optString,
   optTime,
+  REPEAT_MAX_DAYS,
   reqDate,
   reqEnum,
   reqString,
@@ -31,15 +32,19 @@ import {
   weeksToMask,
   WEEKDAY_LABELS,
   describeWeeks,
+  addDays,
   type AiAction,
   type AiArgs,
   type AiCoreContext,
+  type EventPriority,
   type EventRow,
+  type RepeatFreq,
   type SemesterRow,
 } from '@dawn-tick/core';
 import { periodClockOf, type PeriodClock, type PeriodSlot } from '../lib/period-clock.ts';
 import {
   createEventWithReminder,
+  defaultRepeatUntil,
   eventTypeFor,
   kindDefaults,
   kindOfEvent,
@@ -78,6 +83,10 @@ export interface EventDraftFields {
   periodEnd: number | null;
   weeks: number[] | null;
   dayOfWeek: number | null;
+  priority: EventPriority | null;
+  /** 日程按日期重复，两项同时有或同时没有 */
+  repeatFreq: RepeatFreq | null;
+  repeatUntil: string | null;
 }
 
 /** 起止钟点：自定义时间优先，实验按节次取作息表；只有一个时刻的返回 null。 */
@@ -90,6 +99,11 @@ function clockOf(fields: EventDraftFields, slots: readonly PeriodSlot[]): Period
 /** 实验与作业给了周次才按周重复。 */
 function repeats(fields: EventDraftFields): boolean {
   return (fields.kind === 'lab' || fields.kind === 'homework') && fields.weeks !== null && fields.weeks.length > 0;
+}
+
+/** 日程给了重复方式才按日期重复。 */
+function repeatsByDate(fields: EventDraftFields): boolean {
+  return fields.kind === 'todo' && fields.repeatFreq !== null && fields.repeatUntil !== null;
 }
 
 /** 表单字段 → events 列（snake_case），新建与修改共用。 */
@@ -107,6 +121,7 @@ export function eventColumnsOf(
   const isExam = fields.kind === 'exam';
   const linked = fields.courseId !== null;
   const repeat = repeats(fields);
+  const byDate = repeatsByDate(fields);
   return {
     type: eventTypeFor(fields.kind, linked),
     title: fields.title,
@@ -128,6 +143,9 @@ export function eventColumnsOf(
     weeks_mask: repeat ? weeksToMask(fields.weeks as number[]) : null,
     as_day_of_week: repeat ? fields.dayOfWeek : null,
     nature: isLab ? 'lab' : null,
+    priority: fields.priority,
+    repeat_freq: byDate ? fields.repeatFreq : null,
+    repeat_until: byDate ? fields.repeatUntil : null,
     show_in_timetable: isLab || fields.showInTimetable ? 1 : 0,
   };
 }
@@ -156,9 +174,16 @@ function createInputOf(columns: Record<string, unknown>, userId: string): Create
     weeksMask: columns['weeks_mask'] as number | null,
     asDayOfWeek: columns['as_day_of_week'] as number | null,
     nature: columns['nature'] as 'lab' | null,
+    priority: columns['priority'] as number | null,
+    repeatFreq: columns['repeat_freq'] as RepeatFreq | null,
+    repeatUntil: columns['repeat_until'] as string | null,
     showInTimetable: columns['show_in_timetable'] === 1,
   };
 }
+
+const REPEATS = ['none', 'day', 'week', 'month'] as const;
+const REPEAT_NAME: Record<RepeatFreq, string> = { day: '每天', week: '每周', month: '每月' };
+const PRIORITY_NAME: Record<EventPriority, string> = { 1: '高', 2: '中', 3: '低' };
 
 const FIELD_SCHEMA = {
   title: schema.string('标题'),
@@ -179,6 +204,9 @@ const FIELD_SCHEMA = {
   periodEnd: schema.integer('实验结束节', 1, MAX_PERIOD),
   weeks: schema.integers('实验或作业按周重复的周次；不给只这一次，传空数组取消重复'),
   dayOfWeek: schema.integer('按周重复时的星期（1-7），默认取日期的星期', 1, 7),
+  repeat: schema.enumOf('待办按日期重复：none 不重复 / day 每天 / week 每周 / month 每月；date 是首次日期', REPEATS),
+  repeatUntil: schema.date('待办重复到哪一天（含），默认学期最后一天，最长两年'),
+  priority: schema.integer('优先级：0 不标，1 高，2 中，3 低', 0, 3),
 };
 
 interface EventWrite {
@@ -242,6 +270,19 @@ function overlay(base: EventDraftFields, args: AiArgs, semester: SemesterRow): E
   if (dayOfWeek !== undefined) fields.dayOfWeek = dayOfWeek;
   // 重复的作业没有单独的日期，只给日期等于改星期
   else if (fields.kind === 'homework' && optDate(args, 'date') !== undefined) fields.dayOfWeek = isoWeekday(fields.date);
+  const priority = optInt(args, 'priority', 0, 3);
+  if (priority !== undefined) fields.priority = priority === 0 ? null : (priority as EventPriority);
+  const repeat = optEnum(args, 'repeat', REPEATS);
+  if (repeat !== undefined) fields.repeatFreq = repeat === 'none' ? null : repeat;
+  if (repeat !== undefined && repeat !== 'none' && fields.kind !== 'todo') {
+    throw new AiArgError('repeat 只用于待办，作业与实验用 weeks');
+  }
+  if (fields.repeatFreq === null) fields.repeatUntil = null;
+  else fields.repeatUntil = optDate(args, 'repeatUntil') ?? fields.repeatUntil ?? defaultRepeatUntil(fields.date, semester);
+  if (repeatsByDate(fields) && fields.repeatUntil !== null) {
+    if (fields.repeatUntil < fields.date) throw new AiArgError('repeatUntil 不能早于 date');
+    if (fields.repeatUntil > addDays(fields.date, REPEAT_MAX_DAYS)) throw new AiArgError('repeatUntil 最多到首次日期后两年');
+  }
   if (fields.kind === 'lab') {
     if (fields.periodStart === null) throw new AiArgError('实验要给出 periodStart');
     fields.periodEnd = Math.max(fields.periodStart, fields.periodEnd ?? fields.periodStart);
@@ -286,6 +327,11 @@ function whenText(fields: EventDraftFields, slots: readonly PeriodSlot[]): strin
   return fields.time;
 }
 
+function repeatText(fields: EventDraftFields): string {
+  if (!repeatsByDate(fields) || fields.repeatFreq === null) return '不重复';
+  return `${REPEAT_NAME[fields.repeatFreq]}重复到 ${fields.repeatUntil}`;
+}
+
 /** 新建预览：把要写入的内容都列出来，开关只列与类型默认不同的。 */
 function describe(write: EventWrite): string {
   const { fields } = write;
@@ -297,6 +343,8 @@ function describe(write: EventWrite): string {
     parts.push(`第 ${fields.periodStart}-${fields.periodEnd} 节`);
   }
   if (repeats(fields)) parts.push(`${describeWeeks(weeksToMask(fields.weeks ?? []))} ${WEEKDAY(fields.dayOfWeek)}重复`);
+  if (repeatsByDate(fields)) parts.push(repeatText(fields));
+  if (fields.priority !== null) parts.push(`优先级${PRIORITY_NAME[fields.priority]}`);
   if (fields.location !== null && (isExam || isLab)) parts.push(fields.location);
   if (fields.seatNo !== null && isExam) parts.push(`座位号 ${fields.seatNo}`);
   if (write.courseName !== null) parts.push(`关联「${write.courseName}」`);
@@ -325,7 +373,8 @@ function effectiveValues(
     ['日期', fields.date],
     ['时间', whenText(fields, slots)],
     ['节次', isLab ? `第 ${fields.periodStart}-${fields.periodEnd} 节` : '无'],
-    ['重复', repeats(fields) ? `${describeWeeks(weeksToMask(fields.weeks ?? []))} ${WEEKDAY(fields.dayOfWeek)}` : '不重复'],
+    ['重复', repeats(fields) ? `${describeWeeks(weeksToMask(fields.weeks ?? []))} ${WEEKDAY(fields.dayOfWeek)}` : repeatText(fields)],
+    ['优先级', fields.priority === null ? '无' : PRIORITY_NAME[fields.priority]],
     ['关联课程', text(courseName)],
     ['地点', text(isExam || isLab ? fields.location : null)],
     ['座位号', text(isExam ? fields.seatNo : null)],
@@ -381,6 +430,9 @@ export const createEventAction = defineAction<AiCoreContext, EventWrite>({
       periodEnd: null,
       weeks: null,
       dayOfWeek: null,
+      priority: null,
+      repeatFreq: null,
+      repeatUntil: null,
     };
     const fields = overlay(base, args, semester);
     const courseName = await courseNameOf(context, semester, fields.courseId);
@@ -436,6 +488,9 @@ export const updateEventAction = defineAction<AiCoreContext, EventUpdate>({
       periodEnd: row.period_end,
       weeks: row.weeks_mask === null ? null : form.labWeeks,
       dayOfWeek: row.as_day_of_week,
+      priority: form.priority,
+      repeatFreq: form.repeatFreq,
+      repeatUntil: row.repeat_until ?? null,
     };
     const fields = overlay(base, args, semester);
     const courseName = await courseNameOf(context, semester, fields.courseId);
