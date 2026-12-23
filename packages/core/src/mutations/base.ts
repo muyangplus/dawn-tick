@@ -1,6 +1,6 @@
 // 写入的公共底座：上下文、插入/更新/软删除与级联辅助。只给 mutations/ 内部用，不从包入口导出。
 import { normalizeRow } from '../columns.ts';
-import type { Storage } from '../storage.ts';
+import type { Storage, StoreName } from '../storage.ts';
 import type { ReminderTargetType } from '../types.ts';
 import { assertValid, isValidatedStorage } from '../validation.ts';
 
@@ -26,15 +26,24 @@ export function uuidv7(nowMs: number = Date.now()): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** 一次删除里被软删的一行。 */
+export interface RemovedRow {
+  store: StoreName;
+  id: string;
+}
+
 export interface WriteOptions {
   now?: () => number;
   id?: () => string;
+  /** 给出后，删除时把连带删掉的行依次记进来，供 `restoreRemoved` 撤销 */
+  removed?: RemovedRow[];
 }
 
 export interface Context {
   storage: Storage;
   now: () => number;
   id: () => string;
+  removed: RemovedRow[] | undefined;
 }
 
 export function context(storage: Storage, options: WriteOptions = {}): Context {
@@ -42,6 +51,7 @@ export function context(storage: Storage, options: WriteOptions = {}): Context {
     storage,
     now: options.now ?? (() => Date.now()),
     id: options.id ?? (() => uuidv7()),
+    removed: options.removed,
   };
 }
 
@@ -88,7 +98,7 @@ export async function remove(
   id: string,
 ): Promise<void> {
   const existing = await ctx.storage.collection<Row>(store).get(id);
-  if (existing === undefined) return;
+  if (existing === undefined || !isAlive(existing)) return;
   const removed: Row = {
     ...existing,
     deleted_at: ctx.now(),
@@ -98,6 +108,7 @@ export async function remove(
   };
   await check(ctx, store, removed);
   await ctx.storage.collection(store).put(removed);
+  ctx.removed?.push({ store, id });
 }
 
 export async function dropReminders(ctx: Context, targetType: ReminderTargetType, targetId: string): Promise<void> {

@@ -8,6 +8,7 @@ import {
   listManagedCourses,
   WEEKDAY_LABELS,
   type ManagedCourse,
+  type RemovedRow,
   type Storage,
   type ThemePreset,
   type TimeSlotRow,
@@ -16,9 +17,10 @@ import { Button } from '../components/ui/button.tsx';
 import { SettingsSection } from '../components/settings-section.tsx';
 import { DangerDialog, Dialog, DialogContent, DialogFooter } from '../components/ui/dialog.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
-import { COUNT, DELETE } from '../copy/common.ts';
+import { COUNT, DELETE_UNDOABLE } from '../copy/common.ts';
 import { countForCourse, type CourseCounts } from '../delete-counts.ts';
 import { useAction } from '../lib/action.ts';
+import { toastDeleted } from '../lib/undo-delete.ts';
 import { CourseForm } from './course-form.tsx';
 import { ImportFlow } from './import-flow.tsx';
 import { logInfo } from '../log.ts';
@@ -153,16 +155,25 @@ export function CourseManager({
   async function confirmRemove(): Promise<void> {
     if (removing === null) return;
     const target = removing;
-    await run({
+    const removed: RemovedRow[] = [];
+    const result = await run({
       scope: 'timetable',
       label: courseManagerCopy.removing,
-      ok: courseManagerCopy.removed(target.name),
       fail: courseManagerCopy.removeFail,
       task: async () => {
-        await deleteCourse(storage, target.id);
+        await deleteCourse(storage, target.id, { removed });
         logInfo('timetable', '课程已删除', { id: target.id, schedules: target.schedules.length });
         setRemoving(null);
         await reload();
+        onChanged();
+      },
+    });
+    if (!result.ok) return;
+    toastDeleted(courseManagerCopy.removed(target.name), {
+      storage,
+      removed,
+      onRestored: () => {
+        void reload();
         onChanged();
       },
     });
@@ -320,7 +331,7 @@ export function CourseManager({
         description={
           removing === null
             ? ''
-            : DELETE(removing.name, [
+            : DELETE_UNDOABLE(removing.name, [
                 `${courseManagerCopy.schedulesPart} ${COUNT('schedule', removeCounts?.schedules ?? removing.schedules.length)}`,
                 `${courseManagerCopy.remindersPart} ${COUNT('reminder', removeCounts?.reminders ?? 0)}`,
               ])
