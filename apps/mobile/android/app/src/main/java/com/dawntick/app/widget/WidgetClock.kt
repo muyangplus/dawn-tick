@@ -62,12 +62,17 @@ object WidgetClock {
     fun isStale(snapshot: WidgetSnapshot, now: Long): Boolean =
         today(snapshot, now) == null && current(snapshot, now) == null && next(snapshot, now) == null
 
+    /** 此刻该列出的待办：到点自动完成的去掉。 */
+    fun todos(snapshot: WidgetSnapshot, now: Long): List<WidgetTodo> =
+        snapshot.todos.filter { it.hideAt <= 0L || it.hideAt > now }
+
     /**
-     * 下一次内容会变的时刻：上课、下课、考试消失、过零点里最早的一个，一定晚于 [now]。
+     * 下一次内容会变的时刻：上课、下课、考试消失、待办过期、过零点里最早的一个，一定晚于 [now]。
      */
     fun nextBoundary(snapshot: WidgetSnapshot, now: Long): Long {
         val moments = lessons(snapshot).flatMap { listOf(it.startsAt, it.endsAt) } +
             snapshot.exams.map { it.hideAt } +
+            snapshot.todos.flatMap { listOf(it.overdueAt, it.hideAt) } +
             nextMidnight(now, zoneOf(snapshot))
         return moments.filter { it > now }.min()
     }
@@ -93,7 +98,7 @@ object WidgetClock {
             dateOf(timeInMillis, zone)
         }
 
-    private fun nextMidnight(now: Long, zone: TimeZone): Long = Calendar.getInstance(zone).apply {
+    fun nextMidnight(now: Long, zone: TimeZone): Long = Calendar.getInstance(zone).apply {
         timeInMillis = startOfDay(now, zone)
         add(Calendar.DAY_OF_MONTH, 1)
     }.timeInMillis

@@ -22,6 +22,14 @@
     <string name="widget_exam_label">考试倒计时</string>
     <string name="widget_exam_none">暂无考试</string>
     <string name="widget_week_more">还有 %1$d 节</string>
+    <string name="widget_tomorrow">明天</string>
+    <string name="widget_month_day">%1$d月%2$d日</string>
+    <string name="widget_todo_label">待办</string>
+    <string name="widget_todo_empty">没有待办</string>
+    <string name="widget_todo_more">还有 %1$d 项</string>
+    <string name="widget_todo_overdue">已过期</string>
+    <string name="widget_todo_done">完成：%1$s</string>
+    <string name="widget_todo_undo">取消完成：%1$s</string>
     <string name="widget_starting_soon">即将开始</string>
     <string name="widget_exam_today">今天</string>
     <string name="widget_exam_days">%1$d 天</string>
@@ -58,6 +66,11 @@
     <string name="reminder_action_snooze">贪睡 %1$d 分钟</string>
     <string name="reminder_action_done">完成</string>
     <string name="reminder_action_mute">勿扰 %1$d 分钟</string>
+    <string name="reminder_action_alarm">设 %1$s 闹钟</string>
+    <string name="reminder_alarm_label">第一节课</string>
+    <string name="reminder_alarm_sent">已交给系统时钟：%1$s</string>
+    <string name="reminder_alarm_expired">闹钟时间已过</string>
+    <string name="reminder_alarm_failed">系统时钟打不开，请手动设闹钟</string>
     <string name="reminder_missing_schedule_fields">缺少 id / at / title</string>
     <string name="reminder_missing_id">缺少 id</string>
 

@@ -53,6 +53,11 @@ internal object ReminderNotifier {
             builder.addAction(0, ReminderActionTable.label(context, action), actionIntent(context, record.id, action, index))
         }
 
+        if (record.alarmAt > System.currentTimeMillis()) {
+            val label = context.getString(R.string.reminder_action_alarm, AlarmClockActivity.clockText(record.alarmAt))
+            builder.addAction(0, label, alarmIntent(context, record))
+        }
+
         try {
             NotificationManagerCompat.from(context).notify(record.id.toInt(), builder.build())
         } catch (error: SecurityException) {
@@ -79,6 +84,16 @@ internal object ReminderNotifier {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         // 通知 id 与动作序号拼出唯一 requestCode，避免多个动作互相覆盖
         return PendingIntent.getBroadcast(context, (id % 1_000_000L).toInt() * 10 + index, intent, flags)
+    }
+
+    /** 设闹钟要由界面发起，安卓 12 起不允许从广播里打开；经中转页交给系统时钟。 */
+    private fun alarmIntent(context: Context, record: ReminderRecord): PendingIntent {
+        val intent = Intent(context, AlarmClockActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            putExtra(AlarmClockActivity.EXTRA_AT, record.alarmAt)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(context, record.id.toInt(), intent, flags)
     }
 
     private fun openIntent(context: Context): PendingIntent {

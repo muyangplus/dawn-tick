@@ -93,7 +93,7 @@ function clockMinute(time: string | null): number {
  * 待办 / 作业 / 考试的起止时刻。作业只有截止；其余以开始时刻为准，
  * 只填了一个时刻时截止等于开始，不算结束时间，否则一到点就会自动完成。
  */
-function todoTimes(todo: EventRow): { start: number | null; end: number | null } {
+export function todoTimes(todo: EventRow): { start: number | null; end: number | null } {
   const start = todo.start_at ?? null;
   const due = todo.due_at ?? null;
   if (todo.type === 'homework') return { start: null, end: due ?? todo.end_at ?? start };

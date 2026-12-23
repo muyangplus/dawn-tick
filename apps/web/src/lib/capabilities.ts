@@ -83,6 +83,11 @@ export function supportsNightlyPreview(): boolean {
   return isAndroidApp() || isDesktopApp();
 }
 
+/** 从每晚预告的通知设系统闹钟（仅 Android 应用内）。 */
+export function canSetSystemAlarm(): boolean {
+  return isAndroidApp();
+}
+
 /** 上课自动静音与进度通知（仅 Android 应用内）。 */
 export function hasClassMode(): boolean {
   return isAndroidApp();

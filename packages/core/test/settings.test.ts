@@ -348,3 +348,36 @@ test('不静音的课程名单：坏数据按空读，混入的非文本项去�
   await storage.writeMeta('class_mute_excluded', '["c1",2,"c1",null,"c2"]');
   assert.deepEqual((await readSettings(storage)).classMuteExcluded, ['c1', 'c2']);
 });
+
+test('预告闹钟默认关、提前 60 分钟，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.nightlyAlarm, defaults.nightlyAlarmMinutes], [false, 60]);
+  await writeSettings(storage, { nightlyAlarm: true, nightlyAlarmMinutes: 90 });
+  assert.equal(await storage.readMeta('nightly_alarm'), '1');
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), '90');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.nightlyAlarm, saved.nightlyAlarmMinutes], [true, 90]);
+  for (const key of ['nightly_alarm', 'nightly_alarm_minutes']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('闹钟提前分钟数只收 0–240，小数取整，库里的非法值按默认读', async () => {
+  const storage = createStorage();
+  for (const minutes of [-1, 241, Number.NaN]) {
+    await assert.rejects(writeSettings(storage, { nightlyAlarmMinutes: minutes }), /0 到 240/, String(minutes));
+  }
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), undefined);
+  for (const minutes of [0, 240]) {
+    await writeSettings(storage, { nightlyAlarmMinutes: minutes });
+    assert.equal((await readSettings(storage)).nightlyAlarmMinutes, minutes);
+  }
+  await writeSettings(storage, { nightlyAlarmMinutes: 30.4 });
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), '30');
+  for (const raw of ['241', '-1', '很早']) {
+    await storage.writeMeta('nightly_alarm_minutes', raw);
+    assert.equal((await readSettings(storage)).nightlyAlarmMinutes, 60, raw);
+  }
+});
