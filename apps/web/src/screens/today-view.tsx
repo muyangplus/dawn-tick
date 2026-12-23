@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useMemo, type KeyboardEvent } from 'react';
 import { CalendarDays, MapPin, Timer } from 'lucide-react';
 import { formatTime, weekOfDate, type Occurrence } from '@dawn-tick/core';
 import type { AppData } from '../data.ts';
@@ -8,6 +8,8 @@ import { EmptyState } from '../components/ui/empty-state.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatPeriodRange, formatRemaining } from '../lib/format.ts';
 import { useNowTick } from '../lib/use-now.ts';
+import { overlayLessons, type OverlaySource } from '../lib/timetable-overlay.ts';
+import { overlayCopy } from '../copy/timetable-overlay.ts';
 import { todayCopy } from '../copy/home-today.ts';
 
 export interface TodayViewProps {
@@ -20,6 +22,8 @@ export interface TodayViewProps {
   onOpenWeek?: () => void;
   /** 课程行可点：点开当天这次课的详情（详情里有调课入口，与周视图同一条路径） */
   onSelectLesson: (lesson: Occurrence) => void;
+  /** 淡色叠加的另一张课表 */
+  overlay?: OverlaySource | null;
 }
 
 /** 剩余时间逐秒走、进度条每 10 秒走：单独成组件，不带着整页重渲染 */
@@ -58,7 +62,7 @@ function openProps(lesson: Occurrence, onSelect: (lesson: Occurrence) => void) {
   } as const;
 }
 
-export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: TodayViewProps) {
+export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson, overlay = null }: TodayViewProps) {
   // 上下课都在整分，列表每分钟更新一次即可
   const now = useNowTick(60_000);
   const lessons = data.lessonsByDate.get(date) ?? [];
@@ -168,6 +172,36 @@ export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: T
               </li>
             );
           })}
+        </ul>
+      )}
+
+      {overlay !== null && <OverlayDay overlay={overlay} date={date} timeZone={data.timeZone} />}
+    </section>
+  );
+}
+
+/** 另一张课表当天的课：列在自己的课下面，不可点。 */
+function OverlayDay({ overlay, date, timeZone }: { overlay: OverlaySource; date: string; timeZone: string }) {
+  const lessons = useMemo(() => overlayLessons(overlay, [date], timeZone), [overlay, date, timeZone]);
+  return (
+    <section className="flex flex-col gap-2" aria-label={overlayCopy.dayTitle(overlay.name)} data-role="overlay-day">
+      <span className="text-xs text-muted">{overlayCopy.dayTitle(overlay.name)}</span>
+      {lessons.length === 0 ? (
+        <span className="text-xs text-muted">{overlayCopy.dayEmpty}</span>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {lessons.map((lesson) => (
+            <li
+              key={lesson.key}
+              data-role="overlay-lesson"
+              className="flex items-center gap-3 rounded-lg border border-dashed border-line px-3 py-2 text-xs text-muted"
+              style={{ borderLeft: `4px dashed ${lesson.color}` }}
+            >
+              <span className="tabular w-24 shrink-0">{overlayCopy.time(lesson.startTime, lesson.endTime)}</span>
+              <span className="min-w-0 flex-1 truncate">{lesson.name}</span>
+              {lesson.room !== null && <span className="max-w-[40%] truncate">{lesson.room}</span>}
+            </li>
+          ))}
         </ul>
       )}
     </section>

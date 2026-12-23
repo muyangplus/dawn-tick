@@ -41,6 +41,7 @@ import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
 import { ScheduleView } from './screens/schedule-view.tsx';
 import { TodayView } from './screens/today-view.tsx';
 import { TodoForm } from './screens/todo-form.tsx';
+import { TimetablePage } from './screens/timetable/timetable-page.tsx';
 import { WeekView } from './screens/week-view.tsx';
 import { storageStatusLabel } from './storage-config.ts';
 import { formatWindowRange } from './app/lesson-cell.ts';
@@ -393,31 +394,38 @@ export function App() {
   const content = (
     <div key={view} className="dt-view-enter" data-role="view-root">
       {view === 'timetable' && (
-        <PageSlide scope={session.mode} date={session.mode === 'week' ? data.windowStart : viewDay}>
-          {session.mode === 'week' ? (
-            <WeekView
-              data={data}
-              showOtherWeeks={settings.showOtherWeeks}
-              showCancelled={settings.showCancelled}
-              compact={!isDesktop}
-              fontSize={settings.fontSize}
-              onImport={actions.openImport}
-              onSelectLesson={(cell) => void actions.openLesson(cell)}
-              onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
-              onQuickCreate={actions.openQuickCreate}
-              onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
-              onNextWindow={() => session.shiftWindow(settings.viewDays)}
-            />
-          ) : (
-            <TodayView
-              data={data}
-              date={viewDay}
-              isToday={viewDay === data.today}
-              onOpenWeek={() => session.setMode('week')}
-              onSelectLesson={actions.openLessonFromDay}
-            />
+        <TimetablePage storage={screenStorage} data={data}>
+          {({ overlay, background }) => (
+            <PageSlide scope={session.mode} date={session.mode === 'week' ? data.windowStart : viewDay}>
+              {session.mode === 'week' ? (
+                <WeekView
+                  data={data}
+                  overlay={overlay}
+                  background={background}
+                  showOtherWeeks={settings.showOtherWeeks}
+                  showCancelled={settings.showCancelled}
+                  compact={!isDesktop}
+                  fontSize={settings.fontSize}
+                  onImport={actions.openImport}
+                  onSelectLesson={(cell) => void actions.openLesson(cell)}
+                  onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
+                  onQuickCreate={actions.openQuickCreate}
+                  onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
+                  onNextWindow={() => session.shiftWindow(settings.viewDays)}
+                />
+              ) : (
+                <TodayView
+                  data={data}
+                  overlay={overlay}
+                  date={viewDay}
+                  isToday={viewDay === data.today}
+                  onOpenWeek={() => session.setMode('week')}
+                  onSelectLesson={actions.openLessonFromDay}
+                />
+              )}
+            </PageSlide>
           )}
-        </PageSlide>
+        </TimetablePage>
       )}
       {view === 'schedule' && (
         <AddActionsProvider actions={actions.addActions}>

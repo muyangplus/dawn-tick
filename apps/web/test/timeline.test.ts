@@ -437,3 +437,19 @@ test('时间线：按日期重复的日程每次各列一条，写明重复方�
     buildTimeline(makeData({ lessonsByDate: new Map(), todos: [{ ...run, repeat_freq: freq }] }), '2026-10-12', NOW_NOON)[0]?.detail;
   assert.deepEqual([detail('day'), detail('week'), detail('month'), detail(null)], ['每天', '每周', '每月', '']);
 });
+
+test('时间线：带开考时间的考试列在当天，别的日期没有', () => {
+  const start = dateWallClockToEpoch('2026-10-15', '09:00', 'Asia/Shanghai');
+  const end = dateWallClockToEpoch('2026-10-15', '11:00', 'Asia/Shanghai');
+  const exam = eventRowOf({ id: 'e-exam', type: 'exam', title: '高数期中', on_date: '2026-10-15', start_at: start, end_at: end });
+  // 没存日期的考试按开考时刻归到当天
+  const undated = { ...exam, id: 'e-undated', title: '英语期中', on_date: null };
+  const data = makeData({ exams: [exam, undated], lessonsByDate: new Map() });
+  const rows = (date: string) =>
+    buildTimeline(data, date, NOW_NOON).map((item) => [item.key, item.kind, item.startText, item.endText, item.completed]);
+  assert.deepEqual(rows('2026-10-15'), [
+    ['todo-e-exam', 'exam', '09:00', '11:00', false],
+    ['todo-e-undated', 'exam', '09:00', '11:00', false],
+  ]);
+  assert.deepEqual(['2026-10-13', '2026-10-14', '2026-10-16'].map((date) => rows(date).length), [0, 0, 0]);
+});

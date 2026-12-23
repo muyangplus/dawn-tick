@@ -82,6 +82,13 @@ export const FREE_TIME_PEERS_META_KEY = 'free_time_peers_v1';
 /** 订阅的日历：地址与展开后的条目。只存本机，不进备份与同步。 */
 export const CALENDAR_FEEDS_META_KEY = 'calendar_feeds_v1';
 
+/** 叠加在课表上的另一张课表（学期或同学）。只存本机，不进备份与同步。 */
+export const TIMETABLE_OVERLAY_META_KEY = 'timetable_overlay_v1';
+
+/** 课表背景图（JPEG data URL）与淡化百分比。只存本机，不进备份与同步。 */
+export const TIMETABLE_BACKGROUND_META_KEY = 'timetable_background_v1';
+export const TIMETABLE_BACKGROUND_FADE_META_KEY = 'timetable_background_fade';
+
 /** 「新建下学期」提示：点了「不再提示」的学期 id。只存本机，不进备份与同步。 */
 export const NEXT_SEMESTER_DISMISSED_META_KEY = 'next_semester_dismissed';
 
@@ -132,6 +139,9 @@ export const APP_META_KEYS: readonly string[] = [
     FREE_TIME_PEERS_META_KEY,
     NEXT_SEMESTER_DISMISSED_META_KEY,
     CALENDAR_FEEDS_META_KEY,
+    TIMETABLE_OVERLAY_META_KEY,
+    TIMETABLE_BACKGROUND_META_KEY,
+    TIMETABLE_BACKGROUND_FADE_META_KEY,
   ]),
 ];
 

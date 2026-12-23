@@ -19,6 +19,8 @@ export interface LessonBlockProps {
   lane: Lane;
   /** 正被拖动的课次半透明显示 */
   dimmed: boolean;
+  /** 有背景图：半透明的卡片（非本周、放假等）下面垫底色，文字不直接压在图上 */
+  opaque?: boolean;
   onPointerDown: (event: React.PointerEvent<HTMLDivElement>, lesson: LessonCell) => void;
   onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
   onPointerUp: (event: React.PointerEvent<HTMLDivElement>, lesson: LessonCell) => void;
@@ -36,6 +38,7 @@ export function LessonBlock({
   box,
   lane: { lane, lanes },
   dimmed,
+  opaque = false,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -49,7 +52,7 @@ export function LessonBlock({
   if (lesson.room !== null && lesson.room !== '') ariaParts.push(lesson.room);
   return (
     <div
-      className={cn('absolute min-w-0', lanes === 1 && 'inset-x-1', dimmed && 'opacity-40')}
+      className={cn('absolute min-w-0', lanes === 1 && 'inset-x-1', opaque && 'rounded-sm bg-surface', dimmed && 'opacity-40')}
       data-role="lesson-cell"
       data-span={Math.max(1, lesson.periodEnd - lesson.periodStart + 1)}
       data-custom-time={custom ? 'true' : undefined}
