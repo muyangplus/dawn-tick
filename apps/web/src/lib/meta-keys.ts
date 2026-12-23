@@ -79,6 +79,9 @@ export const SYSTEM_CALENDAR_META_KEY = 'system_calendar_v1';
 /** 空闲时间对比：同学的课表分享文件。只存本机，不进备份与同步。 */
 export const FREE_TIME_PEERS_META_KEY = 'free_time_peers_v1';
 
+/** 订阅的日历：地址与展开后的条目。只存本机，不进备份与同步。 */
+export const CALENDAR_FEEDS_META_KEY = 'calendar_feeds_v1';
+
 /** 叠加在课表上的另一张课表（学期或同学）。只存本机，不进备份与同步。 */
 export const TIMETABLE_OVERLAY_META_KEY = 'timetable_overlay_v1';
 
@@ -135,6 +138,7 @@ export const APP_META_KEYS: readonly string[] = [
     SYSTEM_CALENDAR_META_KEY,
     FREE_TIME_PEERS_META_KEY,
     NEXT_SEMESTER_DISMISSED_META_KEY,
+    CALENDAR_FEEDS_META_KEY,
     TIMETABLE_OVERLAY_META_KEY,
     TIMETABLE_BACKGROUND_META_KEY,
     TIMETABLE_BACKGROUND_FADE_META_KEY,

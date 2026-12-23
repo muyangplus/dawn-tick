@@ -620,6 +620,19 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         ],
       },
       {
+        id: 'calendar-feeds',
+        title: '订阅学校或社团的日历',
+        summary: '填日历地址，在日程里只读显示',
+        keywords: ['订阅', '日历', 'ICS', 'webcal', '校历', '社团', '地址', '自动更新'],
+        steps: [
+          '在 Windows 或安卓打开「设置 → 时间与日程」。',
+          '在「订阅日历」填 .ics 或 webcal 地址，点「订阅」。',
+          '条目显示在日程时间线，标为「订阅」，不能修改，也不发提醒。',
+          '打开晓刻时每 6 小时更新一次，也可点「立即更新」。',
+        ],
+        goTo: { group: 'time', label: '时间与日程' },
+      },
+      {
         id: 'todo-ai',
         title: '用描述或图片生成日程',
         summary: '由你配置的 AI 服务识别，勾选后写入',

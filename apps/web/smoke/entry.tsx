@@ -218,6 +218,7 @@ import { runUiStyleCases } from './ui-style.tsx';
 import { runTimelineBatchCases } from './timeline-batch.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
+import { runCalendarFeedCases } from './calendar-feeds.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -9452,6 +9453,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runExamImportCases(check);
   await runSystemCalendarCases(check);
   await runNavigationCases(check);
+  await runCalendarFeedCases(check);
   await runUiStyleCases(check);
 
   return results;

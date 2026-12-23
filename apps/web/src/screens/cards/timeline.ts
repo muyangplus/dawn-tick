@@ -11,6 +11,7 @@ import {
 } from '@dawn-tick/core';
 import type { AppData } from '../../data.ts';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
+import { feedItemsOn } from '../../lib/calendar-feeds.ts';
 import { formatDayCountdown, formatPeriodRange } from '../../lib/format.ts';
 import { timelineCopy } from '../../copy/home-timeline.ts';
 
@@ -27,7 +28,7 @@ export interface TimelineItem {
   /** 同一天内的先后：课程 → 调课/调休 → 待办 */
   rank: number;
   /** 渲染用的粗分类；考试与实验单独一种，便于用 data-kind 定位 */
-  kind: 'lesson' | 'adjust' | 'todo' | 'exam' | 'lab';
+  kind: 'lesson' | 'adjust' | 'todo' | 'exam' | 'lab' | 'feed';
   /** 类型标签文案（课程 / 调整 / 日程 / 考试） */
   nature: TimelineNature;
   title: string;
@@ -320,6 +321,31 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
       color: LAB_COLOR,
       priority: priorityOf(lab),
       event: lab,
+    });
+  }
+
+  for (const { key, feedName, entry, startAt, endAt, runsFrom, doneAt } of feedItemsOn(data.feeds ?? [], date, data.timeZone)) {
+    const autoDone = isOverdue(doneAt, now);
+    items.push({
+      key,
+      date,
+      minute: minuteOf(startAt, data.timeZone),
+      rank: 3,
+      kind: 'feed',
+      nature: NATURE.feed,
+      title: entry.title,
+      detail: entry.note === null ? feedName : `${feedName} · ${entry.note}`,
+      location: entry.location,
+      startText: startAt === null ? null : formatTime(startAt, data.timeZone),
+      endText: endAt === null ? null : formatTime(endAt, data.timeZone),
+      statusText: startAt === null && endAt === null ? timelineCopy.allDay : null,
+      endEpoch: doneAt,
+      done: false,
+      autoDone,
+      running: !autoDone && runsFrom !== null && runsFrom <= now,
+      completed: autoDone,
+      checkable: false,
+      color: null,
     });
   }
 
