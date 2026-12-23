@@ -54,6 +54,14 @@ export const MOTION_LABEL: Record<MotionMode, string> = {
   off: '关闭动效',
 };
 
+/** 主窗口界面风格：soft 不透明卡片配浅阴影，glass 渐变背景配半透明卡片；与配色、深浅模式各自独立。 */
+export type UiStyle = 'soft' | 'glass';
+export const UI_STYLES: readonly UiStyle[] = ['soft', 'glass'];
+export const UI_STYLE_LABEL: Record<UiStyle, string> = {
+  soft: '柔和卡片',
+  glass: '渐变玻璃',
+};
+
 /** 主窗口字号：只放大文字，不影响悬浮窗与安卓小组件。 */
 export type FontSizeMode = 'standard' | 'large' | 'xlarge';
 export const FONT_SIZE_MODES: readonly FontSizeMode[] = ['standard', 'large', 'xlarge'];
@@ -73,6 +81,8 @@ export interface AppSettings {
   hideWeekends: boolean;
   theme: ThemeMode;
   themePreset: ThemePreset;
+  /** 主窗口界面风格 */
+  uiStyle: UiStyle;
   /** 界面动效：跟随系统 / 始终播放 / 关闭 */
   motion: MotionMode;
   /** 主窗口字号 */
@@ -181,6 +191,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideWeekends: true,
   theme: 'system',
   themePreset: 'vivid',
+  uiStyle: 'soft',
   motion: 'system',
   fontSize: 'standard',
   widgetBackground: 'light',
@@ -344,6 +355,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   hideWeekends: flag('hide_weekends'),
   theme: oneOf<ThemeMode>('theme', ['light', 'dark', 'system'], '主题'),
   themePreset: oneOf('theme_preset', THEME_PRESETS, '配色'),
+  uiStyle: oneOf('ui_style', UI_STYLES, '界面风格'),
   motion: oneOf('motion', MOTION_MODES, '动效'),
   fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),

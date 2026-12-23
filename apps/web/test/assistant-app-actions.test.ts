@@ -325,6 +325,11 @@ test('update_settings 的 fontSize 只接受三档，预览写出字号', async 
   assert.ok((await previewOf('update_settings', { fontSize: 'large' }, fakeHost())).includes('字号：standard → large'));
 });
 
+test('update_settings 的 uiStyle 只接受两种风格', async () => {
+  assert.deepEqual(await parse('update_settings', { uiStyle: 'glass' }, fakeHost()), { uiStyle: 'glass' });
+  await assert.rejects(parse('update_settings', { uiStyle: 'neon' }, fakeHost()), argError(/uiStyle 只能是 soft \/ glass/));
+});
+
 test('update_settings 拒绝未知设置项', async () => {
   await assert.rejects(parse('update_settings', { fontFamily: 'serif' }, fakeHost()), argError(/没有设置项 fontFamily/));
 });

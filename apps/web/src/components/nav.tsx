@@ -73,7 +73,7 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        'flex shrink-0 flex-col gap-4 border-r border-line bg-surface p-2 transition-[width] duration-150',
+        'flex shrink-0 flex-col gap-4 dt-rail border-r border-line p-2 transition-[width] duration-150',
         collapsed ? 'w-16 items-center' : 'w-60 p-4',
       )}
       data-role="app-sidebar"
@@ -168,12 +168,21 @@ export function BottomNav({
   onSelect: (id: NavId) => void;
   badges?: NavBadges;
 }) {
+  const currentIndex = MOBILE_NAV.findIndex((item) => item.id === current);
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] dt-rail dt-rail-floating border-t border-line pb-[env(safe-area-inset-bottom)]"
       aria-label={appShellCopy.nav.mainAria}
       data-role="bottom-nav"
     >
+      {/* 各项等宽，按序号平移一格；帮助页不在底栏，指示条隐去 */}
+      <span
+        aria-hidden
+        className={cn('dt-slider absolute left-0 top-0.5 flex justify-center', currentIndex === -1 && 'opacity-0')}
+        style={{ width: `${100 / MOBILE_NAV.length}%`, transform: `translateX(${Math.max(0, currentIndex) * 100}%)` }}
+      >
+        <span className="h-[3px] w-7 rounded-full bg-primary-strong" />
+      </span>
       {MOBILE_NAV.map((item) => {
         const Icon = item.icon;
         const active = item.id === current;

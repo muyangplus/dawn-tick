@@ -76,6 +76,7 @@ function settingsIndex(): GroupIndex[] {
     ]),
     page('appearance', groups.appearance, [
       appearanceCopy.themePresetLabel,
+      appearanceCopy.uiStyleLabel,
       appearanceCopy.themeModeLabel,
       appearanceCopy.fontSizeLabel,
       appearanceCopy.motionLabel,

@@ -4,10 +4,13 @@ import {
   MOTION_LABEL,
   MOTION_MODES,
   THEME_PRESETS,
+  UI_STYLES,
+  UI_STYLE_LABEL,
   type AppSettings,
   type FontSizeMode,
   type MotionMode,
   type ThemePreset,
+  type UiStyle,
 } from '@dawn-tick/core';
 import { PRESETS } from '../../design/tokens.ts';
 import { canUseGlobalShortcuts, isAutoStartSupported } from '../../lib/capabilities.ts';
@@ -25,7 +28,7 @@ export interface AppearanceCardProps {
 }
 
 /**
- * 外观与动效卡：主题风格、深浅模式、字号与界面动效；桌面端把「启动」与「全局快捷键」放在本卡末尾。
+ * 外观与动效卡：主题风格、界面风格、深浅模式、字号与界面动效；桌面端把「启动」与「全局快捷键」放在本卡末尾。
  *
  * 设置项一律通过 `onPatch` 落库；启动项仍由 `StartupSettings` 自己读写系统启动项。
  */
@@ -44,6 +47,20 @@ export function AppearanceCard({ settings, onPatch }: AppearanceCardProps) {
             {THEME_PRESETS.map((preset) => (
               <SelectItem key={preset} value={preset}>
                 {PRESETS[preset].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label={appearanceCopy.uiStyleLabel}>
+        <Select value={settings.uiStyle} onValueChange={(value) => void onPatch({ uiStyle: value as UiStyle })}>
+          <SelectTrigger aria-label={appearanceCopy.uiStyleLabel}>
+            <span>{UI_STYLE_LABEL[settings.uiStyle]}</span>
+          </SelectTrigger>
+          <SelectContent>
+            {UI_STYLES.map((style) => (
+              <SelectItem key={style} value={style}>
+                {UI_STYLE_LABEL[style]}
               </SelectItem>
             ))}
           </SelectContent>

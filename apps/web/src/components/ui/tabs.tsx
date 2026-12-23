@@ -1,15 +1,19 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
-import type { ComponentProps } from 'react';
+import { Children, type ComponentProps } from 'react';
 import { cn } from '../../lib/cn.ts';
 
 export const Tabs = TabsPrimitive.Root;
 
-export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
+/** 分段按钮：各项等宽，选中底色是一个独立滑块，位置由 styles.css 的 `.dt-segmented` 按选中项算出（最多 5 项）。 */
+export function TabsList({ className, children, style, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn('inline-flex items-center gap-1 rounded-full bg-surface-muted p-1', className)}
+      className={cn('dt-segmented rounded-full bg-ink/6 p-0.5', className)}
+      style={{ ['--dt-segment-count' as string]: Children.count(children), ...style }}
       {...props}
-    />
+    >
+      {children}
+    </TabsPrimitive.List>
   );
 }
 
@@ -17,9 +21,8 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'dt-tab-motion inline-flex min-h-tap items-center justify-center rounded-full px-4 text-sm text-muted',
-        'data-[state=active]:bg-surface data-[state=active]:font-semibold data-[state=active]:text-primary-strong data-[state=active]:shadow-sm',
-        'data-[state=active]:ring-1 data-[state=active]:ring-primary-strong',
+        'dt-tab-motion relative inline-flex min-h-tap items-center justify-center rounded-full px-4 text-sm text-ink',
+        'data-[state=active]:font-semibold data-[state=active]:text-primary-strong',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong',
         className,
       )}
