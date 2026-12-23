@@ -305,9 +305,12 @@ export function useAppSession(): AppSession {
     [storage, reload, windowStart, guardWrite],
   );
 
+  /** 删除提示里的「撤销」过几秒才点：按当时的设置与窗口刷新，不跳回删除时的那一周 */
+  const latest = useRef({ settings, windowStart });
+  latest.current = { settings, windowStart };
   const refresh = useCallback(() => {
-    void reload(storage, settings, windowStart);
-  }, [reload, storage, settings, windowStart]);
+    void reload(storage, latest.current.settings, latest.current.windowStart);
+  }, [reload, storage]);
 
   const reloadSettings = useCallback(async (): Promise<void> => {
     if (storage === null) return;

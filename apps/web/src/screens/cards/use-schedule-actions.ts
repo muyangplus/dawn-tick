@@ -5,8 +5,8 @@ import {
   dateRange,
   deleteEvent,
   setEventDone,
-  updateEvent,
   type EventRow,
+  type RemovedRow,
   type Storage,
 } from '@dawn-tick/core';
 import type { AppData } from '../../data.ts';
@@ -14,6 +14,7 @@ import { toast } from '../../components/ui/toaster.tsx';
 import { useAction } from '../../lib/action.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { failureText } from '../../lib/fail.ts';
+import { toastDeleted } from '../../lib/undo-delete.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
 import { writeDayKind } from './day-kind.ts';
 import { cancelLessons, moveLessons } from './day-lessons.ts';
@@ -71,6 +72,13 @@ export function useScheduleActions(input: {
         toast.error(failureText(scheduleCopy.writeFailed(what), message, scheduleCopy.retry));
         return false;
       }
+    }
+
+    /** 删除一条并给出「撤销」 */
+    async function removeRow(what: string, message: string, event: EventRow): Promise<void> {
+      const removed: RemovedRow[] = [];
+      const ok = await write(what, () => deleteEvent(storage, event.id, { removed }));
+      if (ok) toastDeleted(message, { storage, removed, onRestored: onChanged });
     }
 
     return {
@@ -195,15 +203,11 @@ export function useScheduleActions(input: {
       },
 
       async deleteAdjust(event) {
-        await write(scheduleCopy.deleteAdjust, async () => {
-          await updateEvent(storage, event.id, { deleted_at: Date.now() });
-        });
+        await removeRow(scheduleCopy.deleteAdjust, scheduleCopy.adjustDeleted, event);
       },
 
       async removeEvent(event) {
-        await write(scheduleCopy.deleteEvent, async () => {
-          await deleteEvent(storage, event.id);
-        });
+        await removeRow(scheduleCopy.deleteEvent, scheduleCopy.eventDeleted(event.title), event);
       },
     };
   }, [data, onChanged, run, semesterId, storage]);

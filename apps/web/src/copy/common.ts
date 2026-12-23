@@ -33,6 +33,12 @@ export function DELETE(object: string, parts: readonly string[] = []): string {
   return `将删除「${object}」${tail}`;
 }
 
+/** 可撤销的删除句：删完的提示里有「撤销」按钮。 */
+export function DELETE_UNDOABLE(object: string, parts: readonly string[] = []): string {
+  const tail = parts.length > 0 ? `及${parts.join('、')}` : '';
+  return `将删除「${object}」${tail}，删除后 8 秒内可撤销`;
+}
+
 /** 覆盖句：用于快照恢复、整库恢复这类不删除但会覆盖本机数据的动作。 */
 export function OVERWRITE(object: string, detail: string): string {
   return `将用${object}覆盖本机数据${detail}，不可撤销`;
