@@ -9,7 +9,7 @@ export function pickKey(event: EventRow): string {
   return isRepeating(event) ? `${event.id}@${event.on_date ?? ''}` : event.id;
 }
 
-/** 课程与调课记录不能多选 */
+/** 课程、调课记录与订阅条目不能多选 */
 export function selectableEvents(items: readonly TimelineItem[]): EventRow[] {
   return items.flatMap((item) => (item.kind === 'lesson' || item.kind === 'adjust' || item.event === undefined ? [] : [item.event]));
 }

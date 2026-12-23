@@ -226,6 +226,7 @@ const NATURE_CLASS: Record<TimelineNature, string> = {
   [timelineCopy.nature.exam]: 'border-danger/40 bg-danger/10 text-danger-strong',
   [timelineCopy.nature.homework]: 'border-primary/40 bg-primary/5 text-primary-strong',
   [timelineCopy.nature.lab]: 'border-accent/40 bg-accent/5 text-accent-strong',
+  [timelineCopy.nature.feed]: 'border-line bg-surface text-muted',
   [timelineCopy.nature.todo]: 'border-line bg-surface-muted text-muted',
 };
 

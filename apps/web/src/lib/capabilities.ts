@@ -73,6 +73,11 @@ export function supportsNativeHttp(): boolean {
   return isDesktopApp();
 }
 
+/** 能否订阅日历地址：浏览器里受跨域限制，多数地址读不到。 */
+export function supportsCalendarFeeds(): boolean {
+  return isDesktopApp() || isAndroidApp();
+}
+
 /** 能否启动本机的 MCP 程序（仅 Windows 端）。 */
 export function canRunLocalMcp(): boolean {
   return isDesktopApp();

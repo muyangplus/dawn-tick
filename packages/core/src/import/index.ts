@@ -7,3 +7,4 @@ export * from './jwglxt.ts';
 export * from './page-tables.ts';
 export * from './exams.ts';
 export * from './school-list.ts';
+export * from './ics-feed.ts';
