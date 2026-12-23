@@ -50,6 +50,7 @@ import { ReleaseNotesDialog } from './components/update/release-notes-dialog.tsx
 import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirstRun } from './components/app-screens.tsx';
 import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
+import { useCalendarFeeds } from './app/use-calendar-feeds.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
 import { useTrayTooltip } from './app/use-tray-tooltip.ts';
@@ -134,6 +135,7 @@ export function App() {
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   useClassSessions(data, settings, session.fallback);
   useTrayTooltip(data);
+  useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, settings.timeZone, session.refresh);
   useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
