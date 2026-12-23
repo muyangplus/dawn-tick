@@ -159,6 +159,7 @@ test('只有日期没有时刻的考试也列出', async () => {
 const repeatedHomework = (patch: Partial<EventRow> = {}): EventRow =>
   eventRow('e-hw', 'homework', {
     title: '习题',
+    manual_done: 1,
     on_date: TUESDAY,
     due_at: at(TUESDAY, '23:00'),
     weeks_mask: weeksToMask([3, 4, 7]),
@@ -201,7 +202,7 @@ const overdueOf = async (events: readonly EventRow[], patch: Partial<NightlyPrev
   buildNightlyPreview({ ...(await inputOf(TUESDAY)), occurrences: [], sentAt: SENT, ...patch, events });
 
 test('明天没有安排但有逾期作业：标题改为「有逾期作业」，不给发出时刻就不列', async () => {
-  const events = [eventRow('e-hw', 'homework', { title: '报告', due_at: at('2026-09-20', '18:00') })];
+  const events = [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', due_at: at('2026-09-20', '18:00') })];
   assert.deepEqual(await overdueOf(events), { title: '有逾期作业', body: '逾期作业 1 项：9月20日 报告', firstLessonAt: null });
   assert.equal(buildNightlyPreview(await inputOf(TUESDAY, { events })), null);
 });
@@ -209,8 +210,8 @@ test('明天没有安排但有逾期作业：标题改为「有逾期作业」�
 test('明天有安排时标题不变，逾期作业排在最后一行', async () => {
   const input = await inputOf(MONDAY, {
     events: [
-      eventRow('e-late', 'homework', { title: '报告', due_at: at('2026-09-18', '18:00') }),
-      eventRow('e-hw', 'homework', { title: '习题 3', due_at: at(MONDAY, '23:00') }),
+      eventRow('e-late', 'homework', { manual_done: 1, title: '报告', due_at: at('2026-09-18', '18:00') }),
+      eventRow('e-hw', 'homework', { manual_done: 1, title: '习题 3', due_at: at(MONDAY, '23:00') }),
     ],
   });
   assert.deepEqual(buildNightlyPreview({ ...input, sentAt: at('2026-09-20', '21:00') }), {
@@ -222,17 +223,17 @@ test('明天有安排时标题不变，逾期作业排在最后一行', async ()
 
 test('逾期以预告发出的时刻为界：正好截止算逾期，晚 1 毫秒不算', async () => {
   const body = '逾期作业 1 项：9月21日 报告';
-  const due = (due_at: number) => [eventRow('e-hw', 'homework', { title: '报告', due_at })];
+  const due = (due_at: number) => [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', due_at })];
   assert.equal((await overdueOf(due(SENT - 1)))?.body, body);
   assert.equal((await overdueOf(due(SENT)))?.body, body);
   assert.equal(await overdueOf(due(SENT + 1)), null);
 });
 
 test('只有日期的作业过完当天才算逾期；没有截止时刻的看开始时刻，都没有的不算', async () => {
-  const dateOnly = [eventRow('e-hw', 'homework', { title: '报告', on_date: MONDAY })];
+  const dateOnly = [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', on_date: MONDAY })];
   assert.equal(await overdueOf(dateOnly, { sentAt: at(MONDAY, '23:59') }), null);
   assert.equal((await overdueOf(dateOnly, { sentAt: at(TUESDAY, '00:00'), date: '2026-09-23' }))?.body, '逾期作业 1 项：9月21日 报告');
-  const started = [eventRow('e-hw', 'homework', { title: '报告', start_at: SENT })];
+  const started = [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', start_at: SENT })];
   assert.equal((await overdueOf(started))?.body, '逾期作业 1 项：9月21日 报告');
   assert.equal(await overdueOf(started, { sentAt: SENT - 1 }), null);
   assert.equal(await overdueOf([eventRow('e-hw', 'homework')]), null);
@@ -242,8 +243,8 @@ test('逾期只算未完成、未删除的作业', async () => {
   const past = { due_at: at('2026-09-20', '18:00') };
   assert.equal(
     await overdueOf([
-      eventRow('e-done', 'homework', { ...past, done: 1 }),
-      eventRow('e-deleted', 'homework', { ...past, deleted_at: NOW }),
+      eventRow('e-done', 'homework', { manual_done: 1, ...past, done: 1 }),
+      eventRow('e-deleted', 'homework', { manual_done: 1, ...past, deleted_at: NOW }),
       eventRow('e-todo', 'todo', past),
       eventRow('e-exam', 'exam', { start_at: past.due_at }),
       eventRow('e-lab', 'lab', { start_at: past.due_at }),
@@ -254,16 +255,16 @@ test('逾期只算未完成、未删除的作业', async () => {
 
 test('逾期作业最近截止的在前，只有日期的按当天末尾排', async () => {
   const preview = await overdueOf([
-    eventRow('e-1', 'homework', { title: '甲', due_at: at('2026-09-18', '18:00') }),
-    eventRow('e-2', 'homework', { title: '乙', due_at: at('2026-09-20', '18:00') }),
-    eventRow('e-3', 'homework', { title: '丙', on_date: '2026-09-20' }),
+    eventRow('e-1', 'homework', { manual_done: 1, title: '甲', due_at: at('2026-09-18', '18:00') }),
+    eventRow('e-2', 'homework', { manual_done: 1, title: '乙', due_at: at('2026-09-20', '18:00') }),
+    eventRow('e-3', 'homework', { manual_done: 1, title: '丙', on_date: '2026-09-20' }),
   ]);
   assert.equal(preview?.body, '逾期作业 3 项：9月20日 丙、9月20日 乙、9月18日 甲');
 });
 
 test('逾期作业超过 3 项时只列最近的 3 项，其余只计数', async () => {
   const events = [15, 19, 17, 18, 16].map((day) =>
-    eventRow(`e-${day}`, 'homework', { title: `作业${day}`, due_at: at(`2026-09-${day}`, '18:00') }),
+    eventRow(`e-${day}`, 'homework', { manual_done: 1, title: `作业${day}`, due_at: at(`2026-09-${day}`, '18:00') }),
   );
   assert.equal((await overdueOf(events))?.body, '逾期作业 5 项：9月19日 作业19、9月18日 作业18、9月17日 作业17 等');
 });
@@ -288,12 +289,19 @@ test('重复作业的逾期按周算：过了截止的每周一项，完成的�
 
 test('逾期的日期与「过完当天」按所给时区算', async () => {
   // 上海 9 月 21 日 09:00 = 纽约 9 月 20 日 21:00
-  const timed = [eventRow('e-hw', 'homework', { title: '报告', due_at: at(MONDAY, '09:00') })];
+  const timed = [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', due_at: at(MONDAY, '09:00') })];
   assert.equal((await overdueOf(timed))?.body, '逾期作业 1 项：9月21日 报告');
   assert.equal((await overdueOf(timed, { timeZone: 'America/New_York' }))?.body, '逾期作业 1 项：9月20日 报告');
   // 上海已是 9 月 22 日，纽约还在 9 月 21 日
-  const dateOnly = [eventRow('e-hw', 'homework', { title: '报告', on_date: MONDAY })];
+  const dateOnly = [eventRow('e-hw', 'homework', { manual_done: 1, title: '报告', on_date: MONDAY })];
   const patch = { sentAt: at(TUESDAY, '09:00'), date: '2026-09-23' };
   assert.equal((await overdueOf(dateOnly, patch))?.body, '逾期作业 1 项：9月21日 报告');
   assert.equal(await overdueOf(dateOnly, { ...patch, timeZone: 'America/New_York' }), null);
+});
+
+test('不需要手动确认的作业到点即视为完成，不算逾期；只有日期的不会自动完成', async () => {
+  const auto = { title: '报告', manual_done: 0 };
+  assert.equal(await overdueOf([eventRow('e-hw', 'homework', { ...auto, due_at: at('2026-09-20', '18:00') })]), null);
+  const dateOnly = await overdueOf([eventRow('e-hw', 'homework', { ...auto, on_date: '2026-09-20' })]);
+  assert.equal(dateOnly?.body, '逾期作业 1 项：9月20日 报告');
 });

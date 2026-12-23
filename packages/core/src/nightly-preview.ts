@@ -56,16 +56,17 @@ function monthDay(date: string): string {
   return `${month}月${day}日`;
 }
 
-/** 到 `sentAt` 为止没完成的逾期作业，最近截止的在前；重复作业每周算一项，只有日期的过完当天才算。 */
+/** 到 `sentAt` 为止没完成的逾期作业，最近截止的在前；重复作业每周算一项，只有日期的过完当天才算。不需要手动确认的到点即视为完成，不算逾期。 */
 function overdueLine(input: NightlyPreviewInput, sentAt: number, timeZone: string): string | null {
   const today = formatDate(sentAt, timeZone);
   const homework = input.events.filter((event) => event.deleted_at === null && event.type === 'homework');
   const rows = input.semester === undefined ? homework : expandRepeats(homework, input.semester, timeZone);
   const items = rows
     .flatMap((row) => {
-      const at = row.due_at ?? row.start_at;
+      const at = row.due_at ?? row.end_at ?? row.start_at;
       const date = at === null ? row.on_date : formatDate(at, timeZone);
-      if (row.done === 1 || date === null || (at === null ? date >= today : at > sentAt)) return [];
+      const autoDone = at !== null && row.manual_done !== 1;
+      if (row.done === 1 || autoDone || date === null || (at === null ? date >= today : at > sentAt)) return [];
       return [{ title: row.title, date, order: at ?? dateWallClockToEpoch(date, '23:59', timeZone) }];
     })
     .sort((left, right) => right.order - left.order);

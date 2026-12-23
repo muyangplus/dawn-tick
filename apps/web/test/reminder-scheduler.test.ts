@@ -544,7 +544,7 @@ test('闹钟时刻要晚于预告、且在 24 小时以内，否则不给', asyn
 test('每晚按各自发出的时刻算逾期作业，没有课的晚上不带闹钟', async () => {
   const seeded = await seed();
   const due = at(18, 0) + 24 * 60 * 60 * 1000;
-  await createEvent(seeded.storage, { userId: 'u1', semesterId: seeded.semesterId, type: 'homework', title: '周报', onDate: '2026-10-14', startAt: due, dueAt: due });
+  await createEvent(seeded.storage, { userId: 'u1', semesterId: seeded.semesterId, type: 'homework', title: '周报', onDate: '2026-10-14', startAt: due, dueAt: due, manualDone: true });
   const items = await previewsOf(seeded, eve(12, 0), { nightlyPreviewTime: '21:00', nightlyAlarmMinutes: 60 });
   const [monday, tuesday, wednesday] = items;
   assert.doesNotMatch(monday?.detail ?? '', /周报/);
