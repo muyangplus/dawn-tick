@@ -202,6 +202,7 @@ import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
+import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
@@ -9448,6 +9449,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runAiSettingsCases(check);
   await runAssistantCases(check);
   await runFreeTimeCases(check);
+  await runNextSemesterCases(check);
   await runShareTargetCases(check);
   await runAiEventImageCases(check);
   await runSystemCalendarCases(check);

@@ -1,5 +1,6 @@
 import { Field, Input, Textarea } from '../../components/ui/input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
+import { NoteLinkList } from '../../components/note-text.tsx';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
@@ -51,6 +52,7 @@ export function TodoDetailFields({ form, update }: TodoSectionProps) {
       <Field label={todoFormCopy.noteLabel}>
         <Textarea value={note} aria-label={todoFormCopy.noteLabel} onChange={(event) => update({ note: event.target.value })} />
       </Field>
+      <NoteLinkList note={note} />
     </>
   );
 }
