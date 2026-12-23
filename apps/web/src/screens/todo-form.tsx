@@ -41,6 +41,7 @@ import {
   kindDefaults,
   loadEventAdvances,
   newStep,
+  quickAddPatch,
   repeatRuleOf,
   repeatsWeekly,
   repeatUntilProblem,
@@ -53,6 +54,7 @@ import {
   type TodoFormState,
 } from './todo-form-model.ts';
 import { KIND_LABEL } from './todo-form/section-props.ts';
+import { QuickAddField } from './todo-form/quick-add-field.tsx';
 import { TodoBasicFields } from './todo-form/basic-fields.tsx';
 import { TodoTimeFields } from './todo-form/time-fields.tsx';
 import { TodoLabFields } from './todo-form/lab-fields.tsx';
@@ -472,6 +474,16 @@ export function TodoForm({
       description={editing === null ? todoFormCopy.createDescription : todoFormCopy.editDescription}
       contentAttrs={{ 'data-role': 'todo-form' }}
     >
+      {editing === null && (
+        <QuickAddField
+          open={open}
+          timeZone={timeZone}
+          semesterStart={semester?.start_date ?? null}
+          courses={courses}
+          slots={slots}
+          onParsed={(result) => setForm((previous) => ({ ...previous, ...quickAddPatch(previous, result) }))}
+        />
+      )}
       {editing === null && featureVisible('ai') && (
         <>
           <Button

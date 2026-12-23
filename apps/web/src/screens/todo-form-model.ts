@@ -14,8 +14,10 @@ import {
   uuidv7,
   weekStart,
   weekOfDate,
-  type EventPriority,
+  plusMinutesText,
   type EventRow,
+  type QuickAddResult,
+  type EventPriority,
   type RepeatFreq,
   type ReminderRow,
   type SemesterRow,
@@ -335,6 +337,39 @@ export function sharedTextFields(text: string): Pick<TodoFormState, 'title' | 'n
   const first = (trimmed.split(/\r?\n/, 1)[0] ?? '').trim();
   const title = [...first].slice(0, SHARED_TITLE_MAX).join('');
   return { title, note: title === trimmed ? '' : trimmed };
+}
+
+/** 实验只写了开始时刻时，按一次两节课的长度补结束 */
+const LAB_MINUTES = 90;
+
+/** 一句话识别的结果 → 表单改动；没提到的字段保持原样，类型没写明时沿用当前类型。 */
+export function quickAddPatch(form: TodoFormState, result: QuickAddResult): Partial<TodoFormState> {
+  const kind = result.kind ?? form.kind;
+  const { startTime, endTime, periodStart, periodEnd, location } = result;
+  const patch: Partial<TodoFormState> = {
+    title: result.title,
+    ...(kind === form.kind ? {} : { ...kindDefaults(kind), showInTimetable: kind === 'lab', labRepeat: false }),
+    ...(result.date === null ? {} : { dueDate: result.date }),
+    ...(result.courseId === null ? {} : { courseId: result.courseId }),
+    ...(result.advance === null ? {} : { advances: [result.advance], advanceTouched: true }),
+  };
+  if (location !== null) {
+    if (kind === 'exam' || kind === 'lab') patch.location = location;
+    else {
+      const line = todoFormCopy.locationNote(location);
+      if (!form.note.split('\n').includes(line)) patch.note = form.note === '' ? line : `${line}\n${form.note}`;
+    }
+  }
+  if (startTime === null) return patch;
+  if (kind === 'lab' && periodStart !== null) {
+    return { ...patch, customTime: false, labPeriodStart: String(periodStart), labPeriodEnd: String(periodEnd ?? periodStart) };
+  }
+  // 临近零点的实验到当天结束为止
+  const labEnd = plusMinutesText(startTime, LAB_MINUTES);
+  const end = endTime ?? (kind === 'lab' ? (labEnd > startTime ? labEnd : '23:59') : null);
+  return end === null || end <= startTime
+    ? { ...patch, customTime: false, dueTime: startTime }
+    : { ...patch, customTime: true, dueTime: startTime, startTime, endTime: end };
 }
 
 export function kindOfEvent(row: EventRow): EventFormKind {
