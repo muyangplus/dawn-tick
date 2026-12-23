@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStorage, REMINDER_LIMIT, createEvent, createSemester, ensureUser, groupSteps, setReminder, setReminders, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
+import { MemoryStorage, REMINDER_LIMIT, createEvent, createSemester, ensureUser, groupSteps, setReminder, setReminders, weeksToMask, type EventRow, type QuickAddResult, type ReminderRow } from '@dawn-tick/core';
 import {
   addStepsOrUndo,
   advanceChoices,
@@ -10,6 +10,7 @@ import {
   eventTypeFor,
   kindDefaults,
   newStep,
+  quickAddPatch,
   repeatPatch,
   repeatsWeekly,
   showsSteps,
@@ -366,4 +367,101 @@ test('分享文字：首行超过 60 字时截断标题，备注留全文；表�
   assert.equal(fields.title, `${'a'.repeat(59)}📚`);
   assert.doesNotMatch(fields.title, /\p{Surrogate}/u);
   assert.equal(fields.note, long);
+});
+
+const TODAY = '2026-10-21';
+
+/** 一句话识别的结果：没写的都为空 */
+function quickResult(patch: Partial<QuickAddResult>): QuickAddResult {
+  return {
+    title: '标题', kind: null, date: null, startTime: null, endTime: null, periodStart: null, periodEnd: null,
+    courseId: null, location: null, advance: null, ...patch,
+  };
+}
+
+test('一句话添加：没提到的字段不出现在改动里', () => {
+  const form = { ...blankTodoForm('homework', TODAY), courseId: 'c1', note: '原备注', dueTime: '20:00', customTime: true };
+  assert.deepEqual(quickAddPatch(form, quickResult({})), { title: '标题' });
+  assert.deepEqual(quickAddPatch(form, quickResult({ date: '2026-10-23', courseId: 'c2' })), {
+    title: '标题',
+    dueDate: '2026-10-23',
+    courseId: 'c2',
+  });
+});
+
+test('一句话添加：换类型时开关取该类型默认，没写或相同时沿用', () => {
+  const form = { ...blankTodoForm('todo', TODAY), countdown: true, labRepeat: true };
+  for (const kind of ['homework', 'exam', 'lab'] as const) {
+    assert.deepEqual(quickAddPatch(form, quickResult({ kind })), {
+      title: '标题',
+      ...kindDefaults(kind),
+      showInTimetable: kind === 'lab',
+      labRepeat: false,
+    });
+  }
+  assert.deepEqual(quickAddPatch(form, quickResult({ kind: 'todo' })), { title: '标题' }, '类型相同时不动用户改过的开关');
+  const lab = { ...blankTodoForm('lab', TODAY), labRepeat: true };
+  assert.deepEqual(quickAddPatch(lab, quickResult({})), { title: '标题' });
+  assert.equal(quickAddPatch(lab, quickResult({ kind: 'homework' })).showInTimetable, false);
+});
+
+test('一句话添加：单一时刻填时间，区间改为自定义时间', () => {
+  const form = { ...blankTodoForm('todo', TODAY), customTime: true };
+  assert.deepEqual(quickAddPatch(form, quickResult({ startTime: '15:00' })), { title: '标题', customTime: false, dueTime: '15:00' });
+  assert.deepEqual(quickAddPatch(form, quickResult({ startTime: '15:00', endTime: '16:30' })), {
+    title: '标题',
+    customTime: true,
+    dueTime: '15:00',
+    startTime: '15:00',
+    endTime: '16:30',
+  });
+  const reversed = quickAddPatch(form, quickResult({ startTime: '15:00', endTime: '15:00' }));
+  assert.deepEqual([reversed.customTime, reversed.dueTime, reversed.endTime], [false, '15:00', undefined]);
+});
+
+test('一句话添加：实验写节次填节次，只写时刻补 90 分钟；其他类型的节次按起止时刻', () => {
+  const lab = blankTodoForm('lab', TODAY);
+  const periods = { startTime: '10:00', endTime: '11:40', periodStart: 3, periodEnd: 4 };
+  assert.deepEqual(quickAddPatch({ ...lab, customTime: true }, quickResult(periods)), {
+    title: '标题',
+    customTime: false,
+    labPeriodStart: '3',
+    labPeriodEnd: '4',
+  });
+  assert.equal(quickAddPatch(lab, quickResult({ ...periods, periodEnd: null })).labPeriodEnd, '3');
+
+  const clock = quickAddPatch(lab, quickResult({ startTime: '14:00' }));
+  assert.deepEqual([clock.customTime, clock.startTime, clock.endTime], [true, '14:00', '15:30']);
+
+  const exam = quickAddPatch(lab, quickResult({ kind: 'exam', ...periods }));
+  assert.deepEqual([exam.customTime, exam.startTime, exam.endTime, exam.labPeriodStart], [true, '10:00', '11:40', undefined]);
+});
+
+test('一句话添加：考试与实验的地点填地点，日程与作业写进备注开头', () => {
+  const location = '教一101';
+  for (const kind of ['exam', 'lab'] as const) {
+    const patch = quickAddPatch({ ...blankTodoForm('todo', TODAY), note: '原备注' }, quickResult({ kind, location }));
+    assert.equal(patch.location, location);
+    assert.equal('note' in patch, false);
+  }
+  for (const kind of ['todo', 'homework'] as const) {
+    const form = blankTodoForm(kind, TODAY);
+    const patch = quickAddPatch(form, quickResult({ location }));
+    assert.equal(patch.note, '地点：教一101');
+    assert.equal('location' in patch, false);
+    assert.equal(quickAddPatch({ ...form, note: '带学生证' }, quickResult({ location })).note, '地点：教一101\n带学生证');
+  }
+});
+
+test('一句话添加：提醒换成写明的那一次', () => {
+  const form = blankTodoForm('todo', TODAY);
+  assert.deepEqual(quickAddPatch(form, quickResult({ advance: 1440 })), { title: '标题', advances: [1440], advanceTouched: true });
+  assert.deepEqual(quickAddPatch(form, quickResult({ advance: 0 })).advances, [0]);
+});
+
+test('一句话添加：同一句再填一次，备注里的地点不重复', () => {
+  const form = blankTodoForm('todo', TODAY);
+  const result = quickResult({ location: '教一101' });
+  const once = { ...form, ...quickAddPatch(form, result) };
+  assert.equal({ ...once, ...quickAddPatch(once, result) }.note, '地点：教一101');
 });

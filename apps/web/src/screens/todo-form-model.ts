@@ -309,13 +309,18 @@ export function quickAddPatch(form: TodoFormState, result: QuickAddResult): Part
   };
   if (location !== null) {
     if (kind === 'exam' || kind === 'lab') patch.location = location;
-    else patch.note = [todoFormCopy.locationNote(location), form.note].filter((line) => line !== '').join('\n');
+    else {
+      const line = todoFormCopy.locationNote(location);
+      if (!form.note.split('\n').includes(line)) patch.note = form.note === '' ? line : `${line}\n${form.note}`;
+    }
   }
   if (startTime === null) return patch;
   if (kind === 'lab' && periodStart !== null) {
     return { ...patch, customTime: false, labPeriodStart: String(periodStart), labPeriodEnd: String(periodEnd ?? periodStart) };
   }
-  const end = endTime ?? (kind === 'lab' ? plusMinutesText(startTime, LAB_MINUTES) : null);
+  // 临近零点的实验到当天结束为止
+  const labEnd = plusMinutesText(startTime, LAB_MINUTES);
+  const end = endTime ?? (kind === 'lab' ? (labEnd > startTime ? labEnd : '23:59') : null);
   return end === null || end <= startTime
     ? { ...patch, customTime: false, dueTime: startTime }
     : { ...patch, customTime: true, dueTime: startTime, startTime, endTime: end };
