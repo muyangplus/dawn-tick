@@ -5,7 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import com.dawntick.app.diag.NativeLog
 
-/** 四个小组件的统一刷新入口。 */
+/** 五个小组件的统一刷新入口。 */
 object WidgetRefresher {
     fun refreshAll(context: Context) {
         NativeLog.trace(context, "widget", "WidgetRefresher.refreshAll 开始刷新")
@@ -24,14 +24,18 @@ object WidgetRefresher {
         val examIds = manager.getAppWidgetIds(ComponentName(context, ExamCountdownWidget::class.java))
         for (id in examIds) manager.updateAppWidget(id, WidgetRenderer.buildExamCountdown(context, read, id))
 
+        val todoIds = manager.getAppWidgetIds(ComponentName(context, TodoWidget::class.java))
+        for (id in todoIds) manager.updateAppWidget(id, WidgetTodoRenderer.build(context, read, id))
+
         // 一个小组件都没添加时不排闹钟
-        if (nextIds.size + todayIds.size + weekIds.size + examIds.size > 0) WidgetAlarm.schedule(context, read.snapshot)
+        val total = nextIds.size + todayIds.size + weekIds.size + examIds.size + todoIds.size
+        if (total > 0) WidgetAlarm.schedule(context, read.snapshot)
 
         NativeLog.debug(
             context,
             "widget",
             "WidgetRefresher.refreshAll 刷新完成 status=${read.status} error=${read.error ?: "无"} " +
-                "next=${nextIds.size} today=${todayIds.size} week=${weekIds.size} exam=${examIds.size}",
+                "next=${nextIds.size} today=${todayIds.size} week=${weekIds.size} exam=${examIds.size} todo=${todoIds.size}",
         )
     }
 }

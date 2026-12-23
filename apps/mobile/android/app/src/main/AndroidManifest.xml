@@ -138,6 +138,23 @@
                 android:resource="@xml/widget_exam_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.TodoWidget"
+            android:exported="true"
+            android:label="@string/widget_todo_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_todo_info" />
+        </receiver>
+
+        <!-- 待办小组件的勾选：只由应用自己的 PendingIntent 触发 -->
+        <receiver
+            android:name=".widget.WidgetTodoReceiver"
+            android:exported="false" />
+
         <!-- 快捷设置磁贴：只允许系统绑定 -->
         <service
             android:name=".quick.TodayTile"

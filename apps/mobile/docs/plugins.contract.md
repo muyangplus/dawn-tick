@@ -128,7 +128,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `readStates` | 无 | `supported?: boolean`、`widgets?: { provider?: string; added?: boolean; enabled?: boolean }[]` | 每种尺寸一行；`enabled === false` 表示被系统或启动器停用 |
-| `requestPin` | `provider: string`（`next` / `today` / `week` / `exam`） | `status?: string`、`reason?: string` | `status` 取值 `added` / `already-added` / `cancelled` / `unsupported` / `disabled` / `rejected`；`reason` 只用于排查 |
+| `requestPin` | `provider: string`（`next` / `today` / `week` / `exam` / `todo`） | `status?: string`、`reason?: string` | `status` 取值 `added` / `already-added` / `cancelled` / `unsupported` / `disabled` / `rejected`；`reason` 只用于排查 |
 
 ## 4. WidgetRefresh
 
@@ -141,6 +141,10 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `refresh` | 无 | 无（resolve 空） | Web 层写完小组件快照后请求立即重绘 |
+| `pendingTodos` | 无 | `todos?: { id: string; date: string }[]` | 待办小组件里勾选、还没写进数据库的条目；取后仍保留。`date` 是条目日期，没有为空串，重复条目据此认出是哪一周 |
+| `clearTodos` | `todos: { id: string; date: string }[]` | 无（resolve 空） | Web 层写完后清掉这些勾选，不触发重绘 |
+
+待办小组件的勾选：`WidgetTodoReceiver` 把勾选存进 `WidgetTodoStore` 并立即重绘，应用在运行时再发 `notifyListeners("todoMarked")`（不带内容）。原生侧不写课表数据库；Web 层在启动、回到前台和收到事件时取走写入（`apps/web/src/lib/widget-todos.ts`）。写入前，`ReminderAlarmReceiver` 不再弹这一项的提醒。
 
 快照（`app_meta.widget_snapshot`，结构见 `apps/web/src/widget-snapshot.ts`）与重绘：
 
@@ -148,7 +152,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 - 小组件显示时由 `WidgetClock` 按当前时刻与 `timeZone` 选今天、正在上与下一节，7 天内没课时用 `next`；
 - `current` / `next` / `today` 是写入时刻的结果，供旧版 APK 读取；新版读到没有 `days` 的旧快照时，`today` 只在写入当天有效；
 - 当天不在 `days` 内时提示「打开晓刻更新课表」；
-- `WidgetAlarm` 在下一次上课、下课、零点或考试消失时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
+- `WidgetAlarm` 在下一次上课、下课、零点、考试消失或待办过期时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
 
 ## 5. ApkInstaller
 

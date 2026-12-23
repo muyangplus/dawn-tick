@@ -1,4 +1,4 @@
-import { addDays, weekOfDate, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
+import { addDays, dateWallClockToEpoch, weekOfDate, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
 import type { AppData } from './data.ts';
 import { parseHex } from './design/contrast.ts';
 import { resolveTokens } from './design/tokens.ts';
@@ -7,6 +7,8 @@ import { WIDGET_SNAPSHOT_META_KEY } from './lib/meta-keys.ts';
 import { isDesktopApp } from './lib/capabilities.ts';
 import { PLUGIN_NAMES, loadPlugin, type WidgetRefreshPlugin } from './lib/plugins.ts';
 import { countdownHideAt } from './lib/countdown-visibility.ts';
+import { currentRepeats } from './lib/repeats.ts';
+import { todoTimes } from './screens/cards/timeline.ts';
 
 export const WIDGET_SNAPSHOT_KEY = WIDGET_SNAPSHOT_META_KEY;
 
@@ -63,6 +65,23 @@ export interface WidgetExam {
   hideAt: number;
 }
 
+/** 待办小组件的一行：没完成的作业、日程与没定时间的考试；重复条目每次一行。 */
+export interface WidgetTodo {
+  /** `events.id`；重复条目的几行 id 相同，用 `date` 区分 */
+  id: string;
+  /** 条目日期 `YYYY-MM-DD`，没有为空串 */
+  date: string;
+  title: string;
+  /** 每周重复：在小组件里勾选只管这一次 */
+  repeats: boolean;
+  /** 显示的时刻：有开始看开始，否则看截止；没有为 0 */
+  at: number;
+  /** 需要手动确认的截止时刻，过后标为已过期；没有为 0 */
+  overdueAt: number;
+  /** 到点自动完成、从列表消失的时刻；没有为 0 */
+  hideAt: number;
+}
+
 export interface WidgetSnapshot {
   updatedAt: number;
   week: number;
@@ -85,6 +104,8 @@ export interface WidgetSnapshot {
   nextWeek: number;
   nextGrid: WidgetGridLesson[];
   exams: WidgetExam[];
+  /** 按时间升序，没有时间的在最后；最多 `WIDGET_TODO_LIMIT` 条 */
+  todos: WidgetTodo[];
 }
 
 function prefersDark(): boolean {
@@ -138,6 +159,36 @@ export function buildWidgetColors(settings: AppSettings): WidgetColors {
 
 /** 快照覆盖的天数（含写入当天）：几天不打开应用，小组件仍能显示当天的课。 */
 export const WIDGET_SNAPSHOT_DAYS = 7;
+
+/** 待办最多带几条：小组件放不下更多，只用来算「还有 N 项」。 */
+export const WIDGET_TODO_LIMIT = 50;
+
+/** 没完成的条目，去留与日程页一致：到点自动完成的不列，过期需手动确认的留着。 */
+function widgetTodos(data: AppData, now: number): WidgetTodo[] {
+  const rows = currentRepeats(data.todos, now).flatMap((row) => {
+    if (row.done === 1) return [];
+    const { start, end } = todoTimes(row);
+    const manual = row.manual_done === 1;
+    if (!manual && end !== null && end <= now) return [];
+    const date = row.on_date ?? '';
+    const at = start ?? end ?? 0;
+    const order = at > 0 ? at : date === '' ? Number.MAX_SAFE_INTEGER : dateWallClockToEpoch(date, '00:00', data.timeZone);
+    const todo: WidgetTodo = {
+      id: row.id,
+      date,
+      title: row.title,
+      repeats: data.repeats.has(row.id),
+      at,
+      overdueAt: manual ? (end ?? 0) : 0,
+      hideAt: manual ? 0 : (end ?? 0),
+    };
+    return [{ order, todo }];
+  });
+  return rows
+    .sort((left, right) => left.order - right.order)
+    .slice(0, WIDGET_TODO_LIMIT)
+    .map((row) => row.todo);
+}
 
 /**
  * 从 `monday` 起一周实际要上的课：别周的虚线课与已调走的原位置都不进。
@@ -217,6 +268,7 @@ export function buildWidgetSnapshot(
       startAt: exam.start_at ?? 0,
       hideAt: countdownHideAt(exam, data.timeZone) ?? 0,
     })),
+    todos: widgetTodos(data, now),
   };
 }
 

@@ -61,7 +61,7 @@ export const PLUGIN_METHODS = {
   ],
   [PLUGIN_NAMES.schoolWindow]: ['open', 'available'],
   [PLUGIN_NAMES.widgetPin]: ['requestPin', 'readStates'],
-  [PLUGIN_NAMES.widgetRefresh]: ['refresh'],
+  [PLUGIN_NAMES.widgetRefresh]: ['refresh', 'pendingTodos', 'clearTodos'],
   [PLUGIN_NAMES.apkInstaller]: ['installApk', 'verifyApk', 'downloadNetwork'],
   [PLUGIN_NAMES.fileShare]: ['shareFile', 'revealFile'],
   [PLUGIN_NAMES.lanSync]: ['start', 'stop', 'networks', 'poll', 'respond', 'scanDiscovery'],
@@ -145,10 +145,22 @@ export interface WidgetPinPlugin {
   }>;
 }
 
-/** 小组件刷新插件：Web 层写完快照后请求系统立即重绘。 */
+/** 待办小组件里勾选的一条：`date` 是条目日期，没有为空串；重复条目据此认出是哪一周。 */
+export interface WidgetTodoMark {
+  id: string;
+  date: string;
+}
+
+/** 小组件刷新插件：Web 层写完快照后请求系统立即重绘，并取回待办小组件里的勾选。 */
 export interface WidgetRefreshPlugin {
   /** 触发所有已放置小组件重绘；无返回值。 */
   refresh(): Promise<void>;
+  /** 还没写进数据库的勾选；取后仍保留，写完调用 `clearTodos`。 */
+  pendingTodos(): Promise<{ todos?: WidgetTodoMark[] }>;
+  /** 清掉已写进数据库的勾选；不触发重绘。 */
+  clearTodos(options: { todos: readonly WidgetTodoMark[] }): Promise<void>;
+  /** 应用运行时在小组件里勾选；事件不带内容，收到后调用 `pendingTodos`。 */
+  addListener(eventName: 'todoMarked', listener: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 /** 安卓 APK 安装器：把下载好的安装包交给系统安装器。 */
