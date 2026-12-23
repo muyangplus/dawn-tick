@@ -24,8 +24,9 @@ export function ImagePicker({ image, busy, role, fileAria, previewAlt, onPick, a
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent): void => {
-      // 从 Word、Excel 复制的内容会同时带文字和图片：有文字时按文字粘贴
-      if ((event.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
+      // 从 Word、Excel 复制的内容会同时带文字和图片：在输入框里按文字粘贴
+      const typing = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+      if (typing && (event.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
       const file = [...(event.clipboardData?.files ?? [])].find((item) => item.type.startsWith('image/'));
       if (file === undefined) return;
       event.preventDefault();
