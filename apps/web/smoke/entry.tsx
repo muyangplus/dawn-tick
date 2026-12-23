@@ -1299,7 +1299,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const confirmText = document.body.textContent ?? '';
   check(
     '删除排课先弹确认并说明后果',
-    confirmText.includes('将删除') && confirmText.includes('不可撤销'),
+    confirmText.includes('将删除') && confirmText.includes('8 秒内可撤销'),
     confirmText.slice(-80),
   );
   if (clickByText(document.body, '取消')) await flush(8);
@@ -7223,6 +7223,24 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       ),
       '',
     );
+    // 点提示里的「撤销」条目回到时间线；随后再删一次，后面的用例仍从已删除的状态开始
+    const deletedRow = (): HTMLElement | undefined =>
+      [...todoApp.container.querySelectorAll<HTMLElement>('[data-role="timeline-event"]')].find((node) =>
+        (node.getAttribute('aria-label') ?? '').includes(eventTitle),
+      );
+    const deletedToast = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find((item) =>
+      (item.textContent ?? '').includes(`已删除「${eventTitle}」`),
+    );
+    const undone = deletedToast !== undefined && clickByText(deletedToast, '撤销');
+    const restored = await waitFor(() => deletedRow() !== undefined);
+    check('点「撤销」后条目回到时间线', undone && restored, `按钮=${undone} 恢复=${restored}`);
+    deletedRow()?.click();
+    await flush(8);
+    document.querySelector<HTMLElement>('[aria-label^="删除条目 "]')?.click();
+    await flush(8);
+    if (clickByText(document.body, '确认删除')) await flush(20);
+    check('撤销后可以再次删除', deletedRow() === undefined, '');
+    toast.dismiss();
     todoApp.root.unmount();
   }
 
