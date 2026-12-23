@@ -186,7 +186,7 @@ export function CourseManager({
       ) : (
         <ul className="flex flex-col gap-2">
           {courses.map((course) => (
-            <li key={course.id} className="flex items-center gap-3 rounded-md border border-line bg-surface p-2">
+            <li key={course.id} className="flex items-center gap-3 rounded-md bg-surface-muted p-2">
               <span
                 className="size-3 shrink-0 rounded-full"
                 style={{ backgroundColor: course.color }}
@@ -237,7 +237,7 @@ export function CourseManager({
       {/* 导入课表是课程管理的子项：展开后走同一套导入流程 */}
       <details
         ref={importRef}
-        className="rounded-md border border-line bg-surface p-2"
+        className="rounded-md bg-surface-muted p-2"
         data-role="course-import"
         onToggle={(event) => setImportOpen(event.currentTarget.open)}
       >

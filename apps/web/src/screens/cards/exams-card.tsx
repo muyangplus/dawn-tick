@@ -42,7 +42,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
     badges.push(
       <span
         key="semester"
-        className="flex min-h-tap items-center rounded-md border border-line bg-surface px-3 text-xs text-ink"
+        className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink"
       >
         {countdownCopy.untilSemester(semesterDays)}
       </span>,
@@ -52,7 +52,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
     badges.push(
       <span
         key="holiday"
-        className="flex min-h-tap items-center rounded-md border border-line bg-surface px-3 text-xs text-ink"
+        className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink"
       >
         {countdownCopy.untilHoliday(data.holidayLabels.get(nextHolidayDate) ?? '', daysUntil(nextHolidayDate))}
       </span>,
