@@ -4,6 +4,7 @@ import {
   type AppSettings,
   type BackupModule,
   type BackupPayload,
+  type ImportMode,
   type ImportResult,
   type Storage,
 } from '@dawn-tick/core';
@@ -275,20 +276,34 @@ export async function downloadPackage(
   }
 }
 
-export type ApplyMode = 'all' | 'settings';
+/** 合并时处理的模块：设置没有逐项修改时间，分不出先后，不参与合并。 */
+const MERGE_MODULES: readonly BackupModule[] = BACKUP_MODULES.filter((module) => module !== 'settings');
+
+const APPLY_OPTIONS = {
+  merge: { mode: 'merge', modules: MERGE_MODULES },
+  all: { mode: 'clear', modules: BACKUP_MODULES },
+  settings: { mode: 'overwrite', modules: ['settings'] },
+} as const satisfies Record<string, { mode: ImportMode; modules: readonly BackupModule[] }>;
+
+export type ApplyMode = keyof typeof APPLY_OPTIONS;
 
 export interface ApplyOutcome {
   ok: boolean;
   error: string | null;
   /** 恢复全部时的结果 */
   full: ImportResult | null;
+  /** 合并时的结果 */
+  merged: ImportResult | null;
   /** 只应用设置与预设时的结果 */
   settings: ImportResult | null;
   /** 整包里带上了预设正文或清单 */
   presets: boolean;
 }
 
-/** 应用同步包：all 覆盖整库，settings 只写设置与预设（可热加载）。 */
+/**
+ * 应用同步包：merge 同一条取修改时间较晚的一份（删除也按时间比较），all 覆盖整库，
+ * settings 只写设置与预设。merge 与 settings 可热加载。
+ */
 export async function applyPackage(
   storage: Storage,
   bytes: Uint8Array,
@@ -296,12 +311,7 @@ export async function applyPackage(
 ): Promise<ApplyOutcome> {
   try {
     const { payload, extras } = await readPackageEntries(bytes);
-    const modules: readonly BackupModule[] = mode === 'all' ? BACKUP_MODULES : ['settings'];
-    const result = await applyBackupPackage(storage, payload, {
-      mode: mode === 'all' ? 'clear' : 'overwrite',
-      modules,
-      extras,
-    });
+    const result = await applyBackupPackage(storage, payload, { ...APPLY_OPTIONS[mode], extras });
     const presets = result.presets;
     logInfo('sync', '同步包已应用', {
       mode,
@@ -313,13 +323,14 @@ export async function applyPackage(
       ok: true,
       error: null,
       full: mode === 'all' ? result : null,
+      merged: mode === 'merge' ? result : null,
       settings: mode === 'settings' ? result : null,
       presets,
     };
   } catch (cause: unknown) {
     const error = errorMessage(cause);
     logError('sync', '同步包应用失败', { mode, error: textForLog(error) });
-    return { ok: false, error, full: null, settings: null, presets: false };
+    return { ok: false, error, full: null, merged: null, settings: null, presets: false };
   }
 }
 
@@ -347,8 +358,8 @@ export async function downloadAndApply(
     return { ok: false, error: download.error ?? webdavCopy.downloadFailed, outcome: null };
   }
   const outcome = await applyPackage(storage, download.bytes, mode);
-  // 整库恢复后本机与远端一致：记下这一版的时间，否则每次启动都还提示「远端更新」且不再上传
-  if (outcome.ok && mode === 'all' && name === FIXED_NAME && download.lastModified !== null) {
+  // 整库恢复或合并后本机已含远端这一版：记下它的时间，否则每次启动都还提示「远端更新」且不再上传
+  if (outcome.ok && mode !== 'settings' && name === FIXED_NAME && download.lastModified !== null) {
     await storage.writeMeta(LAST_UPLOAD_KEY, String(download.lastModified));
   }
   return { ok: outcome.ok, error: outcome.error, outcome };

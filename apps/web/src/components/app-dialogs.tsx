@@ -23,7 +23,7 @@ export interface RemoteNewerDialogProps {
   /** 远端备份比本机新时的信息；null 表示不展示 */
   info: RemoteBackupInfo | null;
   onClose: () => void;
-  /** 下载并应用：只应用设置与预设，或整库恢复 */
+  /** 下载并应用：合并、只应用设置与预设，或整库恢复 */
   onApply: (mode: ApplyMode) => void;
 }
 
@@ -49,6 +49,9 @@ export function RemoteNewerDialog({ info, onClose, onApply }: RemoteNewerDialogP
           </Button>
           <Button variant="danger" aria-label={appShellCopy.remoteNewer.restoreAllAria} onClick={() => onApply('all')}>
             {appShellCopy.remoteNewer.restoreAllButton}
+          </Button>
+          <Button aria-label={appShellCopy.remoteNewer.mergeAria} onClick={() => onApply('merge')}>
+            {appShellCopy.remoteNewer.mergeButton}
           </Button>
         </DialogFooter>
       </DialogContent>

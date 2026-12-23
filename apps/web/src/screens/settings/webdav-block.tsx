@@ -70,7 +70,7 @@ function passwordPlaceholder(info: WebdavPasswordInfo | null): string {
 /**
  * WebDAV 块：地址账号、自动同步开关、测试连接 / 上传 / 下载。
  *
- * 下载要覆盖本机数据，因此走二次确认；整库恢复登记待重启，只应用设置则热加载。
+ * 下载会改动本机数据，因此先让用户选方式；整库恢复登记待重启，合并与只应用设置则热加载。
  * 密码框只写：输入后离开输入框（或回车）才加密保存，存储值不回显，只显示「已加密保存」。
  */
 export function WebdavBlock({
@@ -208,7 +208,7 @@ export function WebdavBlock({
     });
   }
 
-  /** 下载并应用：先备份本机再覆盖 */
+  /** 下载并应用：先备份本机再写入 */
   async function downloadDav(mode: ApplyMode): Promise<void> {
     await commitDrafts();
     setDavConfirmOpen(false);
@@ -234,6 +234,13 @@ export function WebdavBlock({
           setDavStatus(said(message));
           toast.success(message);
           await onSettingsReplaced();
+          return;
+        }
+        if (mode === 'merge') {
+          const message = copy.merged(outcome?.merged?.imported ?? 0, true);
+          setDavStatus(said(message));
+          toast.success(message);
+          onChanged();
           return;
         }
         const message = copy.restoredAll(outcome?.full?.imported ?? 0, outcome?.full?.removed ?? 0, true);
@@ -375,6 +382,9 @@ export function WebdavBlock({
               onClick={() => void downloadDav('all')}
             >
               {copy.restoreAllButton}
+            </Button>
+            <Button aria-label={copy.mergeLabel} loading={davAction.busy} onClick={() => void downloadDav('merge')}>
+              {copy.mergeButton}
             </Button>
           </DialogFooter>
         </DialogContent>

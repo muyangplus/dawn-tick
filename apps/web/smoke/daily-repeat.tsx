@@ -1,5 +1,5 @@
 // 按日期重复的日程：新建、单次勾选、只跳过一次与撤销；用独立的库，不影响其他用例。
-import { addDays, createSemester, formatDate, validatedStorage, weekStart, type EventRow } from '@dawn-tick/core';
+import { addDays, createEvent, createSemester, dateWallClockToEpoch, formatDate, validatedStorage, weekStart, type EventRow } from '@dawn-tick/core';
 import { App } from '../src/App.tsx';
 import { eventDeleteCopy } from '../src/copy/event-delete.ts';
 import { scheduleCopy } from '../src/copy/home-schedule.ts';
@@ -16,6 +16,11 @@ type Check = (name: string, ok: boolean, detail?: string) => void;
 const DB_NAME = 'dawn-tick-smoke-daily-repeat';
 const TIME_ZONE = 'Asia/Shanghai';
 const TITLE = '每日晨读';
+const COUNTDOWNS: ReadonlyArray<[title: string, priority: 1 | 2 | 3 | null]> = [
+  ['倒计时高优先', 1],
+  ['倒计时低优先', 3],
+  ['倒计时未标', null],
+];
 /** 时间线长按多久弹出删除 */
 const LONG_PRESS_MS = 600;
 
@@ -37,13 +42,26 @@ export async function runDailyRepeatCases(check: Check): Promise<void> {
   const today = formatDate(Date.now(), TIME_ZONE);
   const tomorrow = addDays(today, 1);
   const lastDay = addDays(weekStart(today), 4 * 7 - 1);
-  await createSemester(storage, {
+  const semester = await createSemester(storage, {
     userId: USER_ID,
     name: '重复日程学期',
     startDate: weekStart(today),
     totalWeeks: 4,
     timeZone: TIME_ZONE,
   });
+  // 倒计时卡片：标了优先级的与没标的各一条
+  for (const [title, priority] of COUNTDOWNS) {
+    await createEvent(storage, {
+      userId: USER_ID,
+      semesterId: String(semester['id']),
+      type: 'todo',
+      title,
+      priority,
+      countdown: true,
+      onDate: tomorrow,
+      startAt: dateWallClockToEpoch(tomorrow, '12:00', TIME_ZONE),
+    });
+  }
   const saved = async (): Promise<EventRow | undefined> =>
     (await storage.collection<EventRow>('events').getAll()).find((item) => item.title === TITLE && item.deleted_at === null);
   /** 等库里的行满足条件，返回最后读到的行。 */
@@ -82,6 +100,22 @@ export async function runDailyRepeatCases(check: Check): Promise<void> {
     const nav = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
     if (nav !== null) clickByText(nav, '日程');
     await waitFor(() => app.container.querySelector(`summary[aria-label="${scheduleCopy.addMenu}"]`) !== null);
+    const countdownRow = (title: string): HTMLElement | undefined =>
+      [...app.container.querySelectorAll<HTMLElement>('[data-role="countdown-row"]')].find((item) => (item.textContent ?? '').includes(title));
+    await waitFor(() => COUNTDOWNS.every(([title]) => countdownRow(title) !== undefined));
+    const tags = COUNTDOWNS.map(([title]) => {
+      const tag = countdownRow(title)?.querySelector('[data-role="countdown-priority"]');
+      return tag === null || tag === undefined ? null : `${tag.getAttribute('data-priority')}${(tag.textContent ?? '').trim()}`;
+    });
+    check(
+      '倒计时卡片显示优先级，没标的不显示',
+      COUNTDOWNS.every(
+        ([title, priority], index) =>
+          countdownRow(title) !== undefined && tags[index] === (priority === null ? null : `${priority}${timelineCopy.priority[priority]}`),
+      ),
+      tags.map(String).join('|'),
+    );
+
     clickMenu(app.container, scheduleCopy.addMenu, '加待办');
     await waitFor(() => document.querySelector('[data-role="todo-form"]') !== null);
     const title = byLabel(todoFormCopy.titleLabel.todo);
