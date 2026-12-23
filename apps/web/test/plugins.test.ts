@@ -173,3 +173,42 @@ test('ClassSession 的字段名、注册与广播和原生侧一致', () => {
     assert.ok(manifest.includes(`android.permission.${permission}"`), permission);
   }
 });
+
+test('预告的 alarmAt 从插件存到通知，契约文档写明', () => {
+  assert.match(readAndroid('reminder/ReminderActionsPlugin.kt'), /alarmAt = \(call\.data\.opt\("alarmAt"\) as\? Number\)\?\.toLong\(\)/);
+  const store = readAndroid('reminder/ReminderStore.kt');
+  assert.match(store, /alarmAt = json\.optLong\("alarmAt", 0L\)/);
+  assert.match(store, /\.put\("alarmAt", record\.alarmAt\)/);
+  const notifier = readAndroid('reminder/ReminderNotifier.kt');
+  assert.match(notifier, /if \(record\.alarmAt > System\.currentTimeMillis\(\)\)/);
+  // 安卓 12 起不许从广播打开界面
+  assert.match(notifier, /Intent\(context, AlarmClockActivity::class\.java\)[\s\S]*?EXTRA_AT, record\.alarmAt[\s\S]*?PendingIntent\.getActivity\(/);
+  const row = readFileSync(fileURLToPath(CONTRACT_DOC), 'utf8').split('\n').find((line) => line.startsWith('| `schedule` | `id: number`'));
+  assert.match(row ?? '', /`alarmAt\?: number`/);
+});
+
+test('设闹钟的中转页已在清单声明，权限与文案齐全', () => {
+  const activity = readAndroid('reminder/AlarmClockActivity.kt');
+  for (const name of ['ACTION_SET_ALARM', 'EXTRA_HOUR', 'EXTRA_MINUTES', 'EXTRA_MESSAGE', 'EXTRA_SKIP_UI']) {
+    assert.ok(activity.includes(`AlarmClock.${name}`), name);
+  }
+  // NoDisplay 的页面必须在 onCreate 里结束，否则系统抛异常
+  assert.match(activity, /override fun onCreate\([^)]*\) \{[^}]*\bfinish\(\)\s*\}/);
+
+  const manifest = readFileSync(fileURLToPath(MANIFEST_XML), 'utf8');
+  const declared = /<activity\s+android:name="\.reminder\.AlarmClockActivity"[^>]*>/.exec(manifest)?.[0] ?? '';
+  assert.match(declared, /android:exported="false"/);
+  assert.match(declared, /Theme\.NoDisplay"/);
+  assert.ok(manifest.includes('<uses-permission android:name="com.android.alarm.permission.SET_ALARM" />'));
+
+  const strings = readFileSync(fileURLToPath(STRINGS_XML), 'utf8');
+  const used = [...`${activity}${readAndroid('reminder/ReminderNotifier.kt')}`.matchAll(/R\.string\.(\w*alarm\w*)/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(used)].toSorted(), [
+    'reminder_action_alarm',
+    'reminder_alarm_expired',
+    'reminder_alarm_failed',
+    'reminder_alarm_label',
+    'reminder_alarm_sent',
+  ]);
+  for (const name of used) assert.ok(strings.includes(`<string name="${name}">`), name);
+});

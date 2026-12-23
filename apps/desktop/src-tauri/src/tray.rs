@@ -164,3 +164,55 @@ pub fn tray_status() -> serde_json::Value {
         .unwrap_or((false, copy::tray::NOT_INITIALIZED.to_string()));
     serde_json::json!({ "created": created, "detail": detail })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16_len(text: &str) -> usize {
+        text.encode_utf16().count()
+    }
+
+    /// 应用名与换行之后还剩的 UTF-16 单元。
+    fn room() -> usize {
+        TOOLTIP_MAX_UTF16 - utf16_len(copy::tray::TOOLTIP) - 1
+    }
+
+    #[test]
+    fn tooltip_without_detail_is_app_name() {
+        for detail in [None, Some(""), Some(" \n ")] {
+            assert_eq!(tooltip_text(detail), copy::tray::TOOLTIP);
+        }
+    }
+
+    #[test]
+    fn tooltip_puts_detail_below_app_name() {
+        let detail = "正在上课：高等数学，09:40 下课\n暂无后续课程";
+        let expected = format!("{}\n{detail}", copy::tray::TOOLTIP);
+        assert_eq!(tooltip_text(Some(detail)), expected);
+        assert_eq!(tooltip_text(Some(&format!("  {detail}\n"))), expected);
+    }
+
+    #[test]
+    fn tooltip_is_cut_only_past_the_limit() {
+        let fits = "课".repeat(room());
+        let text = tooltip_text(Some(&fits));
+        assert_eq!(text, format!("{}\n{fits}", copy::tray::TOOLTIP));
+        assert_eq!(utf16_len(&text), TOOLTIP_MAX_UTF16);
+
+        let cut = tooltip_text(Some(&"课".repeat(room() + 1)));
+        assert_eq!(cut, format!("{}\n{}…", copy::tray::TOOLTIP, "课".repeat(room() - 1)));
+        assert_eq!(utf16_len(&cut), TOOLTIP_MAX_UTF16);
+    }
+
+    /// 占两个 UTF-16 单元的字符放不下时整个去掉。
+    #[test]
+    fn tooltip_keeps_surrogate_pairs_whole() {
+        for prefix in ["", "a"] {
+            let text = tooltip_text(Some(&format!("{prefix}{}", "😀".repeat(TOOLTIP_MAX_UTF16))));
+            let kept = (room() - 1 - prefix.len()) / 2;
+            assert_eq!(text, format!("{}\n{prefix}{}…", copy::tray::TOOLTIP, "😀".repeat(kept)));
+            assert!(utf16_len(&text) <= TOOLTIP_MAX_UTF16);
+        }
+    }
+}
