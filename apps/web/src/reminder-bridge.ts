@@ -89,6 +89,7 @@ export class ReminderBridge {
         at: item.triggerAt,
         kind: item.kind,
         targetId: item.targetId,
+        ...(item.alarmAt === undefined ? {} : { alarmAt: item.alarmAt }),
       });
       return true;
     } catch (cause: unknown) {
@@ -111,6 +112,7 @@ export class ReminderBridge {
           at: Math.max(item.triggerAt, Date.now() + 250),
           kind: item.kind,
           targetId: item.targetId,
+          ...('alarmAt' in item && item.alarmAt !== undefined ? { alarmAt: item.alarmAt } : {}),
         });
         return;
       } catch (cause: unknown) {

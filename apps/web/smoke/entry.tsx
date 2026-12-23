@@ -665,7 +665,12 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
         view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${remindersCopy.nightlySwitch}"]`);
       const time = (): HTMLInputElement | null =>
         view.container.querySelector<HTMLInputElement>(`input[aria-label="${remindersCopy.nightlyTimeLabel}"]`);
+      const alarm = (): HTMLElement | null =>
+        view.container.querySelector<HTMLElement>(`[role="switch"][aria-label="${remindersCopy.alarmSwitch}"]`);
+      const lead = (): HTMLInputElement | null =>
+        view.container.querySelector<HTMLInputElement>(`input[aria-label="${remindersCopy.alarmLeadLabel}"]`);
       const off = toggle()?.getAttribute('aria-checked') === 'false' && time() === null;
+      const alarmBefore = alarm() !== null;
       const described = (view.container.textContent ?? '').includes(note);
       toggle()?.click();
       await flush(4);
@@ -683,8 +688,25 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
           JSON.stringify(patches) === JSON.stringify([{ nightlyPreview: true }, { nightlyPreviewTime: '22:15' }]),
         `默认关=${off} 说明=${described} 初始=${initial} 写入=${JSON.stringify(patches)}`,
       );
+      const alarmAfter = alarm() !== null;
+      check(
+        `${name} 提醒设置：「设闹钟」开关${name === '安卓' ? '开启预告后才出现' : '不出现'}`,
+        !alarmBefore && alarmAfter === (name === '安卓'),
+        `开启前=${alarmBefore} 开启后=${alarmAfter}`,
+      );
+      if (name === '安卓') {
+        const leadBefore = lead() !== null;
+        alarm()?.click();
+        await flush(4);
+        check(
+          '安卓提醒设置：打开「设闹钟」后可改提前分钟，默认 60',
+          !leadBefore && lead()?.value === '60' && patches.at(-1)?.nightlyAlarm === true,
+          `打开前=${leadBefore} 初始=${lead()?.value ?? '(无)'}`,
+        );
+      }
       toggle()?.click();
       await flush(4);
+      check(`${name} 提醒设置：关掉每晚预告后收起「设闹钟」`, alarm() === null && lead() === null, '');
       check(`${name} 提醒设置：关掉每晚预告后收起时间`, time() === null && patches.at(-1)?.nightlyPreview === false, '');
       view.root.unmount();
     } finally {
@@ -3852,7 +3874,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   check(
     '手机端小组件清单与引导只在 Android 出现',
-    MOBILE_WIDGETS.length === 4 &&
+    MOBILE_WIDGETS.map((item) => item.id).join() === 'next,today,week,exam,todo' &&
       MOBILE_WIDGETS.every((item) => item.size.length > 0 && item.description.length > 0) &&
       hasMobileWidgets() === false &&
       view.container.querySelector('[data-role="mobile-widget-guide"]') === null &&

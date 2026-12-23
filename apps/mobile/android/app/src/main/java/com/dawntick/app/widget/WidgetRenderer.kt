@@ -47,18 +47,18 @@ object WidgetRenderer {
     private const val SURFACE_LIGHT = 0xFFFFFFFF.toInt()
     private const val SURFACE_DARK = 0xFF1E1A26.toInt()
 
-    /** 快照缺失 colors 时的一整套回退配色，按明暗模式二选一（不用 if 链逐色判断）。 */
-    private data class FallbackPalette(
+    /** 一整套配色；快照缺失 colors 时按明暗模式二选一（不用 if 链逐色判断）。 */
+    internal data class Palette(
         val ink: Int,
         val muted: Int,
         val accent: Int,
         val surface: Int,
     )
 
-    private val LIGHT_FALLBACK = FallbackPalette(INK_LIGHT, MUTED_LIGHT, ACCENT_LIGHT, SURFACE_LIGHT)
-    private val DARK_FALLBACK = FallbackPalette(INK_DARK, MUTED_DARK, ACCENT_DARK, SURFACE_DARK)
+    private val LIGHT_FALLBACK = Palette(INK_LIGHT, MUTED_LIGHT, ACCENT_LIGHT, SURFACE_LIGHT)
+    private val DARK_FALLBACK = Palette(INK_DARK, MUTED_DARK, ACCENT_DARK, SURFACE_DARK)
 
-    private fun fallbackPalette(dark: Boolean): FallbackPalette = when (dark) {
+    private fun fallbackPalette(dark: Boolean): Palette = when (dark) {
         true -> DARK_FALLBACK
         false -> LIGHT_FALLBACK
     }
@@ -79,14 +79,15 @@ object WidgetRenderer {
 
     /** 旧快照没有 colors.surface 时按背景设置回退三态 drawable；新快照直接用 surface 上色。 */
 
-    private fun applyTheme(
+    /** 返回实际用到的配色，供动态添加的行上色。 */
+    internal fun applyTheme(
         views: RemoteViews,
         context: Context,
         snapshot: WidgetSnapshot?,
         primaryIds: IntArray,
         mutedIds: IntArray,
         accentIds: IntArray = intArrayOf(),
-    ) {
+    ): Palette {
         val background = snapshot?.background ?: "light"
         val dark = when (background) {
             "dark" -> true
@@ -108,6 +109,7 @@ object WidgetRenderer {
         // RemoteViews 没有 setBackgroundResource，只能用 setInt 调受支持的 View 方法，这里统一走 setBackgroundColor。
         val surface = parseColor(colors?.surface) ?: fallback.surface
         views.setInt(R.id.widget_surface, "setBackgroundColor", surface)
+        return Palette(ink, muted, accent, surface)
     }
 
     private fun dp(context: Context, value: Int): Int = TypedValue.applyDimension(
@@ -121,7 +123,13 @@ object WidgetRenderer {
      * 行数再受布局里写死的行槽上限 maxRows 限制。
      * 高度取 minHeight/maxHeight 里小的那个，避免按拉大后的高度多算行。
      */
-    private fun rowCapacity(context: Context, appWidgetId: Int, maxRows: Int, countDp: Int): Int {
+    internal fun rowCapacity(
+        context: Context,
+        appWidgetId: Int,
+        maxRows: Int,
+        countDp: Int,
+        rowDp: Int = ROW_DP,
+    ): Int {
         val manager = AppWidgetManager.getInstance(context)
         val options: Bundle? =
             if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) null
@@ -134,7 +142,7 @@ object WidgetRenderer {
         val widgetHeight = dp(context, heightDp)
 
         val used = dp(context, ROOT_PADDING_DP * 2 + HEADER_DP + countDp)
-        val rowHeight = dp(context, ROW_DP)
+        val rowHeight = dp(context, rowDp)
         if (rowHeight <= 0) return 0
         return ((widgetHeight - used) / rowHeight).coerceIn(0, maxRows)
     }
@@ -336,7 +344,7 @@ object WidgetRenderer {
         return views
     }
 
-    private fun openApp(context: Context): PendingIntent {
+    internal fun openApp(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

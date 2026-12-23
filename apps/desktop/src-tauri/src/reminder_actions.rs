@@ -14,7 +14,7 @@ use tauri::menu::{Menu, MenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
 
 /// 托盘 id：与 `lib.rs` 的 `TrayIconBuilder::with_id("main-tray")` 一致。
-const TRAY_ID: &str = "main-tray";
+pub(crate) const TRAY_ID: &str = "main-tray";
 /// 前端监听的 Tauri 事件名。
 pub const REMINDER_EVENT: &str = "reminder-action";
 const ITEM_PREFIX: &str = "reminder:";

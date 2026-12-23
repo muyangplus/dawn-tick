@@ -73,6 +73,8 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   },
   nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
   nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
+  nightlyAlarm: bool('每晚预告的通知上给出「设闹钟」，点一下按第一节课设系统闹钟（安卓，需开启每晚预告）'),
+  nightlyAlarmMinutes: { description: '闹钟比第一节课提前的分钟数（0-240）', schema: { type: 'integer', minimum: 0, maximum: 240 } },
   classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
   classProgress: bool('上课时显示进度通知（安卓）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
