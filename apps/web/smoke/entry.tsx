@@ -197,6 +197,7 @@ import {
   waitFor,
 } from './kit.tsx';
 import { runRegressions } from './regressions.tsx';
+import { runAiEventImageCases } from './ai-event-image.tsx';
 import { runAiSettingsCases } from './ai-settings.tsx';
 import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
@@ -9468,6 +9469,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runFreeTimeCases(check);
   await runNextSemesterCases(check);
   await runShareTargetCases(check);
+  await runAiEventImageCases(check);
   await runSystemCalendarCases(check);
 
   return results;

@@ -6,6 +6,7 @@ import {
   chatCompletionsUrl,
   completionText,
   createOpenAiCompatibleClient,
+  eventImagePromptMessages,
   eventPromptMessages,
   extractJson,
   parseEventDrafts,
@@ -495,6 +496,33 @@ test('日程提示词：带今天、星期与时区', () => {
   assert.match(messages[0]!.content, /今天是 2026-11-20，星期 5，时区 Asia\/Shanghai/);
   assert.match(messages[0]!.content, /"kind": "todo" \| "homework" \| "exam"/);
   assert.equal(messages[1]!.content, '明天下午三点交作业');
+});
+
+test('日程图片提示词：图片只随用户消息发送，今天、时区与输出格式和文字描述一致', () => {
+  const image = `data:image/jpeg;base64,${'A'.repeat(AI_INPUT_LIMIT + 10)}`;
+  const context = { today: '2026-11-20', weekday: 5, timeZone: 'Asia/Shanghai' };
+  const [system, user, ...rest] = eventImagePromptMessages(image, '  只要周五的  ', context);
+  assert.deepEqual(rest, []);
+  assert.equal(system!.role, 'system');
+  assert.equal(system!.images, undefined);
+  assert.match(system!.content, /截图/);
+  assert.match(system!.content, /今天是 2026-11-20，星期 5，时区 Asia\/Shanghai/);
+  const formatOf = (content: string): string => content.split('\n').slice(1).join('\n');
+  assert.equal(formatOf(system!.content), formatOf(eventPromptMessages('x', context)[0]!.content));
+  assert.equal(user!.role, 'user');
+  assert.deepEqual(user!.images, [image], '图片不按文字上限截断');
+  assert.doesNotMatch(user!.content, /data:/, '图片数据不混进文字');
+  assert.ok(user!.content.endsWith('\n补充说明：只要周五的'));
+});
+
+test('日程图片提示词：补充说明为空时不出现，超长时截断', () => {
+  const context = { today: '2026-11-20', weekday: 5, timeZone: 'UTC' };
+  const userText = (input: string): string => eventImagePromptMessages('data:,', input, context)[1]!.content;
+  const bare = userText('');
+  assert.notEqual(bare.trim(), '');
+  assert.doesNotMatch(bare, /补充说明/);
+  assert.equal(userText(' \n '), bare, '只有空白按没填处理');
+  assert.equal(userText('a'.repeat(AI_INPUT_LIMIT + 123)), `${bare}\n补充说明：${'a'.repeat(AI_INPUT_LIMIT)}`);
 });
 
 test('提示词：用户内容超过上限时截断，未超不动', () => {
