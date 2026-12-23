@@ -2,20 +2,91 @@
 import { createCourse, createSchedule, createSemester, readSettings, UI_STYLE_LABEL, validatedStorage, writeSettings } from '@dawn-tick/core';
 import { App } from '../src/App.tsx';
 import { todayCopy } from '../src/copy/home-today.ts';
+import { weekCopy } from '../src/copy/timetable-week.ts';
 import { appearanceCopy } from '../src/copy/settings-appearance.ts';
 import { lessonCopy } from '../src/copy/timetable-lesson.ts';
 import { toast } from '../src/components/ui/toaster.tsx';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { setStorageOpenerForTests } from '../src/db/platform.ts';
-import { clickByText, clickTab, flush, mount, openSettingsGroup, USER_ID, waitFor } from './kit.tsx';
+import { clickByLabel, clickByText, clickTab, flush, mount, openSettingsGroup, USER_ID, waitFor } from './kit.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
 const DB_NAME = 'dawn-tick-smoke-ui-style';
 /** 冒烟时钟停在 2026-10-18（周日）18:30：第 1-2 节已下课，第 9-10 节是下一节 */
+const TODAY = '2026-10-18';
 const DAY_OF_WEEK = 7;
 const FINISHED = '高等数学';
 const NEXT = '晚间实验';
+
+/** 周视图的当前时间线：位置、随时刻移动、翻页后消失。结束时回到今天所在的窗口。 */
+async function runNowIndicatorCases(check: Check, container: HTMLElement): Promise<void> {
+  const lines = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('[data-role="now-indicator"]')];
+  const windowStart = (): string =>
+    container.querySelector('[data-role="window-nav"]')?.getAttribute('data-window-start') ?? '(无)';
+  clickTab(container, '周');
+  await waitFor(() => lines().length > 0);
+
+  const column = lines()[0]?.parentElement ?? null;
+  check(
+    '周视图：当前时间线只有一条，画在今天那一列',
+    lines().length === 1 && column?.dataset['date'] === TODAY && column.dataset['today'] === 'true',
+    `条数=${lines().length} 所在列=${column?.dataset['date'] ?? '(无)'}`,
+  );
+
+  const headerCells = [...(column?.parentElement?.previousElementSibling?.children ?? [])];
+  const marked = headerCells
+    .filter((cell) => [...cell.querySelectorAll('span')].some((item) => item.textContent === weekCopy.todayMark))
+    .map((cell) => cell.textContent ?? '');
+  check(
+    '周视图：表头只有今天带「今天」标记',
+    marked.length === 1 && (marked[0] ?? '').includes('10/18'),
+    `带标记的表头=${marked.join('|') || '(无)'}`,
+  );
+
+  // 行的上沿与行高取自节次轴，时刻取该节的正中
+  const offsetInRow = async (periodNo: number): Promise<number | null> => {
+    const row = [...container.querySelectorAll<HTMLElement>('[data-role="period-axis"] > div')][periodNo - 1];
+    const [start, end] = ((row?.textContent ?? '').match(/\d{2}:\d{2}/g) ?? []).map((clock) =>
+      Date.parse(`${TODAY}T${clock}:00+08:00`),
+    );
+    if (row === undefined || start === undefined || end === undefined) return null;
+    const middle = (start + end) / 2;
+    Date.now = () => middle;
+    // 回到前台会立即补一次时刻，不必等到整分
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await flush(4);
+    return (Number.parseFloat(lines()[0]?.style.top ?? '') - Number.parseFloat(row.style.top)) / Number.parseFloat(row.style.height);
+  };
+  const frozenNow = Date.now;
+  const offsets: (number | null)[] = [];
+  try {
+    for (const periodNo of [1, 4, 9]) offsets.push(await offsetInRow(periodNo));
+  } finally {
+    Date.now = frozenNow;
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await flush(4);
+  }
+  check(
+    '周视图：时间线随时刻移动，第 1、4、9 节过半时落在对应行的中间',
+    // 一节 45 分钟时中点是半分钟，时间线按整分钟画，差不到一分钟
+    offsets.every((offset) => offset !== null && Math.abs(offset - 0.5) < 0.03),
+    `行内位置=${offsets.map((offset) => offset?.toFixed(3) ?? '(无)').join('|')}`,
+  );
+
+  const before = windowStart();
+  clickByLabel(container, '下一屏');
+  const moved = await waitFor(() => windowStart() !== before && container.querySelector(`[data-date="${TODAY}"]`) === null);
+  const columns = container.querySelectorAll('[data-date]').length;
+  const linesAway = lines().length;
+  clickByLabel(container, '回到今天');
+  const back = await waitFor(() => lines().length === 1);
+  check(
+    '周视图：翻到不含今天的一屏没有时间线，回到今天又出现',
+    moved && columns === 7 && linesAway === 0 && back,
+    `翻页=${moved} 列数=${columns} 条数=${linesAway} 返回=${back}`,
+  );
+}
 
 export async function runUiStyleCases(check: Check): Promise<void> {
   const storage = validatedStorage(await openIndexedDbStorage(DB_NAME));
@@ -43,6 +114,7 @@ export async function runUiStyleCases(check: Check): Promise<void> {
   const app = mount(<App />);
   try {
     await waitFor(() => (app.container.textContent ?? '').includes(NEXT), 80);
+    await runNowIndicatorCases(check, app.container);
     clickTab(app.container, '日');
     const heroOf = (): HTMLElement | null => app.container.querySelector<HTMLElement>('[data-role="today-next"]');
     await waitFor(() => heroOf() !== null);

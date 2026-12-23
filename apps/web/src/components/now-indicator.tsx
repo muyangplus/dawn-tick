@@ -1,22 +1,29 @@
-import { cn } from '../lib/cn.ts';
+import { minuteToY, type GridMetrics, type GridSlot } from '../lib/grid-metrics.ts';
+import { localMinuteOfDay } from '../lib/timeline.ts';
+import { useNowTick } from '../lib/use-now.ts';
 
 export interface NowIndicatorProps {
-  ratio: number;
-  className?: string;
-  label?: string;
+  slots: GridSlot[];
+  metrics: GridMetrics;
+  rowHeight: number;
+  gridHeight: number;
+  timeZone: string;
 }
 
-/** 当前时间指示线；ratio 为在课表纵向范围内的比例。 */
-export function NowIndicator({ ratio, className, label }: NowIndicatorProps) {
+/** 当前时间线，画在今天那一列。自己订阅时刻，到点只重绘这条线，不带动整个周视图。 */
+export function NowIndicator({ slots, metrics, rowHeight, gridHeight, timeZone }: NowIndicatorProps) {
+  const now = useNowTick(60_000);
+  if (gridHeight === 0) return null;
+  const y = minuteToY(localMinuteOfDay(now, timeZone), slots, rowHeight, metrics);
   return (
     <div
-      className={cn('pointer-events-none absolute inset-x-0 z-10 flex items-center', className)}
-      style={{ top: `${Math.max(0, Math.min(1, ratio)) * 100}%` }}
+      className="pointer-events-none absolute inset-x-0 z-10 flex -translate-y-1/2 items-center"
+      style={{ top: `${Math.max(0, Math.min(gridHeight, y))}px` }}
+      data-role="now-indicator"
       aria-hidden
     >
-      <span className="size-2 rounded-full bg-danger" />
-      <span className="h-px flex-1 bg-danger" />
-      {label !== undefined && <span className="px-1 text-3xs text-danger-strong">{label}</span>}
+      <span className="size-2 shrink-0 rounded-full bg-danger" />
+      <span className="h-0.5 flex-1 rounded-full bg-danger/70" />
     </div>
   );
 }
