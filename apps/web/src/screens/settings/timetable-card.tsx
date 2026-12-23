@@ -1,6 +1,7 @@
 import { VIEW_DAY_OPTIONS, type AppSettings, type SemesterRow, type Storage } from '@dawn-tick/core';
 import { Field } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
+import { BackgroundField } from './background-field.tsx';
 import { OverlayField } from './overlay-field.tsx';
 import { timetableSettingsCopy } from '../../copy/settings-timetable.ts';
 
@@ -13,7 +14,7 @@ export interface TimetableCardProps {
 }
 
 /**
- * 课表显示卡：周视图天数、今天为第一天、始终不显示周末、「显示非本周课程」「显示停课课程」与叠加课表。
+ * 课表显示卡：周视图天数、今天为第一天、始终不显示周末、「显示非本周课程」「显示停课课程」、叠加课表与背景图。
  *
  * 只包含周视图排布相关的偏好，改完立即通过 `onPatch` 落库并让课表重排。
  */
@@ -63,6 +64,7 @@ export function TimetableCard({ settings, onPatch, storage, semesters, activeSem
         ariaLabel={timetableSettingsCopy.showCancelledLabel}
       />
       <OverlayField storage={storage} semesters={semesters} activeSemesterId={activeSemesterId} />
+      <BackgroundField storage={storage} />
     </>
   );
 }

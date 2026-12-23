@@ -20,6 +20,8 @@ import { lessonBox, overlapLanes, swipeDirection, type TouchPoint } from './time
 import { OverlayBlock } from './timetable/overlay-block.tsx';
 import { overlayLessons, type OverlaySource } from '../lib/timetable-overlay.ts';
 import { overlayCopy } from '../copy/timetable-overlay.ts';
+import { TimetableBackdrop } from './timetable/timetable-backdrop.tsx';
+import type { TimetableBackground } from '../lib/timetable-background.ts';
 import { DragGhost, LessonBlock } from './timetable/lesson-block.tsx';
 import { weekCopy } from '../copy/timetable-week.ts';
 
@@ -51,6 +53,8 @@ export interface WeekViewProps {
   fontSize?: FontSizeMode;
   /** 淡色叠加的另一张课表 */
   overlay?: OverlaySource | null;
+  /** 课表背景图：只铺在各天的列下面，表头与节次轴保持底色 */
+  background?: TimetableBackground | null;
 }
 
 export function WeekView({
@@ -66,6 +70,7 @@ export function WeekView({
   compact,
   fontSize = 'standard',
   overlay = null,
+  background = null,
 }: WeekViewProps) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const touchStart = useRef<TouchPoint | null>(null);
@@ -218,9 +223,12 @@ export function WeekView({
               height: `${gridHeight}px`,
             }}
           >
+            {background !== null && (
+              <TimetableBackdrop background={background} className="inset-y-0 left-[var(--dt-axis)] right-0 rounded-br-lg" />
+            )}
             <PeriodAxis slots={slots} metrics={metrics} rowHeight={rowHeight} />
 
-            <GridPads metrics={metrics} rowHeight={rowHeight} />
+            <GridPads metrics={metrics} rowHeight={rowHeight} opaque={background !== null} />
 
             {data.windowDates.map((columnDate) => {
               const isToday = columnDate === data.today;
@@ -355,6 +363,7 @@ export function WeekView({
                       box={boxes[index]!}
                       lane={lanes[index]!}
                       dimmed={drag?.cell === lesson}
+                      opaque={background !== null}
                       onPointerDown={onLessonPointerDown}
                       onPointerMove={onLessonPointerMove}
                       onPointerUp={onLessonPointerUp}

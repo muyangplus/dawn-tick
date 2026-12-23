@@ -17,7 +17,10 @@ export function fitImageSize(width: number, height: number, maxSide: number = IM
 }
 
 /** 图片转成 JPEG data URL：缩小、摆正方向，重新编码后不再带拍摄位置等附加信息。 */
-export async function imageDataUrl(file: Blob): Promise<string> {
+export async function imageDataUrl(
+  file: Blob,
+  { maxSide = IMAGE_MAX_SIDE, quality = JPEG_QUALITY }: { maxSide?: number; quality?: number } = {},
+): Promise<string> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -25,7 +28,7 @@ export async function imageDataUrl(file: Blob): Promise<string> {
     throw new Error(importImageCopy.unreadable);
   }
   try {
-    const { width, height } = fitImageSize(bitmap.width, bitmap.height);
+    const { width, height } = fitImageSize(bitmap.width, bitmap.height, maxSide);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -35,7 +38,7 @@ export async function imageDataUrl(file: Blob): Promise<string> {
     context.fillStyle = '#FFFFFF';
     context.fillRect(0, 0, width, height);
     context.drawImage(bitmap, 0, 0, width, height);
-    return canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    return canvas.toDataURL('image/jpeg', quality);
   } finally {
     bitmap.close();
   }
