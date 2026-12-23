@@ -65,21 +65,24 @@ export function TimelineBatchBar({ selection, onSelectionChange, dayEvents, toda
           : timelineCopy.selectDay}
       </Button>
       <span className="flex-1" />
-      <Button size="sm" disabled={empty} onClick={() => void finish(actions.setManyDone(picks, !allDone))}>
-        <CircleCheck className="size-4" aria-hidden />
-        {allDone ? timelineCopy.batchUndone : timelineCopy.batchDone}
-      </Button>
-      <Button size="sm" disabled={movable === 0} onClick={() => setMoving(true)}>
-        <CalendarClock className="size-4" aria-hidden />
-        {timelineCopy.batchMove}
-      </Button>
-      <Button size="sm" disabled={empty} onClick={() => void removeAll()}>
-        <Trash2 className="size-4" aria-hidden />
-        {timelineCopy.batchDelete}
-      </Button>
-      <Button size="icon" variant="ghost" aria-label={timelineCopy.batchExit} onClick={onExit}>
+      <Button size="icon" variant="ghost" className="tablet:order-last" aria-label={timelineCopy.batchExit} onClick={onExit}>
         <X className="size-4" aria-hidden />
       </Button>
+      {/* 窄屏时三个操作单独占一行 */}
+      <div className="flex w-full gap-2 tablet:w-auto">
+        <Button size="sm" className="flex-1" disabled={empty} onClick={() => void finish(actions.setManyDone(picks, !allDone))}>
+          <CircleCheck className="size-4" aria-hidden />
+          {allDone ? timelineCopy.batchUndone : timelineCopy.batchDone}
+        </Button>
+        <Button size="sm" className="flex-1" disabled={movable === 0} onClick={() => setMoving(true)}>
+          <CalendarClock className="size-4" aria-hidden />
+          {timelineCopy.batchMove}
+        </Button>
+        <Button size="sm" className="flex-1" disabled={empty} onClick={() => void removeAll()}>
+          <Trash2 className="size-4" aria-hidden />
+          {timelineCopy.batchDelete}
+        </Button>
+      </div>
 
       <Dialog open={moving} onOpenChange={setMoving}>
         <DialogContent title={timelineCopy.moveTitle(movable)} description={timelineCopy.moveDescription}>
