@@ -82,3 +82,34 @@ export function eventImagePromptMessages(image: string, input: string, context: 
     },
   ];
 }
+
+export interface ExamPromptContext {
+  /** 学期第一天，YYYY-MM-DD */
+  semesterStart: string;
+  totalWeeks: number;
+  /** 节次与时间，如 `1 08:00-08:45` */
+  periods: readonly string[];
+}
+
+/** 识别考试安排：`source` 是粘贴的文字，或考试安排的截图（data URL）。 */
+export function examPromptMessages(
+  source: { text: string } | { image: string },
+  context: ExamPromptContext,
+): AiMessage[] {
+  const periods = context.periods.length === 0 ? '（未提供）' : context.periods.join('；');
+  return [
+    {
+      role: 'system',
+      content: [
+        '你把用户给出的考试安排整理成 JSON 数组，只输出 JSON，不要解释。',
+        '每个元素：{"courseName": 课程名, "date": "YYYY-MM-DD", "startTime": "HH:MM" 或 null, "endTime": "HH:MM" 或 null, "location": 考场或 null, "seatNo": 座位号或 null, "note": 考试名称或方式，没有为 null}。',
+        `本学期第 1 周从 ${context.semesterStart} 起，共 ${context.totalWeeks} 周，周一为每周第一天。没写年份的日期按本学期推算；只写周次与星期的换算成日期。`,
+        `节次对照：${periods}。只有节次没有时间时按对照换算。`,
+        '一场考试一项；不确定的字段填 null，没有日期的不要列，不要编造。',
+      ].join('\n'),
+    },
+    'image' in source
+      ? { role: 'user', content: '识别图里的全部考试。先按表头确定每一列的含义，再逐行读取。', images: [source.image] }
+      : { role: 'user', content: clip(source.text) },
+  ];
+}
