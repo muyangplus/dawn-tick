@@ -3872,7 +3872,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   check(
     '手机端小组件清单与引导只在 Android 出现',
-    MOBILE_WIDGETS.length === 4 &&
+    MOBILE_WIDGETS.map((item) => item.id).join() === 'next,today,week,exam,todo' &&
       MOBILE_WIDGETS.every((item) => item.size.length > 0 && item.description.length > 0) &&
       hasMobileWidgets() === false &&
       view.container.querySelector('[data-role="mobile-widget-guide"]') === null &&

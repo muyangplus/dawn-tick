@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { systemCalendarCopy } from '../src/copy/system-calendar.ts';
-import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload } from '../src/lib/plugins.ts';
+import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload, type WidgetTodoMark } from '../src/lib/plugins.ts';
+import { MOBILE_WIDGETS } from '../src/widget-pin.ts';
 
 /**
  * Capacitor 插件是跨语言手写同构：TS 侧改名或 Android 侧改名都不会编译报错，
@@ -211,4 +212,91 @@ test('设闹钟的中转页已在清单声明，权限与文案齐全', () => {
     'reminder_alarm_sent',
   ]);
   for (const name of used) assert.ok(strings.includes(`<string name="${name}">`), name);
+});
+
+const readText = (url: URL): string => readFileSync(fileURLToPath(url), 'utf8');
+const readRes = (path: string): string => readText(new URL(path, new URL('./res/', MANIFEST_XML)));
+
+test('小组件清单与原生侧的样式、receiver、尺寸配置一致', () => {
+  const pin = readAndroid('widget/WidgetPinPlugin.kt');
+  const providers = [...pin.matchAll(/"(\w+)" to (\w+)::class\.java/g)].map((match) => [match[1]!, match[2]!] as const);
+  assert.deepEqual(providers.map(([id]) => id), MOBILE_WIDGETS.map((item) => item.id));
+
+  const manifest = readText(MANIFEST_XML);
+  const refresher = readAndroid('widget/WidgetRefresher.kt');
+  const row = readText(CONTRACT_DOC).split('\n').find((line) => line.startsWith('| `requestPin`')) ?? '';
+  for (const [id, name] of providers) {
+    const receiver = new RegExp(`android:name="\\.widget\\.${name}"[\\s\\S]*?</receiver>`).exec(manifest)?.[0] ?? '';
+    assert.ok(receiver.includes('android.appwidget.action.APPWIDGET_UPDATE'), `清单缺少 ${name}`);
+    const info = /@xml\/(\w+)/.exec(receiver)?.[1];
+    assert.ok(info, `${name} 没有尺寸配置`);
+    const xml = readRes(`xml/${info}.xml`);
+    const cells = ['Width', 'Height'].map((side) => new RegExp(`targetCell${side}="(\\d+)"`).exec(xml)?.[1]);
+    assert.equal(cells.join('×'), MOBILE_WIDGETS.find((item) => item.id === id)?.size, `${name} 的尺寸`);
+    // 漏掉时数据变化后这个小组件不会重绘
+    assert.ok(refresher.includes(`${name}::class.java`), `WidgetRefresher 没有刷新 ${name}`);
+    assert.ok(row.includes(`\`${id}\``), `契约文档的 requestPin 缺少 ${id}`);
+  }
+});
+
+test('待办勾选的字段、事件名与原生侧、契约文档一致', () => {
+  const plugin = readAndroid('widget/WidgetRefreshPlugin.kt');
+  const doc = readText(CONTRACT_DOC);
+  const mark: WidgetTodoMark = { id: '', date: '' };
+  const pending = /fun pendingTodos\([\s\S]*?\n    \}/.exec(plugin)?.[0] ?? '';
+  const clear = /fun clearTodos\([\s\S]*?\n    \}/.exec(plugin)?.[0] ?? '';
+  for (const key of Object.keys(mark)) {
+    assert.ok(pending.includes(`put("${key}", mark.${key})`), `pendingTodos 没有返回 ${key}`);
+    assert.ok(clear.includes(`optString("${key}")`), `clearTodos 没有读取 ${key}`);
+  }
+  assert.ok(pending.includes('put("todos", todos)'));
+  assert.ok(clear.includes('getArray("todos")'));
+  // 取走时不清：写库前应用退出，下次还能取到
+  assert.doesNotMatch(pending, /WidgetTodoStore\.(?:clear|toggle)/);
+  assert.match(plugin, /notifyListeners\("todoMarked"/);
+  assert.match(doc, /notifyListeners\("todoMarked"\)/);
+  for (const method of ['pendingTodos', 'clearTodos']) {
+    const row = doc.split('\n').find((line) => line.startsWith(`| \`${method}\``)) ?? '';
+    assert.ok(row.includes('{ id: string; date: string }[]'), method);
+  }
+  assert.match(readAndroid('MainActivity.java'), /registerPlugin\(WidgetRefreshPlugin\.class\)/);
+});
+
+test('待办勾选的广播：不导出，先存下再重绘并通知 Web 层', () => {
+  const declared = /<receiver\s+android:name="\.widget\.WidgetTodoReceiver"[^>]*>/.exec(readText(MANIFEST_XML))?.[0] ?? '';
+  assert.match(declared, /android:exported="false"/);
+  const receiver = readAndroid('widget/WidgetTodoReceiver.kt');
+  assert.match(receiver, /WidgetTodoStore\.toggle\([\s\S]*?WidgetRefresher\.refreshAll\([\s\S]*?notifyTodoMarked\(\)/);
+  // 每行的 PendingIntent 靠地址区分，少了 id 或日期会勾到别的行
+  assert.match(receiver, /setData\([^\n]*appendPath\(todo\.id\)\.appendPath\(todo\.date\)/);
+  assert.match(receiver, /FLAG_IMMUTABLE/);
+});
+
+test('待办小组件：RemoteViews 只用支持的方法与控件，行高和引用的资源对得上', () => {
+  const renderer = readAndroid('widget/WidgetTodoRenderer.kt');
+  // setInt 的方法必须带 @RemotableViewMethod，否则整个小组件显示加载失败
+  const methods = [...renderer.matchAll(/\.setInt\([^,]+, "(\w+)"/g)].map((match) => match[1]!);
+  assert.deepEqual([...new Set(methods)].toSorted(), ['setColorFilter', 'setPaintFlags']);
+
+  const layouts = ['widget_todo', 'widget_todo_row'].map((name) => readRes(`layout/${name}.xml`)).join('\n');
+  const tags = [...layouts.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\w+)/g)].map((match) => match[1]!);
+  assert.deepEqual([...new Set(tags)].toSorted(), ['FrameLayout', 'ImageView', 'LinearLayout', 'TextView']);
+  for (const [, id] of renderer.matchAll(/R\.id\.(\w+)/g)) assert.ok(layouts.includes(`"@+id/${id}"`), id);
+
+  const rowDp = /ROW_DP = (\d+)/.exec(renderer)?.[1];
+  assert.ok(readRes('values/dimens.xml').includes(`<dimen name="widget_todo_row_height">${rowDp}dp</dimen>`));
+  assert.ok(Number(rowDp) >= 44, '勾选框的点按范围至少 44dp');
+
+  const strings = readText(STRINGS_XML);
+  for (const [, name] of `${renderer}${readAndroid('widget/WidgetText.kt')}`.matchAll(/R\.string\.(\w+)/g)) {
+    assert.ok(strings.includes(`<string name="${name}">`), name);
+  }
+  for (const [, name] of renderer.matchAll(/R\.drawable\.(\w+)/g)) assert.match(readRes(`drawable/${name}.xml`), /<vector/);
+});
+
+test('已在小组件里勾选的条目，提醒到点先查勾选再弹通知', () => {
+  const receiver = readAndroid('reminder/ReminderReceivers.kt');
+  const silenced = receiver.indexOf('WidgetTodoStore.silences(context, record.targetId, record.at)');
+  assert.ok(silenced >= 0);
+  assert.ok(silenced < receiver.indexOf('ReminderNotifier.show(context, record)'));
 });

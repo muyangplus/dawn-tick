@@ -24,13 +24,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             ReminderStore.remove(context, id)
             return
         }
-        if (WidgetTodoStore.silences(context, record.targetId, record.at)) {
-            NativeLog.debug(context, SCOPE, "ReminderAlarmReceiver.onReceive 已在小组件里完成，不再提醒 id=$id")
-            return
-        }
         // 闹钟可能比排定时刻早一点醒（系统合并/重启），到点前就再排一次
         if (record.at > System.currentTimeMillis() + 1_000L) {
             ReminderAlarms.schedule(context, record)
+            return
+        }
+        if (WidgetTodoStore.silences(context, record.targetId, record.at)) {
+            NativeLog.debug(context, SCOPE, "ReminderAlarmReceiver.onReceive 已在小组件里完成，不再提醒 id=$id")
             return
         }
         ReminderNotifier.show(context, record)
