@@ -33,7 +33,7 @@ export const remindersCopy = {
   leadCustomAria: '自定义提前分钟',
   nightlyLabel: '每晚预告',
   nightlySwitch: '每晚预告明天安排',
-  nightlyDescription: '第一节课、考试、实验与要交的作业',
+  nightlyDescription: '第一节课、考试、实验、要交的作业与逾期作业',
   nightlyDescriptionDesktop: '需要晓刻在后台运行',
   nightlyTimeLabel: '预告时间',
   upcoming: (count: number, next?: { time: string; title: string }) =>

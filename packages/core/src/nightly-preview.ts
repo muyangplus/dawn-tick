@@ -2,12 +2,14 @@ import { expandEventDates } from './event-dates.ts';
 import { expandRepeats, isDoneOn } from './event-repeats.ts';
 import type { Occurrence } from './expand.ts';
 import { eventAnchors, type ReminderInput } from './reminders.ts';
-import { DEFAULT_TIME_ZONE, WEEKDAY_LABELS, dayOfWeek, formatDate, formatTime } from './time.ts';
+import { DEFAULT_TIME_ZONE, WEEKDAY_LABELS, dateWallClockToEpoch, dayOfWeek, formatDate, formatTime } from './time.ts';
 import type { EventRow } from './types.ts';
 
 export interface NightlyPreviewInput extends Pick<ReminderInput, 'semester' | 'timeSlots' | 'timeZone' | 'dayKinds'> {
   /** 预告的是哪一天（YYYY-MM-DD） */
   date: string;
+  /** 预告发出的时刻；给了才列出此刻已逾期的作业 */
+  sentAt?: number;
   occurrences: readonly Occurrence[];
   events: readonly EventRow[];
 }
@@ -15,6 +17,8 @@ export interface NightlyPreviewInput extends Pick<ReminderInput, 'semester' | 't
 export interface NightlyPreview {
   title: string;
   body: string;
+  /** 当天第一节课的开始时刻；没有课为 null */
+  firstLessonAt: number | null;
 }
 
 /** 每类最多列出几项，其余只计数 */
@@ -46,6 +50,30 @@ function dayEvents(input: NightlyPreviewInput, type: EventRow['type'], timeZone:
   return out.sort((left, right) => (left.at ?? 0) - (right.at ?? 0));
 }
 
+/** 「12月20日」 */
+function monthDay(date: string): string {
+  const [, month, day] = date.split('-').map(Number);
+  return `${month}月${day}日`;
+}
+
+/** 到 `sentAt` 为止没完成的逾期作业，最近截止的在前；重复作业每周算一项，只有日期的过完当天才算。 */
+function overdueLine(input: NightlyPreviewInput, sentAt: number, timeZone: string): string | null {
+  const today = formatDate(sentAt, timeZone);
+  const homework = input.events.filter((event) => event.deleted_at === null && event.type === 'homework');
+  const rows = input.semester === undefined ? homework : expandRepeats(homework, input.semester, timeZone);
+  const items = rows
+    .flatMap((row) => {
+      const at = row.due_at ?? row.start_at;
+      const date = at === null ? row.on_date : formatDate(at, timeZone);
+      if (row.done === 1 || date === null || (at === null ? date >= today : at > sentAt)) return [];
+      return [{ title: row.title, date, order: at ?? dateWallClockToEpoch(date, '23:59', timeZone) }];
+    })
+    .sort((left, right) => right.order - left.order);
+  if (items.length === 0) return null;
+  const listed = items.slice(0, LISTED).map((item) => `${monthDay(item.date)} ${item.title}`);
+  return `逾期作业 ${items.length} 项：${listed.join('、')}${items.length > LISTED ? ' 等' : ''}`;
+}
+
 /** 「考试 2 场：09:00 高数期中 · 教三-201、…」 */
 function line(label: string, unit: string, items: readonly DayEvent[], timeZone: string): string | null {
   if (items.length === 0) return null;
@@ -56,7 +84,7 @@ function line(label: string, unit: string, items: readonly DayEvent[], timeZone:
   return `${label} ${items.length} ${unit}：${listed.join('、')}${items.length > LISTED ? ' 等' : ''}`;
 }
 
-/** 某天安排的预告：第一节课、考试、实验与要交的作业；当天什么都没有返回 null。 */
+/** 某天安排的预告：第一节课、考试、实验、要交的作业与逾期作业；都没有返回 null。 */
 export function buildNightlyPreview(input: NightlyPreviewInput): NightlyPreview | null {
   const timeZone = input.timeZone ?? DEFAULT_TIME_ZONE;
   const lessons = input.occurrences
@@ -73,6 +101,11 @@ export function buildNightlyPreview(input: NightlyPreviewInput): NightlyPreview 
     line('实验', '个', dayEvents(input, 'lab', timeZone), timeZone),
     line('作业', '项', dayEvents(input, 'homework', timeZone), timeZone),
   ].filter((item) => item !== null);
-  if (lines.length === 0) return null;
-  return { title: `明天（${WEEKDAY_LABELS[dayOfWeek(input.date) - 1]}）的安排`, body: lines.join('\n') };
+  const overdue = input.sentAt === undefined ? null : overdueLine(input, input.sentAt, timeZone);
+  if (lines.length === 0 && overdue === null) return null;
+  return {
+    title: lines.length === 0 ? '有逾期作业' : `明天（${WEEKDAY_LABELS[dayOfWeek(input.date) - 1]}）的安排`,
+    body: [...lines, ...(overdue === null ? [] : [overdue])].join('\n'),
+    firstLessonAt: first?.startAt ?? null,
+  };
 }

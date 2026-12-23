@@ -116,7 +116,7 @@ function deliveryOf(occurrence: ReminderOccurrence, eventTypes: Map<string, stri
 }
 
 /**
- * 前瞻窗口里各晚的预告。时间由用户指定，不受勿扰时段影响；第二天没有安排的不发。
+ * 前瞻窗口里各晚的预告。时间由用户指定，不受勿扰时段影响；第二天没有安排、也没有逾期作业的不发。
  * key 带上内容：课表变了就是另一条，安卓对账时撤掉旧的、排上新的。
  */
 function nightlyPreviews(
@@ -132,7 +132,7 @@ function nightlyPreviews(
     const triggerAt = dateWallClockToEpoch(evening, time, timeZone);
     if (triggerAt < window.from || triggerAt > window.to) continue;
     const date = addDays(evening, 1);
-    const preview = buildNightlyPreview({ ...data, date, timeZone });
+    const preview = buildNightlyPreview({ ...data, date, timeZone, sentAt: triggerAt });
     if (preview === null) continue;
     const key = `nightly-${date}-${hashKey(`${preview.title}\n${preview.body}`)}`;
     items.push({
