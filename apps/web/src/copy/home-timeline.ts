@@ -43,4 +43,29 @@ export const timelineCopy = {
   deleteEventDescription: (title: string, repeating: boolean) =>
     DELETE_UNDOABLE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
+
+  /** 多选 */
+  selectButton: '多选',
+  selectToolbar: '批量操作',
+  selected: (count: number) => `已选 ${COUNT('todo', count)}`,
+  selectItem: (title: string) => `选择：${title}`,
+  selectDay: '全选当天',
+  unselectDay: '取消当天',
+  batchDone: '完成',
+  batchUndone: '取消完成',
+  batchMove: '改期',
+  batchDelete: '删除',
+  batchExit: '退出多选',
+  batchDeleteTitle: (count: number) => `删除 ${COUNT('todo', count)}`,
+  batchDeleteDescription: (count: number, repeating: number) =>
+    `将删除选中的 ${COUNT('todo', count)}及关联提醒，${
+      repeating > 0 ? `其中 ${COUNT('todo', repeating)}每周重复，各周一起删除，` : ''
+    }删除后 8 秒内可撤销`,
+  moveTitle: (count: number) => `改期 ${COUNT('todo', count)}`,
+  moveDescription: '钟点不变',
+  moveSkipped: (count: number) => `每周重复的 ${COUNT('todo', count)}不改期`,
+  moveDate: '改到',
+  moveSubmit: '改到这天',
+  postponeDay: '推迟 1 天',
+  postponeWeek: '推迟 1 周',
 } as const;

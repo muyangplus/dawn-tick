@@ -28,23 +28,29 @@ export function doneColumns(weeksMask: number, doneMask: number): { done: 0 | 1;
   return { done: mask === weeksMask >>> 0 ? 1 : 0, done_mask: mask };
 }
 
-/** 重复条目落在 `date` 的这一次：日期与各时刻移到当天，完成状态取当周；id 不变。 */
-export function repeatOn(row: EventRow, date: string, semester: RepeatSemester, timeZone: string): EventRow {
+/** 条目所在的日期；没有日期与时刻的返回 null。 */
+export function eventDateOf(row: Pick<EventRow, 'on_date' | 'start_at' | 'due_at'>, timeZone: string): string | null {
   const anchor = row.start_at ?? row.due_at;
-  const base = row.on_date ?? (anchor === null ? date : formatDate(anchor, timeZone));
-  const days = diffDays(date, base);
+  return row.on_date ?? (anchor === null ? null : formatDate(anchor, timeZone));
+}
+
+/** 把条目移到 `date`：各时刻移动同样的天数，当地钟点不变。 */
+export function eventDateColumns(
+  row: EventRow,
+  date: string,
+  timeZone: string,
+): Pick<EventRow, 'on_date' | 'start_at' | 'end_at' | 'due_at'> {
+  const days = diffDays(date, eventDateOf(row, timeZone) ?? date);
   const shift = (epoch: number | null): number | null =>
     epoch === null
       ? null
       : dateWallClockToEpoch(addDays(formatDate(epoch, timeZone), days), formatTime(epoch, timeZone), timeZone);
-  return {
-    ...row,
-    on_date: date,
-    start_at: shift(row.start_at),
-    end_at: shift(row.end_at),
-    due_at: shift(row.due_at),
-    done: isDoneOn(row, date, semester) ? 1 : 0,
-  };
+  return { on_date: date, start_at: shift(row.start_at), end_at: shift(row.end_at), due_at: shift(row.due_at) };
+}
+
+/** 重复条目落在 `date` 的这一次：日期与各时刻移到当天，完成状态取当周；id 不变。 */
+export function repeatOn(row: EventRow, date: string, semester: RepeatSemester, timeZone: string): EventRow {
+  return { ...row, ...eventDateColumns(row, date, timeZone), done: isDoneOn(row, date, semester) ? 1 : 0 };
 }
 
 /** 把每周重复的条目展开成逐周一行；其余原样返回。 */
