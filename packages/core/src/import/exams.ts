@@ -29,7 +29,7 @@ export interface ExamParseResult {
   warnings: string[];
 }
 
-type ExamField = 'course' | 'date' | 'time' | 'start' | 'end' | 'week' | 'weekday' | 'room' | 'seat' | 'kind';
+type ExamField = 'course' | 'date' | 'time' | 'start' | 'end' | 'week' | 'weekday' | 'period' | 'room' | 'seat' | 'kind';
 
 /** 表头用词，按顺序取第一个命中的；上课、选课、报名等时间不是考试时间。 */
 const HEADER_PATTERNS: ReadonlyArray<[ExamField, RegExp]> = [
@@ -40,11 +40,12 @@ const HEADER_PATTERNS: ReadonlyArray<[ExamField, RegExp]> = [
   ['start', /^(考试)?(开始|开考)(时间|时刻)$/],
   ['end', /^(考试)?结束(时间|时刻)$/],
   ['date', /日期/],
-  ['time', /时间|时段|节次/],
+  ['period', /节次|节数/],
+  ['time', /时间|时段/],
   ['room', /考场|地点|教室|场地/],
   ['course', /^(考试)?(课程|科目)(名称?|全称)?$|^课程中文名称?$/],
 ];
-const HEADER_IGNORED = /上课|选课|报名|缴费|截止|发布|更新|提交|代码|编号|课程号|校区|序号/;
+const HEADER_IGNORED = /上课|选课|报名|缴费|截止|发布|更新|提交|代码|编号|课程号|校区|序号|人数|容量|数$/;
 
 /** 教务系统接口与 jqGrid 列里的字段名（正方、金智）。 */
 const FIELD_CODES: Readonly<Record<string, ExamField>> = {
@@ -100,11 +101,17 @@ function findExamHeader(rows: ReadonlyArray<readonly string[]>): ExamColumns | n
 function rawFromRows(rows: ReadonlyArray<readonly string[]>): RawExam[] | null {
   const header = findExamHeader(rows);
   if (header === null) return null;
-  return rows.slice(header.row + 1).map((cells) =>
-    rawOf(
-      header.fields.flatMap((field, column) => (field === null ? [] : [[field, cells[column] ?? ''] as const])),
-    ),
-  );
+  const course = header.fields.indexOf('course');
+  const others = header.fields.flatMap((field, column) => (field === null || field === 'course' ? [] : [column]));
+  return rows
+    .slice(header.row + 1)
+    // 分页脚、打印日期这类跨列的整行，各列内容相同
+    .filter((cells) => !others.some((column) => (cells[column] ?? '') !== '' && cells[column] === cells[course]))
+    .map((cells) =>
+      rawOf(
+        header.fields.flatMap((field, column) => (field === null ? [] : [[field, cells[column] ?? ''] as const])),
+      ),
+    );
 }
 
 function fieldOfCode(code: string): ExamField | null {
@@ -129,7 +136,9 @@ function rawFromGridColumns(table: HtmlTable): RawExam[] | null {
 function rawFromHtml(html: string): RawExam[] | null {
   const found: RawExam[] = [];
   let matched = false;
-  for (const table of parseHtmlTables(html)) {
+  // 考试表格常嵌在布局表格里：只看最里层
+  const tables = html.replace(/<!--[\s\S]*?-->/g, '').match(/<table\b(?:(?!<table\b)[\s\S])*?<\/table>/gi) ?? [];
+  for (const table of tables.flatMap(parseHtmlTables)) {
     const raws =
       rawFromGridColumns(table) ??
       rawFromRows(table.grid.map((row) => Array.from(row, (slot) => (slot === undefined ? '' : stripTags(slot.cell.html)))));
@@ -201,6 +210,12 @@ function datesIn(text: string, context: ExamParseContext): { dates: string[]; re
       if (date !== null) dates.push(date);
       return ' ';
     });
+  // 「01-05 14:00」：只认开头且带时刻的，免得把节次、周次当成日期
+  const numeric = dates.length === 0 && !/\d\s*周|节/.test(rest) ? /^\s*(\d{1,2})[-/](\d{1,2})(?=[\s(])/.exec(rest) : null;
+  if (numeric !== null && /\d:\d{2}/.test(rest)) {
+    const date = inferYear(Number(numeric[1]), Number(numeric[2]), context);
+    if (date !== null) return { dates: [date], rest: rest.slice(numeric[0].length) };
+  }
   return { dates: dates.filter(isDateText), rest };
 }
 
@@ -208,7 +223,7 @@ function datesIn(text: string, context: ExamParseContext): { dates: string[]; re
 function clocksIn(text: string): string[] {
   const clocks: string[] = [];
   let afternoon = false;
-  const pattern = /(上午|早上|中午|下午|晚上|晚)?\s*(?<!\d)(\d{1,2})\s*(?::\s*(\d{2})(?::\d{2})?|[时点]\s*(?:(\d{1,2})\s*分|(半))?)/g;
+  const pattern = /(上午|早上|中午|下午|晚上|晚)?\s*(?<!\d)(\d{1,2})\s*(?::\s*(\d{2})(?::\d{2})?|[时点](?!段)\s*(?:(\d{1,2})\s*分|(半))?)/g;
   for (const match of text.matchAll(pattern)) {
     if (match[1] !== undefined) afternoon = /下午|晚|中午/.test(match[1]);
     let hour = Number(match[2]);
@@ -227,7 +242,15 @@ interface ExamMoment {
 
 /** 从日期、时间、周次、星期与节次各列拼出考试时刻；没有日期时按「第 N 周 星期 X」换算。 */
 function momentOf(raw: RawExam, context: ExamParseContext): ExamMoment | null {
-  const joined = [raw.date, raw.week === undefined ? undefined : `第${raw.week.replace(/[第周]/g, '')}周`, raw.weekday, raw.time, raw.start, raw.end]
+  const joined = [
+    // 接口里的日期常带 00:00:00
+    raw.date?.replace(/\b0?0:00(:00(\.0+)?)?\s*$/, ''),
+    raw.week === undefined ? undefined : `第${raw.week.replace(/[第周]/g, '')}周`, raw.weekday,
+    raw.period === undefined || raw.period.includes('节') ? raw.period : `第${raw.period}节`,
+    raw.time,
+    raw.start,
+    raw.end,
+  ]
     .filter((item) => item !== undefined)
     .join(' ');
   const { dates, rest } = datesIn(normalizeImportText(joined), context);
@@ -235,14 +258,14 @@ function momentOf(raw: RawExam, context: ExamParseContext): ExamMoment | null {
   if (date === null) {
     const week = Number(/第?\s*(\d{1,2})\s*周/.exec(rest)?.[1] ?? 0);
     // 「星期」列可能只写「六」或「6」
-    const short = raw.weekday?.length === 1 ? '一二三四五六日'.indexOf(raw.weekday) + 1 || Number(raw.weekday) : 0;
+    const short = raw.weekday?.length === 1 ? '一二三四五六日'.indexOf(raw.weekday.replace('天', '日')) + 1 || Number(raw.weekday) : 0;
     const weekday = matchWeekday(rest) ?? short;
     if (week < 1 || week > context.totalWeeks + 4 || !(weekday >= 1 && weekday <= 7)) return null;
     date = addDays(weekStart(context.semesterStart), (week - 1) * 7 + weekday - 1);
   }
   let [startTime = null, endTime = null]: Array<string | null> = clocksIn(rest);
   if (startTime === null) {
-    const periods = periodsBeforeMark(rest);
+    const periods = periodsBeforeMark(rest.replace(/第?\s*\d[\d,-]*\s*大节/g, ' '));
     const first = context.slots.find((slot) => slot.period_no === periods?.periodStart);
     const last = context.slots.find((slot) => slot.period_no === periods?.periodEnd);
     if (first !== undefined && last !== undefined) {
@@ -271,10 +294,12 @@ function examsOf(raws: readonly RawExam[], context: ExamParseContext): ExamParse
     const courseName = cleanCourseName(raw.course ?? '');
     // 分页脚、空行与重复的表头行
     if (courseName === '' || fieldOfHeader(courseName) === 'course') continue;
-    if ((raw.date ?? raw.time ?? raw.start ?? raw.week) === undefined) {
+    if ((raw.date ?? raw.time ?? raw.start ?? raw.week ?? raw.period) === undefined) {
       warnings.push(`「${courseName}」还没有考试时间，已跳过`);
       continue;
     }
+    // 「1-16周 星期一」是上课时间，来自同页的课程清单
+    if (raw.date === undefined && /\d\s*-\s*\d+\s*周/.test(normalizeImportText(raw.time ?? ''))) continue;
     const moment = momentOf(raw, context);
     if (moment === null) {
       warnings.push(`「${courseName}」的考试时间「${raw.time ?? raw.date ?? ''}」无法识别，已跳过`);
@@ -306,18 +331,19 @@ export function parseExamRows(rows: ReadonlyArray<readonly string[]>, context: E
 
 /** 识别粘贴的考试安排：教务页面的 HTML、接口 JSON，或从网页、Excel 复制的表格文字。 */
 export function parseExams(text: string, context: ExamParseContext): ExamParseResult {
-  const body = stripPageMarkers(text).trim();
+  const page = stripPageMarkers(text).replace(/^\ufeff/, '');
+  const body = page.trim();
   const raws = /<t[dh]\b/i.test(body)
     ? rawFromHtml(body)
     : /^[[{]/.test(body)
       ? rawFromJson(body)
-      : rawFromRows(splitTable(body));
+      : rawFromRows(splitTable(page));
   return raws === null ? { exams: [], warnings: [NOT_FOUND] } : examsOf(raws, context);
 }
 
-/** 从网页或 Excel 复制的表格以制表符分列；否则按 CSV，再退到连续空格。 */
+/** 从网页或 Excel 复制的表格以制表符分列；否则按 CSV，再退到连续空格与竖线。 */
 function splitTable(text: string): string[][] {
-  if (text.includes('\t')) return text.split(/\r?\n/).map((line) => line.split('\t'));
-  if (/[^,\n]+,[^,\n]+,/.test(text)) return parseCsv(text);
-  return text.split(/\r?\n/).map((line) => line.trim().split(/ {2,}|\s*\|\s*/));
+  if (text.includes('\t')) return parseCsv(text, '\t');
+  const csv = parseCsv(text);
+  return findExamHeader(csv) !== null ? csv : text.split(/\r?\n/).map((line) => line.trim().split(/ {2,}|\s*\|\s*/));
 }
