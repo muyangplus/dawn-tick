@@ -7,6 +7,7 @@ export const appearanceCopy = {
     muted: '莫兰迪柔光',
   },
   themePresetLabel: '主题风格',
+  uiStyleLabel: '界面风格',
   themeModeLabel: '深浅模式',
   themeMode: { system: '跟随系统', light: '浅色', dark: '深色' },
   fontSizeLabel: '字号',

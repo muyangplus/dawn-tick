@@ -122,7 +122,7 @@ export async function runBootstrap(hooks: BootstrapHooks): Promise<BootstrapResu
       logDebug('settings', '日志级别已初始化', { level: loaded.logLevel, channel: CHANNEL });
     }
     if (hooks.isCancelled?.() === true) return { ok: true };
-    const resolvedMode = applyTheme(loaded.themePreset, loaded.theme);
+    const resolvedMode = applyTheme(loaded.themePreset, loaded.theme, loaded.uiStyle);
     hooks.onReady({ storage: opened, settings: loaded, readOnly, resolvedMode });
     logInfo('app', '启动完成', {
       kind: opened.kind,
