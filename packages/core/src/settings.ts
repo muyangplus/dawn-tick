@@ -29,8 +29,8 @@ export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
 
 /** 待办排序方式：按开始时间、或按类型。 */
-export type TodoSort = 'start' | 'type';
-export const TODO_SORTS: readonly TodoSort[] = ['start', 'type'];
+export type TodoSort = 'start' | 'type' | 'priority';
+export const TODO_SORTS: readonly TodoSort[] = ['start', 'type', 'priority'];
 
 /** 数据库日志模式：auto 随存储位置（便携关、安装开），on 用 WAL，off 用单文件 DELETE。 */
 export type WalMode = 'auto' | 'on' | 'off';

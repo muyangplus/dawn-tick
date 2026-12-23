@@ -84,7 +84,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   autoDownloadUpdate: bool('自动下载更新：Windows 安装版，安卓只在 Wi-Fi 下'),
   releaseNotesOnUpdate: bool('更新后弹出新版本内容'),
   downloadSource: choice('更新下载源', DOWNLOAD_SOURCE_CHOICES),
-  todoSort: choice('待办排序：start 按开始时间 / type 按类型', TODO_SORTS),
+  todoSort: choice('待办排序：start 按开始时间 / type 按类型 / priority 按优先级', TODO_SORTS),
   devFeatures: bool('开发者特性'),
   logEnabled: bool('写诊断日志文件'),
   logLevel: choice('日志级别', LOG_LEVELS),

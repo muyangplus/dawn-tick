@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, CircleCheck, ListChecks, MapPin } from 'lucide-react';
-import { addDays, isRepeating, type EventRow } from '@dawn-tick/core';
+import { addDays, isDateRepeat, isRepeating, type EventPriority, type EventRow } from '@dawn-tick/core';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { ScheduleFocusContext } from '../../components/schedule-focus.ts';
 import { Button } from '../../components/ui/button.tsx';
-import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
+import { chooseAction, confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { timelineCopy } from '../../copy/home-timeline.ts';
+import { eventDeleteCopy } from '../../copy/event-delete.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { cn } from '../../lib/cn.ts';
 import { useNowTick } from '../../lib/use-now.ts';
@@ -79,6 +80,17 @@ function ScheduleTimeline({
 
   /** 长按时间线行删除待办/作业/考试/实验：与详情页同一确认口径。 */
   async function deleteTimelineEvent(event: EventRow): Promise<void> {
+    if (isDateRepeat(event) && event.on_date !== null) {
+      const choice = await chooseAction({
+        title: timelineCopy.deleteEventTitle,
+        description: eventDeleteCopy.allDescription(event.title),
+        confirmLabel: eventDeleteCopy.allButton,
+        alternativeLabel: eventDeleteCopy.skipButton(event.on_date),
+      });
+      if (choice === 'alternative') await actions.skipEvent(event);
+      else if (choice === 'confirm') await actions.removeEvent(event);
+      return;
+    }
     const ok = await confirmAction({
       title: timelineCopy.deleteEventTitle,
       description: timelineCopy.deleteEventDescription(event.title, isRepeating(event)),
@@ -188,6 +200,13 @@ const NATURE_CLASS: Record<TimelineNature, string> = {
   [timelineCopy.nature.homework]: 'border-primary/40 bg-primary/5 text-primary-strong',
   [timelineCopy.nature.lab]: 'border-accent/40 bg-accent/5 text-accent-strong',
   [timelineCopy.nature.todo]: 'border-line bg-surface-muted text-muted',
+};
+
+/** 优先级文字的颜色：高用危险色，中用强调色，低不突出。 */
+const PRIORITY_CLASS: Record<EventPriority, string> = {
+  1: 'text-danger-strong',
+  2: 'text-accent-strong',
+  3: 'text-muted',
 };
 
 interface TimelineRowProps {
@@ -301,6 +320,15 @@ function TimelineRow({
           <span className={cn('truncate text-base font-medium', item.completed ? 'text-muted line-through' : 'text-ink')}>
             {item.title}
           </span>
+          {item.priority !== null && item.priority !== undefined && (
+            <span
+              className={cn('shrink-0 text-2xs font-semibold leading-none', item.completed ? 'text-muted' : PRIORITY_CLASS[item.priority])}
+              data-role="timeline-priority"
+              data-priority={item.priority}
+            >
+              {timelineCopy.priority[item.priority]}
+            </span>
+          )}
           {item.running && (
             <span
               className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-2xs leading-none text-on-primary"

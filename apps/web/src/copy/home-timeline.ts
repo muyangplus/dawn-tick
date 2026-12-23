@@ -12,6 +12,8 @@ export const timelineCopy = {
     exam: '考试',
     lab: '实验',
   },
+  priority: { 1: '高优先', 2: '中优先', 3: '低优先' },
+  repeat: { day: '每天', week: '每周', month: '每月' },
   undated: '未排期',
   dateLabel: (month: number, day: number, weekday: string) => `${month} 月 ${day} 日 ${weekday}`,
   makeup: '调休',

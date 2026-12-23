@@ -6,6 +6,7 @@ import {
   dateWallClockToEpoch,
   formatDate,
   isDoneOn,
+  repeatDateAt,
   loadReminderData,
   type QuietHours,
   type ReminderData,
@@ -185,7 +186,7 @@ export async function collect(
       // 完成状态在库里，重启后仍不再提醒
       if (item.source !== 'event') return true;
       const event = events.get(item.targetId);
-      return event === undefined || !isDoneOn(event, formatDate(item.startsAt, data.timeZone), data.semester);
+      return event === undefined || !isDoneOn(event, repeatDateAt(event, item.startsAt, data.semester, data.timeZone), data.semester);
     })
     .map((item) => deliveryOf(item, eventTypes));
   if (defaults.nightlyPreviewTime === undefined) return reminders;

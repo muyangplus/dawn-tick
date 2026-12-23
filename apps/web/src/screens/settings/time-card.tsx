@@ -81,6 +81,7 @@ export function TimeCard({ settings, onPatch, storage, semesterId }: TimeCardPro
           <SelectContent>
             <SelectItem value="start">{timeCopy.todoSort.start}</SelectItem>
             <SelectItem value="type">{timeCopy.todoSortTypeOption}</SelectItem>
+            <SelectItem value="priority">{timeCopy.todoSortPriorityOption}</SelectItem>
           </SelectContent>
         </Select>
       </Field>

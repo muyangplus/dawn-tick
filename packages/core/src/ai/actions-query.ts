@@ -12,7 +12,7 @@ import {
   loadExpandInput,
   loadSemester,
 } from '../repository.ts';
-import { doneMaskOf, expandRepeats, isRepeating } from '../event-repeats.ts';
+import { doneMaskOf, expandRepeats, isDateRepeat, isRepeating } from '../event-repeats.ts';
 import { isStepRow } from '../event-steps.ts';
 import { builtinHolidayName, builtinWorkdayName } from '../holidays.ts';
 import { searchAll } from '../search.ts';
@@ -106,9 +106,12 @@ export function entryInfo(row: EventRow, timeZone: string): Record<string, unkno
     courseId: row.subject,
     done: row.done === 1,
     countdown: row.countdown === 1,
-    ...(isRepeating(row)
-      ? { repeatWeeks: describeWeeks(row.weeks_mask ?? 0), doneWeeks: describeWeeks(doneMaskOf(row)) }
-      : {}),
+    ...(row.priority === null || row.priority === undefined ? {} : { priority: row.priority }),
+    ...(isDateRepeat(row)
+      ? { repeat: row.repeat_freq, repeatUntil: row.repeat_until }
+      : isRepeating(row)
+        ? { repeatWeeks: describeWeeks(row.weeks_mask ?? 0), doneWeeks: describeWeeks(doneMaskOf(row)) }
+        : {}),
   };
 }
 
@@ -267,7 +270,7 @@ interface EventQuery {
 
 export const listEventsAction = defineAction<AiCoreContext, EventQuery>({
   name: 'list_events',
-  description: `列出日程、待办、作业、考试与实验（含 id），可按日期与类型筛选，最多 ${AI_EVENT_LIST_LIMIT} 条；给了日期时每周重复的条目按周各列一次`,
+  description: `列出日程、待办、作业、考试与实验（含 id），可按日期与类型筛选，最多 ${AI_EVENT_LIST_LIMIT} 条；给了日期时重复的条目每次各列一条；priority 1 高 2 中 3 低`,
   parameters: objectSchema({
     from: schema.date('开始日期'),
     to: schema.date('结束日期'),
@@ -288,10 +291,7 @@ export const listEventsAction = defineAction<AiCoreContext, EventQuery>({
     const rows = (await liveEvents(context.storage))
       .filter((row) => row.user_id === context.userId && (AI_ENTRY_TYPES as readonly string[]).includes(row.type))
       .filter((row) => query.type === undefined || row.type === query.type)
-      .flatMap((row) => {
-        const semester = ranged ? semesters.get(row.semester_id ?? '') : undefined;
-        return semester === undefined ? [row] : expandRepeats([row], semester, context.timeZone);
-      })
+      .flatMap((row) => (ranged ? expandRepeats([row], semesters.get(row.semester_id ?? ''), context.timeZone) : [row]))
       .filter((row) => query.includeDone || row.done !== 1)
       .map((row) => entryInfo(row, context.timeZone))
       .filter((info) => {

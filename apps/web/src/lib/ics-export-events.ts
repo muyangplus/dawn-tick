@@ -2,6 +2,7 @@ import {
   addDays,
   dateWallClockToEpoch,
   expandEventDates,
+  isRepeating,
   formatTime,
   isStepRow,
   type CourseRow,
@@ -149,9 +150,9 @@ function timingOf(
 
   if (typeof row.start_at === 'number') {
     const length = typeof row.end_at === 'number' && row.end_at > row.start_at ? row.end_at - row.start_at : 45 * 60000;
-    // 按周重复的条目只存首次的时刻：其余各周取同一钟点
+    // 重复的条目只存首次的时刻：其余各次取同一钟点
     const start =
-      typeof row.weeks_mask === 'number' && row.weeks_mask > 0
+      isRepeating(row)
         ? dateWallClockToEpoch(date, formatTime(row.start_at, timeZone), timeZone)
         : row.start_at;
     return { start, end: start + length, allDay: false };

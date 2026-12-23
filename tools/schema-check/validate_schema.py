@@ -13,6 +13,7 @@ MIGRATION_005_PATH = SCHEMA_DIR / "005_due_at_any.sql"
 MIGRATION_006_PATH = SCHEMA_DIR / "006_schema_version.sql"
 MIGRATION_007_PATH = SCHEMA_DIR / "007_reminder_advance.sql"
 MIGRATION_008_PATH = SCHEMA_DIR / "008_weekly_done.sql"
+MIGRATION_009_PATH = SCHEMA_DIR / "009_event_repeat.sql"
 
 
 def apply_migrations(con, include_event_kinds=True):
@@ -26,6 +27,7 @@ def apply_migrations(con, include_event_kinds=True):
     con.executescript(MIGRATION_006_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_007_PATH.read_text(encoding="utf-8"))
     con.executescript(MIGRATION_008_PATH.read_text(encoding="utf-8"))
+    con.executescript(MIGRATION_009_PATH.read_text(encoding="utf-8"))
 
 
 NOW = 1759900000000
@@ -243,7 +245,13 @@ expect_reject(
         ("x3", "c-1", 1, 1, 2, 0, NOW, NOW),
     ),
 )
-expect_reject("非待办带 priority", lambda: event("b1", type="temp", priority=1))
+expect_reject("放假带优先级", lambda: event("b1", type="holiday", on_date="2026-10-03", priority=1))
+expect_reject("优先级越界", lambda: event("b15", type="temp", priority=4))
+expect_reject("作业按日期重复", lambda: event("b16", type="homework", on_date="2026-10-12", repeat_freq="day", repeat_until="2026-10-20"))
+expect_reject("重复方式非法", lambda: event("b17", type="temp", on_date="2026-10-12", repeat_freq="year", repeat_until="2027-10-12"))
+expect_reject("重复缺截止日期", lambda: event("b18", type="temp", on_date="2026-10-12", repeat_freq="day"))
+expect_reject("重复缺首次日期", lambda: event("b19", type="temp", repeat_freq="day", repeat_until="2026-10-20"))
+expect_reject("重复截止早于首次", lambda: event("b20", type="temp", on_date="2026-10-12", repeat_freq="day", repeat_until="2026-10-11"))
 expect_reject("非考试带 subject", lambda: event("b2", type="temp", subject="数学"))
 expect_reject("非实验带节次", lambda: event("b7", type="todo", period_start=1))
 expect_reject("实验缺节次", lambda: event("b8", type="lab", on_date="2026-10-12"))
@@ -307,7 +315,7 @@ else:
 
 # 迁移版本写进 app_meta（Windows 侧由原生插件执行迁移，版本靠迁移自己写）
 version_row = con.execute("SELECT value FROM app_meta WHERE key = 'schema_version'").fetchone()
-if version_row is not None and version_row[0] == "008_weekly_done":
+if version_row is not None and version_row[0] == "009_event_repeat":
     ok("迁移记录 schema_version", f"app_meta.schema_version={version_row[0]}")
 else:
     fail("未记录最新 schema_version", str(version_row))
@@ -429,6 +437,31 @@ if left == ["lab", "weekly"]:
     ok("008 迁移后级联删除仍生效", "删作业带走步骤，删排课带走停课")
 else:
     fail("008 迁移后级联删除失效", str(left))
+
+# 009：日程可按日期重复，优先级放宽；重建事件表时旧行、完成周次、提醒与索引保留
+con8.execute("INSERT INTO events (id,user_id,type,title,priority,created_at,updated_at) VALUES ('todo',?,'todo','待办',2,1,1)", (U,))
+INSERT_DAILY = (
+    "INSERT INTO events (id,user_id,type,title,on_date,repeat_freq,repeat_until,priority,created_at,updated_at)"
+    " VALUES ('daily',?,'temp','背单词','2026-09-10','day','2026-09-20',1,1,1)"
+)
+expect_reject("009 迁移前没有重复列", lambda: con8.execute(INSERT_DAILY, (U,)))
+con8.commit()
+old_rows = event_rows(con8)
+con8.executescript(MIGRATION_009_PATH.read_text(encoding="utf-8"))
+added = {"repeat_freq": None, "repeat_until": None, "done_dates": "", "skip_dates": ""}
+if event_rows(con8) == [{**row, **added} for row in old_rows] and len(old_rows) == 3:
+    ok("009 迁移保留旧条目", f"{len(old_rows)} 行逐列一致，含 done_mask 与 priority")
+else:
+    fail("009 迁移改动了旧条目", str(event_rows(con8)))
+reminder_kept = con8.execute("SELECT id, target_id FROM reminders").fetchall()
+broken_keys = con8.execute("PRAGMA foreign_key_check").fetchall()
+if event_indexes(con8) == old_indexes and reminder_kept == [("r-1", "e-1")] and broken_keys == []:
+    ok("009 迁移保留索引、提醒与外键", f"索引 {len(old_indexes)} 个")
+else:
+    fail("009 迁移丢失索引、提醒或外键", f"{event_indexes(con8)} {reminder_kept} {broken_keys}")
+con8.execute(INSERT_DAILY, (U,))
+con8.execute("UPDATE events SET priority=3 WHERE id='weekly'")
+ok("009 迁移后日程可重复、作业可标优先级", "repeat_freq=day, priority=3")
 con8.close()
 
 # —— 002 迁移：旧结构的库（001 之后、002 之前）重建事件表后数据保留、新类型与开关可用 ——
