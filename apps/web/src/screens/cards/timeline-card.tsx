@@ -418,7 +418,10 @@ function TimelineRow({
           className="flex min-h-tap min-w-tap shrink-0 cursor-pointer items-center justify-center"
           data-role="pick-tap"
           onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            // Esc 要留给退出多选
+            if (event.key !== 'Escape') event.stopPropagation();
+          }}
         >
           <input
             type="checkbox"
