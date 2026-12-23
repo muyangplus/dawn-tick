@@ -211,6 +211,7 @@ import { runShareTargetCases } from './share-target.tsx';
 import { runTimetableBackgroundCases } from './timetable-background.tsx';
 import { runTimetableOverlayCases } from './timetable-overlay.tsx';
 import { runUiStyleCases } from './ui-style.tsx';
+import { runTimelineBatchCases } from './timeline-batch.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
 
@@ -9494,6 +9495,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runRegressions(check);
   await runCourseEventCases(check);
   await runWeeklyHomeworkCases(check);
+  await runTimelineBatchCases(check);
   await runDailyRepeatCases(check);
   await runAiSettingsCases(check);
   await runAssistantCases(check);

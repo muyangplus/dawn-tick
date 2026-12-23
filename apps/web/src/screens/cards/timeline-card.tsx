@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, CircleCheck, ListChecks, MapPin } from 'lucide-react';
+import { ChevronDown, CircleCheck, ListChecks, ListTodo, MapPin } from 'lucide-react';
 import { addDays, isDateRepeat, isRepeating, type EventRow } from '@dawn-tick/core';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { ScheduleFocusContext } from '../../components/schedule-focus.ts';
@@ -21,6 +21,8 @@ import {
   type TimelineNature,
 } from './timeline.ts';
 import { LessonDetailOpener } from './lesson-detail-opener.ts';
+import { TimelineBatchBar } from './timeline-batch-bar.tsx';
+import { pickKey, selectableEvents, toggleEvent, type TimelineSelection } from './timeline-selection.ts';
 
 /** 主列：按日期切换的日程时间线 */
 export const timelineCard = defineCard({
@@ -64,6 +66,11 @@ function ScheduleTimeline({
   const completedOpen =
     manualCompleted !== null && manualCompleted.date === viewDate ? manualCompleted.open : main.length === 0;
 
+  /** 多选中的条目；null 表示不在多选 */
+  const [selection, setSelection] = useState<TimelineSelection | null>(null);
+  const dayEvents = selectableEvents(timeline);
+  const select = selection === null ? null : { selection, toggle: (event: EventRow) => setSelection(toggleEvent(selection, event)) };
+
   function toggleDone(event: EventRow): void {
     void actions.setDone(event, event.done !== 1);
   }
@@ -103,6 +110,23 @@ function ScheduleTimeline({
 
   return (
     <div className="flex flex-col gap-3">
+      {selection !== null ? (
+        <TimelineBatchBar
+          selection={selection}
+          onSelectionChange={setSelection}
+          dayEvents={dayEvents}
+          today={data.today}
+          actions={actions}
+          onExit={() => setSelection(null)}
+        />
+      ) : (
+        dayEvents.length > 0 && (
+          <Button size="sm" variant="ghost" className="self-end" data-role="timeline-select" onClick={() => setSelection(new Map())}>
+            <ListTodo className="size-4" aria-hidden />
+            {timelineCopy.selectButton}
+          </Button>
+        )
+      )}
       {timeline.length === 0 ? (
         <div data-role="timeline-empty">
           <EmptyState
@@ -150,6 +174,7 @@ function ScheduleTimeline({
                     onDeleteEvent={deleteTimelineEvent}
                     onOpenLesson={openLessonDetail}
                     onOpenEvent={onOpenEvent}
+                    select={select}
                   />
                 ))}
               </ul>
@@ -172,6 +197,7 @@ function ScheduleTimeline({
                       onDeleteEvent={deleteTimelineEvent}
                       onOpenLesson={openLessonDetail}
                       onOpenEvent={onOpenEvent}
+                      select={select}
                     />
                   ))}
                 </ul>
@@ -219,6 +245,8 @@ interface TimelineRowProps {
   onOpenLesson: ((target: AdjustTarget) => void) | null;
   /** 单击日程条目进入详情编辑 */
   onOpenEvent: (event: EventRow) => void;
+  /** 多选中：单击改为选中或取消；null 表示不在多选 */
+  select: { selection: TimelineSelection; toggle: (event: EventRow) => void } | null;
 }
 
 /** 一条时间线：左侧竖排时间列（开始 / – / 结束）+ 颜色竖条 + 右侧标题与地点；已完成的行文字转灰、色条变淡，不整行降透明度，否则对比度不够。 */
@@ -231,12 +259,15 @@ function TimelineRow({
   onDeleteEvent,
   onOpenLesson,
   onOpenEvent,
+  select,
 }: TimelineRowProps) {
   const lessonTarget = item.lessonTarget ?? null;
   // 长按删除：只对待办/作业/考试/实验；课次走课程详情，调课记录走行尾删除按钮
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
-  const canLongPress = item.kind !== 'adjust' && item.kind !== 'lesson' && item.event !== undefined;
+  const pickable = item.kind !== 'adjust' && item.kind !== 'lesson' && item.event !== undefined;
+  const picked = select !== null && pickable && select.selection.has(pickKey(item.event as EventRow));
+  const canLongPress = select === null && pickable;
   const cancelLongPress = (): void => {
     if (longPressTimer.current !== null) {
       clearTimeout(longPressTimer.current);
@@ -253,7 +284,7 @@ function TimelineRow({
     }, 600);
   };
   const marker =
-    item.autoDone ? (
+    select !== null ? null : item.autoDone ? (
       <span className="flex shrink-0 items-center" data-role="timeline-auto-check">
         <CircleCheck className="size-4 text-muted" role="img" aria-label={timelineCopy.autoDone(item.title)} />
       </span>
@@ -341,13 +372,15 @@ function TimelineRow({
     </>
   );
 
-  /** 日程条目：整行（含已完成）都能点开编辑；勾选框与删除按钮各自处理，不冒泡 */
+  /** 日程条目：整行（含已完成）都能点开编辑，多选时改为选中；勾选框与删除按钮各自处理，不冒泡 */
   const openEvent = (): void => {
     if (suppressClick.current) {
       suppressClick.current = false;
       return;
     }
-    if (item.event !== undefined && item.kind !== 'adjust') onOpenEvent(item.event as EventRow);
+    if (!pickable) return;
+    if (select !== null) select.toggle(item.event as EventRow);
+    else onOpenEvent(item.event as EventRow);
   };
   return (
     <li
@@ -355,9 +388,11 @@ function TimelineRow({
       className={cn(
         'flex min-h-tap items-stretch gap-3 rounded-lg border border-line bg-surface px-3 py-3',
         item.completed && 'border-line/60 bg-surface-muted/40',
+        picked && 'border-primary-strong bg-primary/10',
         focused && 'border-primary-strong ring-2 ring-primary-strong ring-offset-2 ring-offset-page',
       )}
       data-role="timeline-row"
+      data-picked={picked ? 'true' : undefined}
       data-focused={focused ? 'true' : undefined}
       data-kind={item.kind}
       data-nature={item.nature}
@@ -378,12 +413,31 @@ function TimelineRow({
       role={item.event !== undefined && item.kind !== 'adjust' && lessonTarget === null ? 'button' : undefined}
       tabIndex={item.event !== undefined && item.kind !== 'adjust' && lessonTarget === null ? 0 : undefined}
     >
+      {select !== null && pickable && (
+        <label
+          className="flex min-h-tap min-w-tap shrink-0 cursor-pointer items-center justify-center"
+          data-role="pick-tap"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            // Esc 要留给退出多选
+            if (event.key !== 'Escape') event.stopPropagation();
+          }}
+        >
+          <input
+            type="checkbox"
+            className="size-4 shrink-0"
+            checked={picked}
+            aria-label={timelineCopy.selectItem(item.title)}
+            onChange={() => select.toggle(item.event as EventRow)}
+          />
+        </label>
+      )}
       {lessonTarget === null && item.event !== undefined && item.kind !== 'adjust' ? (
         // 日程条目整行可点：进详情编辑
         <button
           type="button"
           data-role="timeline-event"
-          aria-label={timelineCopy.editEvent(item.title)}
+          aria-label={select === null ? timelineCopy.editEvent(item.title) : timelineCopy.selectItem(item.title)}
           className="flex min-w-0 flex-1 items-stretch gap-3 rounded-sm text-left hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
           onClick={(event) => {
             event.stopPropagation();
@@ -399,15 +453,16 @@ function TimelineRow({
         <button
           type="button"
           data-role="timeline-lesson"
+          disabled={select !== null}
           aria-label={timelineCopy.openLesson(item.title)}
-          className="flex min-w-0 flex-1 items-stretch gap-3 rounded-sm text-left hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
+          className="flex min-w-0 flex-1 items-stretch gap-3 rounded-sm text-left hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong disabled:opacity-50"
           onClick={() => onOpenLesson?.(lessonTarget)}
         >
           {body}
         </button>
       )}
       {marker !== null && <span onClick={(event) => event.stopPropagation()}>{marker}</span>}
-      {item.kind === 'adjust' && item.event !== undefined && (
+      {select === null && item.kind === 'adjust' && item.event !== undefined && (
         <span
           className="flex shrink-0 items-center"
           onClick={(event) => event.stopPropagation()}

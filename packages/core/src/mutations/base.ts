@@ -137,15 +137,30 @@ export function withDescendants(events: readonly Row[], seed: (row: Row) => bool
   return alive.filter((row) => picked.has(String(row['id'])));
 }
 
-/** 删除一批事件及挂在它们上面的提醒。 */
+/** 软删一批行，一次写入。 */
+async function removeMany(ctx: Context, store: 'events' | 'reminders', rows: readonly Row[]): Promise<void> {
+  const removed = rows.filter(isAlive).map((row): Row => ({
+    ...row,
+    deleted_at: ctx.now(),
+    updated_at: ctx.now(),
+    rev: Number(row['rev'] ?? 0) + 1,
+    dirty: 1,
+  }));
+  if (removed.length === 0) return;
+  for (const row of removed) await check(ctx, store, row);
+  await ctx.storage.collection<Row>(store).putMany(removed);
+  for (const row of removed) ctx.removed?.push({ store, id: String(row['id']) });
+}
+
+/** 删除一批事件及挂在它们上面的提醒；有事件校验不过时一条都不删。 */
 export async function removeEventsDeep(ctx: Context, rows: readonly Row[]): Promise<number> {
   if (rows.length === 0) return 0;
   const ids = new Set(rows.map((row) => String(row['id'])));
-  for (const reminder of await ctx.storage.collection<Row>('reminders').getAll()) {
-    if (reminder['deleted_at'] !== null || reminder['target_type'] !== 'event') continue;
-    if (ids.has(String(reminder['target_id']))) await remove(ctx, 'reminders', String(reminder['id']));
-  }
-  for (const id of ids) await remove(ctx, 'events', id);
+  const reminders = (await ctx.storage.collection<Row>('reminders').getAll()).filter(
+    (row) => isAlive(row) && row['target_type'] === 'event' && ids.has(String(row['target_id'])),
+  );
+  await removeMany(ctx, 'events', rows);
+  await removeMany(ctx, 'reminders', reminders);
   return ids.size;
 }
 
