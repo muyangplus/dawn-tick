@@ -1,4 +1,5 @@
 // 课表页面数据的形状。
+import type { CalendarFeed } from '../lib/calendar-feeds.ts';
 import {
   dayOfWeek,
   type CourseRow,
@@ -103,6 +104,8 @@ export interface AppData {
   /** 重复条目 id → 库里的原行；todos 与 countdowns 里是展开后一次一行 */
   repeats: Map<string, EventRow>;
   reschedules: EventRow[];
+  /** 订阅的日历，只读显示在日程时间线 */
+  feeds?: readonly CalendarFeed[];
 }
 
 export interface CourseDetail {
