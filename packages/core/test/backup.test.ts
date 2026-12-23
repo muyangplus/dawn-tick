@@ -10,12 +10,35 @@ import {
   summarizeBackup,
   type ImportBackupOptions,
 } from '../src/backup.ts';
-import { createSemester, setEventDone } from '../src/mutations.ts';
+import {
+  createEvent,
+  createSemester,
+  deleteCourse,
+  deleteEvent,
+  deleteSchedule,
+  setEventDone,
+  setReminder,
+  updateCourse,
+  updateEvent,
+} from '../src/mutations.ts';
 import { isDoneOn } from '../src/event-repeats.ts';
 import type { EventRow } from '../src/types.ts';
 import { EXPORT_EXCLUDED_KEYS, LAN_EXCLUDED_KEYS, SETTING_META_KEYS, readSettings, writeSettings } from '../src/settings.ts';
 import { activeSemester, weekView } from '../src/repository.ts';
-import { START_DATE, USER_ID, createStorage, eventRow, semesterRow, timeSlotRow, userRow, weekRange } from './kit/index.ts';
+import {
+  NOW,
+  SEMESTER_ID,
+  START_DATE,
+  USER_ID,
+  courseRow,
+  createStorage,
+  eventRow,
+  scheduleRow,
+  semesterRow,
+  timeSlotRow,
+  userRow,
+  weekRange,
+} from './kit/index.ts';
 import { validatedStorage } from '../src/validation.ts';
 import { addDays } from '../src/time.ts';
 import type { Storage } from '../src/storage.ts';
@@ -685,4 +708,146 @@ test('格式 3：重复日程的规则、完成、跳过与优先级往返一致
   assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
   assert.deepEqual({ ...(await target.collection<EventRow>('events').get('run')) }, { ...row, dirty: 1 });
   assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: 4 })), /高于当前支持/);
+});
+
+/** 每次取值前进 1 毫秒：级联删除的各行时刻相近而不相同 */
+function clockFrom(at: number): { now: () => number } {
+  let next = at;
+  return { now: () => next++ };
+}
+
+/** 两台内容相同的设备：课程 c（排课 s、停课 off、三者的提醒）与作业 hw（步骤 step、二者的提醒） */
+async function twoDevices(): Promise<[Storage, Storage]> {
+  const source = validatedStorage(createStorage());
+  await source.collection('users').put(userRow());
+  await source.collection('semesters').put(semesterRow());
+  await source.collection('courses').put(courseRow('c', '高等数学'));
+  await source.collection('course_schedules').put(scheduleRow('s', 'c', [1, 2, 3]));
+  const at = (id: string) => ({ id: () => id, now: () => NOW });
+  const base = { userId: USER_ID, semesterId: SEMESTER_ID };
+  await source.collection('events').put(eventRow('off', 'reschedule', { ref_schedule_id: 's', on_date: START_DATE, action: 'cancel' }));
+  await createEvent(source, { ...base, type: 'homework', title: '习题一', onDate: '2026-09-10' }, at('hw'));
+  await createEvent(source, { ...base, type: 'todo', title: '第一步', parentId: 'hw' }, at('step'));
+  await setReminder(source, { userId: USER_ID, targetType: 'course', targetId: 'c' }, at('r-c'));
+  await setReminder(source, { userId: USER_ID, targetType: 'schedule', targetId: 's' }, at('r-s'));
+  for (const id of ['off', 'hw', 'step']) {
+    await setReminder(source, { userId: USER_ID, targetType: 'event', targetId: id }, at(`r-${id}`));
+  }
+  const payload = await exportBackup(source);
+  const devices: [Storage, Storage] = [validatedStorage(createStorage()), validatedStorage(createStorage())];
+  for (const device of devices) assert.deepEqual((await importBackup(device, payload)).warnings, []);
+  return devices;
+}
+
+const COURSE_GROUP = ['c', 's', 'off', 'r-c', 'r-s', 'r-off'];
+const HOMEWORK_GROUP = ['hw', 'step', 'r-hw', 'r-step'];
+
+/** 课程、排课、条目与提醒的全部行，按表与 id 排好；`dirty` 只在本机有意义，不比较 */
+async function contentRows(storage: Storage): Promise<Array<Record<string, unknown>>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const store of ['courses', 'course_schedules', 'events', 'reminders'] as const) {
+    const rows = await storage.collection<Record<string, unknown>>(store).getAll();
+    rows.sort((left, right) => (String(left['id']) < String(right['id']) ? -1 : 1));
+    out.push(...rows.map((row) => ({ ...row, dirty: 0 })));
+  }
+  return out;
+}
+
+/** `ids` 中未删除的行 */
+async function aliveOf(storage: Storage, ids: readonly string[]): Promise<string[]> {
+  const alive = new Set((await contentRows(storage)).filter((row) => row['deleted_at'] === null).map((row) => row['id']));
+  return ids.filter((id) => alive.has(id));
+}
+
+async function mergeFrom(target: Storage, source: Storage): Promise<number> {
+  const result = await importBackup(target, await exportBackup(source), { mode: 'merge' });
+  assert.deepEqual(result.warnings, []);
+  return result.imported;
+}
+
+/** 互相合并后两边一致，再合并一次没有改动 */
+async function assertConverged(a: Storage, b: Storage): Promise<void> {
+  assert.deepEqual(await contentRows(a), await contentRows(b));
+  assert.deepEqual([await mergeFrom(a, b), await mergeFrom(b, a)], [0, 0]);
+}
+
+test('合并：来源删除课程后本机又改了课程名，课程、排课、停课与提醒都保留', async () => {
+  const [local, remote] = await twoDevices();
+  await deleteCourse(remote, 'c', clockFrom(NOW + 60_000));
+  assert.deepEqual(await aliveOf(remote, COURSE_GROUP), []);
+  await updateCourse(local, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+
+  assert.equal(await mergeFrom(local, remote), 0);
+  assert.deepEqual(await aliveOf(local, COURSE_GROUP), COURSE_GROUP);
+  assert.equal((await local.collection<Record<string, unknown>>('courses').get('c'))?.['name'], '高数 A');
+});
+
+test('合并：本机删除课程后来源又改了课程名，课程、排课、停课与提醒都恢复', async () => {
+  const [local, remote] = await twoDevices();
+  await deleteCourse(local, 'c', clockFrom(NOW + 60_000));
+  await updateCourse(remote, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+
+  assert.equal(await mergeFrom(local, remote), COURSE_GROUP.length);
+  assert.deepEqual(await aliveOf(local, COURSE_GROUP), COURSE_GROUP);
+  assert.equal((await local.collection<Record<string, unknown>>('courses').get('c'))?.['name'], '高数 A');
+});
+
+test('合并：一台删除课程、另一台更晚修改，先后顺序不影响结果，再合并一次没有改动', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, COURSE_GROUP), COURSE_GROUP);
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：作业删除后另一台又改了标题，步骤与提醒一起保留或恢复，两台一致', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    assert.deepEqual(await aliveOf(a, HOMEWORK_GROUP), []);
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    assert.deepEqual(await aliveOf(first, HOMEWORK_GROUP), HOMEWORK_GROUP);
+    await mergeFrom(second, first);
+    assert.equal((await a.collection<EventRow>('events').get('hw'))?.title, '习题二');
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：早已单独删除的排课与步骤不随课程、作业恢复', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteSchedule(a, 's', clockFrom(NOW + 54_000));
+    await deleteEvent(a, 'step', clockFrom(NOW + 54_000));
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, [...COURSE_GROUP, ...HOMEWORK_GROUP]), ['c', 'r-c', 'hw', 'r-hw']);
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：删除后没有人再改时，课程与作业整组删除', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 30_000));
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 30_000));
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, [...COURSE_GROUP, ...HOMEWORK_GROUP]), []);
+    await assertConverged(a, b);
+  }
 });
