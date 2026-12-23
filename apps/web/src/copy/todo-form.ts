@@ -46,6 +46,15 @@ export const todoFormCopy = {
   copied: (title: string) => `已复制为「${title}」`,
   copyFailed: (reason: string) => fail('复制', reason, '请重试'),
 
+  quickLabel: '一句话添加',
+  quickPlaceholder: '如：周五下午三点交高数作业',
+  quickHint: '识别日期、时间、类型和课程，填入下面的表单',
+  quickButton: '填入',
+  quickFilled: (parts: readonly string[]) => `已填入：${parts.join(' · ')}`,
+  quickAdvance: (minutes: number) =>
+    minutes === 0 ? '准时提醒' : minutes % 1440 === 0 ? `提前 ${minutes / 1440} 天提醒` : `提前 ${minutes} 分钟提醒`,
+  locationNote: (location: string) => `地点：${location}`,
+
   typeLabel: '类型',
   typeButton: (kind: string) => `待办类型：${kind}`,
   titleLabel: {

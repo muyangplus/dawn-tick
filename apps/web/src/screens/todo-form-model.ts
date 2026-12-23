@@ -11,7 +11,9 @@ import {
   saveEventSteps,
   uuidv7,
   weekOfDate,
+  plusMinutesText,
   type EventRow,
+  type QuickAddResult,
   type ReminderRow,
   type SemesterRow,
   type StepInput,
@@ -289,6 +291,34 @@ export function sharedTextFields(text: string): Pick<TodoFormState, 'title' | 'n
   const first = (trimmed.split(/\r?\n/, 1)[0] ?? '').trim();
   const title = [...first].slice(0, SHARED_TITLE_MAX).join('');
   return { title, note: title === trimmed ? '' : trimmed };
+}
+
+/** 实验只写了开始时刻时，按一次两节课的长度补结束 */
+const LAB_MINUTES = 90;
+
+/** 一句话识别的结果 → 表单改动；没提到的字段保持原样，类型没写明时沿用当前类型。 */
+export function quickAddPatch(form: TodoFormState, result: QuickAddResult): Partial<TodoFormState> {
+  const kind = result.kind ?? form.kind;
+  const { startTime, endTime, periodStart, periodEnd, location } = result;
+  const patch: Partial<TodoFormState> = {
+    title: result.title,
+    ...(kind === form.kind ? {} : { ...kindDefaults(kind), showInTimetable: kind === 'lab', labRepeat: false }),
+    ...(result.date === null ? {} : { dueDate: result.date }),
+    ...(result.courseId === null ? {} : { courseId: result.courseId }),
+    ...(result.advance === null ? {} : { advances: [result.advance], advanceTouched: true }),
+  };
+  if (location !== null) {
+    if (kind === 'exam' || kind === 'lab') patch.location = location;
+    else patch.note = [todoFormCopy.locationNote(location), form.note].filter((line) => line !== '').join('\n');
+  }
+  if (startTime === null) return patch;
+  if (kind === 'lab' && periodStart !== null) {
+    return { ...patch, customTime: false, labPeriodStart: String(periodStart), labPeriodEnd: String(periodEnd ?? periodStart) };
+  }
+  const end = endTime ?? (kind === 'lab' ? plusMinutesText(startTime, LAB_MINUTES) : null);
+  return end === null || end <= startTime
+    ? { ...patch, customTime: false, dueTime: startTime }
+    : { ...patch, customTime: true, dueTime: startTime, startTime, endTime: end };
 }
 
 export function kindOfEvent(row: EventRow): EventFormKind {
