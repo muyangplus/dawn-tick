@@ -49,6 +49,7 @@ import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloa
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
+import { useTrayTooltip } from './app/use-tray-tooltip.ts';
 import { hasClassMode } from './lib/capabilities.ts';
 import { useUpdateBadge } from './lib/update-badge.ts';
 import { fail } from './copy/common.ts';
@@ -128,6 +129,7 @@ export function App() {
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   useClassSessions(data, settings, session.fallback);
+  useTrayTooltip(data);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });

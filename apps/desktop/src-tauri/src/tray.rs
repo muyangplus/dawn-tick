@@ -23,6 +23,40 @@ pub fn set_tray_update(app: tauri::AppHandle, version: Option<String>) -> Result
     reminder_actions::refresh_tray(&app)
 }
 
+/// Windows 的托盘提示最多 128 个 UTF-16 单元，含结尾的 0。
+const TOOLTIP_MAX_UTF16: usize = 127;
+
+/// 应用名一行，后面接前端给的课程；超长时截断并以省略号结尾，不切开一个字符。
+fn tooltip_text(detail: Option<&str>) -> String {
+    let full = match detail.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(text) => format!("{}\n{text}", copy::tray::TOOLTIP),
+        None => copy::tray::TOOLTIP.to_string(),
+    };
+    if full.encode_utf16().count() <= TOOLTIP_MAX_UTF16 {
+        return full;
+    }
+    let mut used = 1;
+    let mut out: String = full
+        .chars()
+        .take_while(|ch| {
+            used += ch.len_utf16();
+            used <= TOOLTIP_MAX_UTF16
+        })
+        .collect();
+    out.push('…');
+    out
+}
+
+/// 前端在课表变化、上下课与零点时更新托盘图标的提示。
+#[tauri::command]
+pub fn set_tray_tooltip(app: tauri::AppHandle, text: Option<String>) -> Result<(), String> {
+    // 托盘没建成时没有可更新的，状态由 tray_status 报告
+    let Some(tray) = app.tray_by_id(reminder_actions::TRAY_ID) else {
+        return Ok(());
+    };
+    tray.set_tooltip(Some(tooltip_text(text.as_deref()))).map_err(|error| error.to_string())
+}
+
 /// 常驻托盘（D29）：主窗口关闭时隐藏而不退出，紧凑条由托盘控制。
 #[cfg(desktop)]
 pub(crate) fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
