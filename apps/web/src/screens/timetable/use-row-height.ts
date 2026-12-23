@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { measureCards } from './week-grid-helpers.ts';
-import { nextRowHeight, rowHeightFor, rowHeightLimits } from '../../lib/row-height.ts';
+import { clampRowHeight, nextRowHeight, rowHeightFor, rowHeightLimits } from '../../lib/row-height.ts';
 import { logDebug, logWarn } from '../../log.ts';
 
 /** 同一宽度下最多连调两次行高：滚动条出现/消失会让宽度抖动，再调就会来回跳。 */
 const MAX_ROW_HEIGHT_ADJUSTS = 2;
 const ROW_HEIGHT_ADJUST_WINDOW_MS = 3000;
+
+/** 上次量出的行高：回到课表时直接从它开始，不必先按下限画一遍再撑开 */
+let lastRowHeight = 0;
+/** 字体只需等一次：读 `document.fonts.ready` 会强制整页排版，不能每次进课表都读 */
+let fontsReady = false;
 
 /**
  * 周视图行高：按卡片内容量一次直接定高（标准字号下 56–96，随字号放大），避免个别长标题把整页撑开。
@@ -13,8 +18,8 @@ const ROW_HEIGHT_ADJUST_WINDOW_MS = 3000;
  */
 export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: unknown, fontScale: number): number {
   const limits = useMemo(() => rowHeightLimits(fontScale), [fontScale]);
-  const [rowHeight, setRowHeight] = useState(limits.min);
-  const rowHeightRef = useRef(limits.min);
+  const [rowHeight, setRowHeight] = useState(() => clampRowHeight(lastRowHeight, limits));
+  const rowHeightRef = useRef(rowHeight);
   /** 上次量行高时的容器宽度：宽度没变就不重复量 */
   const measuredWidth = useRef<number | null>(null);
   const adjustCount = useRef(0);
@@ -43,6 +48,7 @@ export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: un
       }
       logDebug('timetable', '行高已按内容调整', { from: current, to: next, cards: cards.length });
       rowHeightRef.current = next;
+      lastRowHeight = next;
       setRowHeight(next);
     },
     [sectionRef, limits],
@@ -73,10 +79,12 @@ export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: un
   }, [sectionRef, apply]);
 
   useEffect(() => {
+    if (fontsReady) return;
     const fonts = (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts;
     if (fonts?.ready === undefined) return;
     let cancelled = false;
     void fonts.ready.then(() => {
+      fontsReady = true;
       if (!cancelled) apply(true);
     });
     return () => {
