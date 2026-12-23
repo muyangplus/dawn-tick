@@ -50,18 +50,35 @@ export interface EventPromptContext {
   timeZone: string;
 }
 
+function eventPrompt(source: string, context: EventPromptContext): AiMessage {
+  return {
+    role: 'system',
+    content: [
+      `你把用户${source}整理成日程 JSON 数组，只输出 JSON，不要解释。`,
+      '每个元素：{"kind": "todo" | "homework" | "exam", "title": 标题, "date": "YYYY-MM-DD", "startTime": "HH:MM" 或 null, "endTime": "HH:MM" 或 null, "location": 地点或 null, "note": 备注或 null}。',
+      'homework 是作业，date 与 startTime 填截止时间；exam 是考试；其余都是 todo。',
+      `今天是 ${context.today}，星期 ${context.weekday}，时区 ${context.timeZone}。「明天」「下周三」等按今天换算成具体日期。`,
+      '描述里没有的字段填 null，不要编造。',
+    ].join('\n'),
+  };
+}
+
 export function eventPromptMessages(input: string, context: EventPromptContext): AiMessage[] {
+  return [eventPrompt('的描述', context), { role: 'user', content: clip(input) }];
+}
+
+/** 识别群通知、海报等图片里的安排；`image` 是 data URL，`input` 是用户另写的补充说明。 */
+export function eventImagePromptMessages(image: string, input: string, context: EventPromptContext): AiMessage[] {
+  const extra = input.trim();
   return [
+    eventPrompt('给出的通知截图、海报或照片', context),
     {
-      role: 'system',
+      role: 'user',
       content: [
-        '你把用户的描述整理成日程 JSON 数组，只输出 JSON，不要解释。',
-        '每个元素：{"kind": "todo" | "homework" | "exam", "title": 标题, "date": "YYYY-MM-DD", "startTime": "HH:MM" 或 null, "endTime": "HH:MM" 或 null, "location": 地点或 null, "note": 备注或 null}。',
-        'homework 是作业，date 与 startTime 填截止时间；exam 是考试；其余都是 todo。',
-        `今天是 ${context.today}，星期 ${context.weekday}，时区 ${context.timeZone}。「明天」「下周三」等按今天换算成具体日期。`,
-        '描述里没有的字段填 null，不要编造。',
+        '列出图里需要参加、提交或截止的全部安排，一件事一项。没写年份的日期取离今天最近的那一次；没写日期的不要列。报名方式、要求等写进 note。',
+        ...(extra === '' ? [] : [`补充说明：${clip(extra)}`]),
       ].join('\n'),
+      images: [image],
     },
-    { role: 'user', content: clip(input) },
   ];
 }

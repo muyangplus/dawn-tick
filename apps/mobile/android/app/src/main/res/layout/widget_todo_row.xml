@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 待办小组件的一行：颜色、图标与删除线由 WidgetTodoRenderer 写入。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/widget_todo_row_height"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/widget_todo_check"
+        android:layout_width="@dimen/widget_todo_row_height"
+        android:layout_height="@dimen/widget_todo_row_height"
+        android:paddingStart="0dp"
+        android:paddingEnd="20dp"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/widget_todo_text"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:maxLines="2"
+        android:textSize="13sp" />
+</LinearLayout>

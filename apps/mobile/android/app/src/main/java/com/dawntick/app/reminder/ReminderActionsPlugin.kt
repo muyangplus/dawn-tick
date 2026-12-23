@@ -76,7 +76,8 @@ class ReminderActionsPlugin : Plugin() {
     /**
      * 排定一条提醒。
      * 参数：`id`（通知 id）、`title`、`body`、`at`（epoch 毫秒）、`kind`
-     * （`class` / `todo` / `homework` / `exam` / `lab` / `preview`）、`targetId`（课程或 events.id，用于勿扰）。
+     * （`class` / `todo` / `homework` / `exam` / `lab` / `preview`）、`targetId`（课程或 events.id，用于勿扰）、
+     * `alarmAt`（每晚预告可设的系统闹钟时刻，epoch 毫秒，可不给）。
      */
     @PluginMethod
     fun schedule(call: PluginCall) {
@@ -99,6 +100,7 @@ class ReminderActionsPlugin : Plugin() {
             at = at,
             kind = call.getString("kind") ?: "class",
             targetId = call.getString("targetId") ?: "",
+            alarmAt = (call.data.opt("alarmAt") as? Number)?.toLong() ?: 0L,
         )
         ReminderStore.put(context, record)
         ReminderAlarms.schedule(context, record)

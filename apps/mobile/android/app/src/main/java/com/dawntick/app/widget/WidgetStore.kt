@@ -45,6 +45,21 @@ data class WidgetExam(
     val hideAt: Long,
 )
 
+/** 待办小组件的一行；重复条目的几行 [id] 相同，用 [date] 区分。 */
+data class WidgetTodo(
+    val id: String,
+    /** 条目日期 `YYYY-MM-DD`，没有为空串。 */
+    val date: String,
+    val title: String,
+    val repeats: Boolean,
+    /** 显示的时刻，没有为 0。 */
+    val at: Long,
+    /** 过后标为已过期的截止时刻，没有为 0。 */
+    val overdueAt: Long,
+    /** 到点自动完成的时刻，没有为 0。 */
+    val hideAt: Long,
+)
+
 /**
  * 设计令牌语义色；旧快照没有该对象，渲染器回退内置常量。
  * 字段名与 `apps/web/src/widget-snapshot.ts` 的 WidgetColors 一一对应，由契约脚本校验。
@@ -80,6 +95,8 @@ data class WidgetSnapshot(
     val nextWeek: Int,
     val nextGrid: List<WidgetGridLesson>,
     val exams: List<WidgetExam>,
+    /** 没完成的条目，按时间升序；旧快照没有，为空。 */
+    val todos: List<WidgetTodo>,
 )
 
 /**
@@ -281,6 +298,24 @@ object WidgetStore {
             }
         }
 
+        val todos = mutableListOf<WidgetTodo>()
+        root.optJSONArray("todos")?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                todos.add(
+                    WidgetTodo(
+                        id = item.optString("id"),
+                        date = item.optString("date"),
+                        title = item.optString("title"),
+                        repeats = item.optBoolean("repeats", false),
+                        at = item.optLong("at"),
+                        overdueAt = item.optLong("overdueAt"),
+                        hideAt = item.optLong("hideAt"),
+                    ),
+                )
+            }
+        }
+
         return WidgetSnapshot(
             updatedAt = root.optLong("updatedAt", 0L),
             week = root.optInt("week", 0),
@@ -296,6 +331,7 @@ object WidgetStore {
             nextWeek = root.optInt("nextWeek", 0),
             nextGrid = parseGrid(root.optJSONArray("nextGrid")),
             exams = exams,
+            todos = todos,
         )
     }
 

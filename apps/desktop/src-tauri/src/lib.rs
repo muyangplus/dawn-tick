@@ -253,6 +253,7 @@ pub fn run() {
             exit_for_update,
             tray_status,
             set_tray_update,
+            set_tray_tooltip,
             open_external_url,
             open_log_dir,
             fs_commands::save_file,

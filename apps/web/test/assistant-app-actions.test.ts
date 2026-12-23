@@ -268,6 +268,20 @@ test('update_settings 可改每晚预告的开关与时间', async () => {
   assert.deepEqual([current['nightlyPreview'], current['nightlyPreviewTime']], [false, '21:00']);
 });
 
+test('update_settings 可改预告闹钟的开关与提前量，越界时拒绝', async () => {
+  const host = fakeHost();
+  for (const patch of [{ nightlyAlarm: true, nightlyAlarmMinutes: 0 }, { nightlyAlarmMinutes: 240 }]) {
+    assert.deepEqual(await parse('update_settings', patch, host), patch);
+  }
+  await assert.rejects(parse('update_settings', { nightlyAlarm: 'on' }, host), argError(/nightlyAlarm 应为 true 或 false/));
+  for (const minutes of [-1, 241]) {
+    await assert.rejects(parse('update_settings', { nightlyAlarmMinutes: minutes }, host), argError(/nightlyAlarmMinutes 应在 0-240 之间/), String(minutes));
+  }
+  await assert.rejects(parse('update_settings', { nightlyAlarmMinutes: 30.5 }, host), argError(/nightlyAlarmMinutes 应为整数/));
+  const current = (await invoke('get_settings', {}, host)) as Record<string, unknown>;
+  assert.deepEqual([current['nightlyAlarm'], current['nightlyAlarmMinutes']], [false, 60]);
+});
+
 test('update_settings 可改上课静音与进度，按课程关闭的名单不开放', async () => {
   const host = fakeHost();
   const patch = { classMute: true, classProgress: true };

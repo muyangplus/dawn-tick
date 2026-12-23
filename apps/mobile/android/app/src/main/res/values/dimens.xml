@@ -6,6 +6,8 @@
       (110 − 12×2 − 16 − 22) ÷ 22 = 3 行放下三行，各密度取整后仍有余量。
     -->
     <dimen name="widget_row_height">22dp</dimen>
+    <!-- 待办小组件的行高，也是勾选框的点按范围；与 WidgetTodoRenderer.ROW_DP 一致。 -->
+    <dimen name="widget_todo_row_height">44dp</dimen>
     <!-- 小组件标题行（“今日课表 · 第 3 周”）的高度：11sp 文字 ≈ 16dp。 -->
     <dimen name="widget_header_height">16dp</dimen>
     <!-- 倒计时/天数行的高度：16sp 加粗文字 ≈ 22dp。 -->

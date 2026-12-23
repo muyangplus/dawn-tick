@@ -25,6 +25,7 @@ export const appSystemCopy = {
     today: { label: '今日课表', description: '今天所有课程与进行中的一节' },
     week: { label: '一周概览', description: '一周课程清单' },
     exam: { label: '考试倒计时', description: '最近的考试与剩余天数' },
+    todo: { label: '待办', description: '近期作业与待办，可直接勾选完成' },
     unsupported: '当前平台没有主屏小组件',
   },
 

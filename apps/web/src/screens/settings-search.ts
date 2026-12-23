@@ -34,6 +34,7 @@ import {
   hasClassMode,
   hasMobileWidgets,
   isAutoStartSupported,
+  canSetSystemAlarm,
   supportsNightlyPreview,
 } from '../lib/capabilities.ts';
 
@@ -70,6 +71,7 @@ function settingsIndex(): GroupIndex[] {
       remindersCopy.leadLabel,
       ...(hasClassMode() ? [classSessionCopy.muteLabel, classSessionCopy.progressLabel] : []),
       ...(supportsNightlyPreview() ? [remindersCopy.nightlySwitch] : []),
+      ...(canSetSystemAlarm() ? [remindersCopy.alarmSwitch] : []),
       quietHoursCopy.label,
     ]),
     page('appearance', groups.appearance, [

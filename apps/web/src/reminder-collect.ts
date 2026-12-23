@@ -24,6 +24,8 @@ export interface ClassReminderDefaults {
   quietHours?: QuietHours;
   /** 每晚预告明天安排的时间（HH:MM）；不给就不发 */
   nightlyPreviewTime?: string;
+  /** 预告通知上「设闹钟」比第一节课提前几分钟；不给就没有这个按钮 */
+  nightlyAlarmMinutes?: number;
 }
 
 /** 一次可投递的提醒：通知 id 稳定，动作触发后靠 key 找回条目。 */
@@ -38,6 +40,8 @@ export interface DeliveryItem {
   startsAt: number;
   /** 每晚预告没有对应的条目，为 null */
   occurrence: ReminderOccurrence | null;
+  /** 每晚预告可设的系统闹钟时刻 */
+  alarmAt?: number;
 }
 
 /** 贪睡队列（非 Android 平台由页面循环再次投递）。 */
@@ -51,6 +55,7 @@ export interface SnoozedDelivery {
   triggerAt: number;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
 /** 触发时刻的前瞻窗口：安卓一次排完，超过一周没打开应用也不漏 */
 const LOOKAHEAD_DAYS = 14;
 /** 课次要多展开最长提前量，否则提前几天的提醒在课次进入窗口时已经过点 */
@@ -116,13 +121,21 @@ function deliveryOf(occurrence: ReminderOccurrence, eventTypes: Map<string, stri
   };
 }
 
+/** 按第一节课推出的闹钟时刻。系统闹钟只认几点几分，发预告后 24 小时以外的设不了。 */
+function alarmTime(firstLessonAt: number | null, minutes: number | undefined, sentAt: number): number | null {
+  if (firstLessonAt === null || minutes === undefined) return null;
+  const at = firstLessonAt - minutes * 60_000;
+  return at > sentAt && at < sentAt + DAY_MS ? at : null;
+}
+
 /**
- * 前瞻窗口里各晚的预告。时间由用户指定，不受勿扰时段影响；第二天没有安排的不发。
+ * 前瞻窗口里各晚的预告。时间由用户指定，不受勿扰时段影响；第二天没有安排、也没有逾期作业的不发。
  * key 带上内容：课表变了就是另一条，安卓对账时撤掉旧的、排上新的。
  */
 function nightlyPreviews(
   data: ReminderData,
   time: string,
+  alarmMinutes: number | undefined,
   timeZone: string,
   window: { today: string; from: number; to: number },
 ): DeliveryItem[] {
@@ -133,9 +146,10 @@ function nightlyPreviews(
     const triggerAt = dateWallClockToEpoch(evening, time, timeZone);
     if (triggerAt < window.from || triggerAt > window.to) continue;
     const date = addDays(evening, 1);
-    const preview = buildNightlyPreview({ ...data, date, timeZone });
+    const preview = buildNightlyPreview({ ...data, date, timeZone, sentAt: triggerAt });
     if (preview === null) continue;
-    const key = `nightly-${date}-${hashKey(`${preview.title}\n${preview.body}`)}`;
+    const alarmAt = alarmTime(preview.firstLessonAt, alarmMinutes, triggerAt);
+    const key = `nightly-${date}-${hashKey(`${preview.title}\n${preview.body}\n${alarmAt ?? ''}`)}`;
     items.push({
       key,
       notificationId: hashKey(key),
@@ -146,6 +160,7 @@ function nightlyPreviews(
       triggerAt,
       startsAt: triggerAt,
       occurrence: null,
+      ...(alarmAt === null ? {} : { alarmAt }),
     });
   }
   return items;
@@ -190,7 +205,7 @@ export async function collect(
     })
     .map((item) => deliveryOf(item, eventTypes));
   if (defaults.nightlyPreviewTime === undefined) return reminders;
-  const previews = nightlyPreviews(data, defaults.nightlyPreviewTime, data.timeZone, {
+  const previews = nightlyPreviews(data, defaults.nightlyPreviewTime, defaults.nightlyAlarmMinutes, data.timeZone, {
     today,
     // 下界与提醒一致：补投时不含上一轮扫描的时刻
     from: window.since === undefined ? now : window.since + 1,

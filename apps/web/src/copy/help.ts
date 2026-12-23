@@ -593,6 +593,19 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         ],
       },
       {
+        id: 'todo-ai',
+        title: '用描述或图片生成日程',
+        summary: '由你配置的 AI 服务识别，勾选后写入',
+        keywords: ['AI', '生成', '图片', '截图', '通知', '海报', '群通知', '照片'],
+        steps: [
+          '先在「设置 → AI」配置服务；识别图片要选择支持图片的模型。',
+          '在「加待办」里点「用 AI 生成」，填写描述，或选择一张通知截图、海报。',
+          '电脑上可以直接粘贴截图。图片和描述可以一起给，描述作补充说明。',
+          '点「生成」，核对日期与时间，勾选后写入。',
+        ],
+        goTo: { page: 'settings', group: 'ai', label: 'AI' },
+      },
+      {
         id: 'todo-lab',
         title: '每周重复的实验',
         summary: '按星期与周次重复，占用课表格子',

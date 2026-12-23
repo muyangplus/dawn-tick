@@ -5,12 +5,9 @@ import { importPasteCopy } from '../../copy/import-paste.ts';
 import { useAction } from '../../lib/action.ts';
 import { loadAiClient } from '../../lib/ai.ts';
 import { fail } from '../../lib/fail.ts';
-import { imageDataUrl, isImageFile } from '../../lib/image-input.ts';
+import { imageDataUrl, isImageFile, RECOGNIZE_TIMEOUT_MS } from '../../lib/image-input.ts';
 import { logInfo, logWarn } from '../../log.ts';
 import { recognizeImageWithAi } from './ai-recognize.ts';
-
-/** 识图比识别文字慢，整学期的课表输出也长：放宽单次操作的时限。 */
-const RECOGNIZE_TIMEOUT_MS = 180_000;
 
 export interface ImageSourceApi {
   /** 选中的图片，已缩小并转成 data URL */

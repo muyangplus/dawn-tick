@@ -107,3 +107,20 @@ test('上课自动静音与进度通知只在安卓能搜到', () => {
     restore();
   }
 });
+
+test('预告闹钟只在安卓能搜到', () => {
+  const word = '通知里可设闹钟';
+  assert.deepEqual(searchSettings(word), []);
+  const restoreDesktop = installDesktop();
+  try {
+    assert.deepEqual(searchSettings(word), []);
+  } finally {
+    restoreDesktop();
+  }
+  const restore = installCapacitorPlatform();
+  try {
+    assert.deepEqual(places(searchSettings(word)), [`settings/reminders/${word}`]);
+  } finally {
+    restore();
+  }
+});
