@@ -2,6 +2,7 @@ import { CalendarClock, MapPin, PencilLine, Plus, Trash2, User, X } from 'lucide
 import { deleteCourse, deleteEvent, deleteSchedule, WEEKDAY_LABELS, type EventRow, type RemovedRow, type Storage } from '@dawn-tick/core';
 import type { CourseDetail, LessonCell } from '../data.ts';
 import { Button } from './ui/button.tsx';
+import { NoteText } from './note-text.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
 import { COUNT, DELETE_UNDOABLE, fail } from '../copy/common.ts';
 import { errorMessage } from '../lib/errors.ts';
@@ -265,7 +266,7 @@ export function LessonDetail({
       {(detail.course?.note ?? '') !== '' && (
         <section className="flex flex-col gap-1" aria-label={lessonCopy.noteTitle}>
           <span className="text-sm font-medium text-ink">{lessonCopy.noteTitle}</span>
-          <p className="whitespace-pre-wrap text-xs text-muted">{detail.course?.note}</p>
+          <NoteText note={detail.course?.note ?? ''} />
         </section>
       )}
 
