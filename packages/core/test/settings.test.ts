@@ -8,6 +8,8 @@ import {
   FONT_SIZE_MODES,
   LAN_EXCLUDED_KEYS,
   SETTING_META_KEYS,
+  UI_STYLE_LABEL,
+  UI_STYLES,
   VIEW_DAY_OPTIONS,
   WAL_MODES,
   WIDGET_VARIANT_LABEL,
@@ -232,6 +234,30 @@ test('字号非法值拒写，库里写坏时回退标准', async () => {
 
   await storage.writeMeta('font_size', 'huge');
   assert.equal((await readSettings(storage)).fontSize, 'standard');
+});
+
+test('界面风格默认柔和卡片，两种都可保存并读回', async () => {
+  assert.deepEqual([...UI_STYLES], ['soft', 'glass']);
+  assert.deepEqual(UI_STYLES.map((style) => UI_STYLE_LABEL[style]), ['柔和卡片', '渐变玻璃']);
+  assert.ok(SETTING_META_KEYS.includes('ui_style'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).uiStyle, 'soft');
+  assert.equal(await storage.readMeta('ui_style'), undefined, '读取默认值不写库');
+  for (const style of [...UI_STYLES].reverse()) {
+    assert.equal((await writeSettings(storage, { uiStyle: style })).uiStyle, style);
+    assert.equal(await storage.readMeta('ui_style'), style);
+    assert.equal((await readSettings(storage)).uiStyle, style);
+  }
+});
+
+test('界面风格非法值拒写，库里写坏时回退柔和卡片', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { uiStyle: 'glass' });
+  await assert.rejects(writeSettings(storage, { uiStyle: 'neon' as never }), /界面风格/);
+  assert.equal(await storage.readMeta('ui_style'), 'glass', '非法值不落库');
+
+  await storage.writeMeta('ui_style', 'neon');
+  assert.equal((await readSettings(storage)).uiStyle, 'soft');
 });
 
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {

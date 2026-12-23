@@ -42,8 +42,8 @@ function ScheduleTimeline({
   onAddTodo,
   actions,
 }: ScheduleCardContext) {
-  // 时刻每秒走一格：正在上的课、到点自动完成的条目不用等下一次数据加载
-  const now = useNowTick(1000);
+  // 时刻每分钟走一格（对齐整分）：正在上的课、到点自动完成的条目不用等下一次数据加载
+  const now = useNowTick(60_000);
   const timeline = buildTimeline(data, viewDate, now);
   // 已完成（手动勾选 或 到点自动完成）的条目从主时间线移出，单独成组置顶
   const { main, completed } = splitTimeline(timeline);

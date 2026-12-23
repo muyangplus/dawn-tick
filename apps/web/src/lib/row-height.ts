@@ -33,7 +33,8 @@ export function rowHeightLimits(fontScale: number): RowHeightLimits {
   return { min: roundUp(ROW_HEIGHT_MIN * fontScale), max: roundUp(ROW_HEIGHT_MAX * fontScale * fontScale) };
 }
 
-const clamp = (value: number, { min, max }: RowHeightLimits): number => Math.min(max, Math.max(min, value));
+export const clampRowHeight = (value: number, { min, max }: RowHeightLimits): number =>
+  Math.min(max, Math.max(min, value));
 
 /** 内容需要的行高；没有任何可量内容时返回 null。 */
 export function rowHeightFor(cards: readonly CardMeasurement[], limits: RowHeightLimits = DEFAULT_LIMITS): number | null {
@@ -43,7 +44,7 @@ export function rowHeightFor(cards: readonly CardMeasurement[], limits: RowHeigh
     if (!Number.isFinite(card.contentHeight) || card.contentHeight <= 0) continue;
     needed = Math.max(needed, (card.contentHeight + CARD_INSET) / card.span);
   }
-  return needed <= 0 ? null : clamp(roundUp(needed), limits);
+  return needed <= 0 ? null : clampRowHeight(roundUp(needed), limits);
 }
 
 /** 下一档行高：内容挤不下立即加高，收回要超过余量才生效。换字号后先收进新范围。 */
@@ -52,7 +53,7 @@ export function nextRowHeight(
   cards: readonly CardMeasurement[],
   limits: RowHeightLimits = DEFAULT_LIMITS,
 ): number {
-  const base = clamp(current, limits);
+  const base = clampRowHeight(current, limits);
   const target = rowHeightFor(cards, limits);
   if (target === null) return base;
   if (target > base) return target;

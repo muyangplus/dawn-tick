@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import { CalendarDays, MapPin, Timer } from 'lucide-react';
 import { formatTime, weekOfDate, type Occurrence } from '@dawn-tick/core';
 import type { AppData } from '../data.ts';
@@ -21,12 +22,52 @@ export interface TodayViewProps {
   onSelectLesson: (lesson: Occurrence) => void;
 }
 
-export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: TodayViewProps) {
+/** 剩余时间逐秒走、进度条每 10 秒走：单独成组件，不带着整页重渲染 */
+function RemainingText({ endAt }: { endAt: number }) {
   const now = useNowTick(1000);
+  return <>{todayCopy.remaining(formatRemaining(endAt, now))}</>;
+}
+
+function LessonProgress({ startAt, endAt }: { startAt: number; endAt: number }) {
+  const now = useNowTick(10_000);
+  const ratio = Math.min(1, Math.max(0, (now - startAt) / Math.max(1, endAt - startAt)));
+  return (
+    <div className="dt-progress" aria-hidden data-role="today-current-progress">
+      <span style={{ transform: `translateX(${(ratio - 1) * 100}%)` }} />
+    </div>
+  );
+}
+
+const lessonKey = (lesson: Occurrence): string => `${lesson.scheduleId}-${lesson.startAt}`;
+
+const ROW_FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong focus-visible:ring-offset-2 focus-visible:ring-offset-page';
+
+/** 整块可点：鼠标、触控与键盘（Enter / Space）都打开同一次课的详情。 */
+function openProps(lesson: Occurrence, onSelect: (lesson: Occurrence) => void) {
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': todayCopy.openLesson(lesson.courseName),
+    onClick: () => onSelect(lesson),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onSelect(lesson);
+    },
+  } as const;
+}
+
+export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: TodayViewProps) {
+  // 上下课都在整分，列表每分钟更新一次即可
+  const now = useNowTick(60_000);
   const lessons = data.lessonsByDate.get(date) ?? [];
   const current = isToday ? data.currentLesson : undefined;
   const next = isToday ? data.nextLesson : undefined;
   const nextIsToday = next !== undefined && lessons.some((item) => item.startAt === next.startAt);
+  /** 顶部大卡片：正在上的课，没有时是今天的下一节；它不在下面的列表里重复 */
+  const hero = current ?? (nextIsToday ? next : undefined);
+  const rows = hero === undefined ? lessons : lessons.filter((lesson) => lessonKey(lesson) !== lessonKey(hero));
   const week = data.semester === null ? 0 : weekOfDate(date, data.semester.start_date);
   const inSemester = data.semester !== null && week >= 1 && week <= data.semester.total_weeks;
 
@@ -36,46 +77,39 @@ export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: T
         {inSemester ? todayCopy.summaryInSemester(week, lessons.length) : todayCopy.summary(lessons.length)}
       </span>
 
-      {current !== undefined && (
+      {hero !== undefined && (
         <div
-          className="flex flex-col gap-1 rounded-lg border border-primary-strong bg-surface p-4 shadow-sm"
-          data-role="today-current"
+          {...openProps(hero, onSelectLesson)}
+          className={cn('dt-hero dt-press flex cursor-pointer flex-col gap-1 rounded-lg p-5', ROW_FOCUS)}
+          data-role={current === undefined ? 'today-next' : 'today-current'}
         >
-          <span className="flex items-center gap-2 text-xs text-muted">
+          <span className="dt-hero-muted flex items-center gap-2 text-xs">
             <Timer className="size-3" aria-hidden />
-            {todayCopy.currentLabel}
+            {current === undefined ? todayCopy.nextLabel : todayCopy.currentLabel}
           </span>
-          <span className="text-base font-semibold text-ink">{current.courseName}</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="tabular text-xl text-primary-strong" data-role="today-current-remaining">
-              {todayCopy.remaining(formatRemaining(current.endAt, now))}
-            </span>
-            <span className="tabular text-xs text-muted">
-              {formatTime(current.startAt, data.timeZone)}–{formatTime(current.endAt, data.timeZone)}
-              {current.room !== null && ` · ${current.room}`}
+          <span className="text-lg font-semibold">{hero.courseName}</span>
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            {current === undefined ? (
+              <Countdown target={hero.startAt} className="dt-hero-accent text-xl" />
+            ) : (
+              <span className="dt-hero-accent tabular text-xl font-semibold" data-role="today-current-remaining">
+                <RemainingText endAt={current.endAt} />
+              </span>
+            )}
+            <span className="dt-hero-muted tabular text-xs">
+              {formatTime(hero.startAt, data.timeZone)}–{formatTime(hero.endAt, data.timeZone)}
+              {hero.room !== null && ` · ${hero.room}`}
             </span>
           </div>
+          {current !== undefined && (
+            <div className="pt-2">
+              <LessonProgress startAt={current.startAt} endAt={current.endAt} />
+            </div>
+          )}
         </div>
       )}
 
-      {nextIsToday && next !== undefined && current === undefined && (
-        <div className="flex flex-col gap-1 rounded-lg border border-line bg-surface p-4 shadow-sm">
-          <span className="flex items-center gap-2 text-xs text-muted">
-            <Timer className="size-3" aria-hidden />
-            {todayCopy.nextLabel}
-          </span>
-          <span className="text-base font-semibold text-ink">{next.courseName}</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <Countdown target={next.startAt} className="text-xl text-primary-strong" />
-            <span className="tabular text-xs text-muted">
-              {formatTime(next.startAt, data.timeZone)}–{formatTime(next.endAt, data.timeZone)}
-              {next.room !== null && ` · ${next.room}`}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {lessons.length === 0 ? (
+      {lessons.length === 0 && (
         <div data-role="day-empty">
           <EmptyState
             icon={CalendarDays}
@@ -89,41 +123,31 @@ export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: T
             }
           />
         </div>
-      ) : (
+      )}
+      {rows.length > 0 && (
         <ul className="flex flex-col gap-2">
-          {lessons.map((lesson) => {
+          {rows.map((lesson) => {
             const isNext = nextIsToday && next !== undefined && next.startAt === lesson.startAt;
             const running = lesson.startAt <= now && lesson.endAt > now;
             const finished = lesson.endAt <= now;
             return (
-              // 课程行整体可点：鼠标、触控与键盘（Enter / Space）都打开同一次课的详情，
-              // 调课在详情里操作，与周视图的「点课程卡 → 调课」是同一条路径。
               <li
-                key={`${lesson.scheduleId}-${lesson.startAt}`}
-                role="button"
-                tabIndex={0}
-                aria-label={todayCopy.openLesson(lesson.courseName)}
+                key={lessonKey(lesson)}
+                {...openProps(lesson, onSelectLesson)}
                 data-role="day-lesson"
                 className={cn(
-                  'flex min-h-tap cursor-pointer items-center gap-3 rounded-lg border bg-surface p-3 text-left',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong focus-visible:ring-offset-2 focus-visible:ring-offset-page',
-                  isNext || running ? 'border-primary-strong shadow-sm' : 'border-line',
+                  'dt-surface dt-press flex min-h-tap cursor-pointer items-center gap-3 rounded-lg p-3 text-left',
+                  ROW_FOCUS,
                   finished && 'opacity-60',
                 )}
-                style={{ borderLeft: `4px solid ${lesson.color}` }}
-                onClick={() => onSelectLesson(lesson)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault();
-                  onSelectLesson(lesson);
-                }}
               >
-                <div className="tabular flex w-24 shrink-0 flex-col text-xs text-ink">
+                <div className="tabular flex w-11 shrink-0 flex-col text-xs text-ink">
                   <span>{formatTime(lesson.startAt, data.timeZone)}</span>
                   <span className="text-muted">{formatTime(lesson.endAt, data.timeZone)}</span>
                 </div>
+                <span aria-hidden className="w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: lesson.color }} />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium text-ink">{lesson.courseName}</span>
+                  <span className="truncate text-base font-semibold text-ink">{lesson.courseName}</span>
                   <span className="flex items-center gap-2 truncate text-xs text-muted">
                     {formatPeriodRange(lesson.periodStart, lesson.periodEnd)}
                     {lesson.room !== null && (
@@ -136,7 +160,7 @@ export function TodayView({ data, date, isToday, onOpenWeek, onSelectLesson }: T
                 </div>
                 {running ? (
                   <span className="tabular text-sm text-primary-strong" data-role="today-running-remaining">
-                    {todayCopy.remaining(formatRemaining(lesson.endAt, now))}
+                    <RemainingText endAt={lesson.endAt} />
                   </span>
                 ) : (
                   isNext && <Countdown target={lesson.startAt} short className="text-sm text-primary-strong" />

@@ -22,6 +22,7 @@ import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
 import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
 import { NextSemesterBar } from './components/next-semester-bar.tsx';
+import { PageSlide } from './components/page-slide.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
@@ -389,30 +390,33 @@ export function App() {
   // `data-motion=off` 由 styles.css 的停用规则压到 1ms。
   const content = (
     <div key={view} className="dt-view-enter" data-role="view-root">
-      {view === 'timetable' &&
-        (session.mode === 'week' ? (
-          <WeekView
-            data={data}
-            showOtherWeeks={settings.showOtherWeeks}
-            showCancelled={settings.showCancelled}
-            compact={!isDesktop}
-            fontSize={settings.fontSize}
-            onImport={actions.openImport}
-            onSelectLesson={(cell) => void actions.openLesson(cell)}
-            onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
-            onQuickCreate={actions.openQuickCreate}
-            onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
-            onNextWindow={() => session.shiftWindow(settings.viewDays)}
-          />
-        ) : (
-          <TodayView
-            data={data}
-            date={viewDay}
-            isToday={viewDay === data.today}
-            onOpenWeek={() => session.setMode('week')}
-            onSelectLesson={actions.openLessonFromDay}
-          />
-        ))}
+      {view === 'timetable' && (
+        <PageSlide scope={session.mode} date={session.mode === 'week' ? data.windowStart : viewDay}>
+          {session.mode === 'week' ? (
+            <WeekView
+              data={data}
+              showOtherWeeks={settings.showOtherWeeks}
+              showCancelled={settings.showCancelled}
+              compact={!isDesktop}
+              fontSize={settings.fontSize}
+              onImport={actions.openImport}
+              onSelectLesson={(cell) => void actions.openLesson(cell)}
+              onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
+              onQuickCreate={actions.openQuickCreate}
+              onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
+              onNextWindow={() => session.shiftWindow(settings.viewDays)}
+            />
+          ) : (
+            <TodayView
+              data={data}
+              date={viewDay}
+              isToday={viewDay === data.today}
+              onOpenWeek={() => session.setMode('week')}
+              onSelectLesson={actions.openLessonFromDay}
+            />
+          )}
+        </PageSlide>
+      )}
       {view === 'schedule' && (
         <AddActionsProvider actions={actions.addActions}>
           <LessonDetailOpener.Provider value={(target) => void actions.openLessonFromSchedule(target)}>
@@ -518,7 +522,7 @@ export function App() {
 
   return (
     // 外壳钉在视口上，主区自己滚动；不依赖 dvh 重新计算高度。
-    <div className="fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
+    <div className="dt-backdrop fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
       {isDesktop && (
         <AppSidebar
           badges={navBadges}
@@ -603,7 +607,7 @@ export function App() {
         </div>
         <main
           className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
+            'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
             showFab
               ? 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))]'
               : 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))]',
