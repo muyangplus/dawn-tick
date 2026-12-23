@@ -74,7 +74,7 @@ function HelpEntryCard({
       <summary className="flex min-h-tap cursor-pointer list-none flex-col gap-0.5 px-3 py-2 [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2 text-sm font-medium text-ink">
           {entry.title}
-          <span className="text-[11px] font-normal text-primary-strong">{helpCopy.viewSteps}</span>
+          <span className="text-2xs font-normal text-primary-strong">{helpCopy.viewSteps}</span>
         </span>
         <span className="text-xs text-muted">{entry.summary}</span>
       </summary>
@@ -122,7 +122,7 @@ function HelpCategoryCard({
           <h2 className="text-sm font-semibold text-ink">{category.title}</h2>
           <p className="text-xs text-muted">{category.description}</p>
         </div>
-        <span className="ml-auto shrink-0 text-[11px] text-muted">{helpCopy.entryCount(category.entries.length)}</span>
+        <span className="ml-auto shrink-0 text-2xs text-muted">{helpCopy.entryCount(category.entries.length)}</span>
       </div>
       <div className="flex flex-col gap-2">
         {category.entries.map((entry) => (

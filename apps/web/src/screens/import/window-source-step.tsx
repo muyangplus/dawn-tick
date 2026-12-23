@@ -1,6 +1,6 @@
 import { SlidersHorizontal } from 'lucide-react';
 import { SYSTEM_ENTRIES, systemEntry, type SchoolSystem } from '@dawn-tick/core';
-import { SchoolPicker } from '../../components/school-picker.tsx';
+import { SchoolPicker } from '../../components/school-picker-lazy.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';

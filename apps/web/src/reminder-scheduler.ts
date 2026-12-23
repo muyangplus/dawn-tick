@@ -1,4 +1,4 @@
-import { updateEvent, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
+import { formatDate, loadSemester, setEventDone, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
 import { isAndroidApp, isDesktopApp } from './lib/capabilities.ts';
 import { errorMessage } from './lib/errors.ts';
 import {
@@ -8,6 +8,7 @@ import {
   parseReminderAction,
   planReminderAction,
   pruneSuppression,
+  reminderActionIds,
   takeDue,
   type DonePlan,
   type MutePlan,
@@ -37,6 +38,9 @@ import { reminderCopy } from './copy/reminder.ts';
 const SCAN_INTERVAL_MS = 30_000;
 /** 补投上限：睡眠/休眠唤醒后只补最近这段时间内到点的提醒，避免一次弹出一早上的旧提醒。 */
 const CATCH_UP_MS = 5 * 60 * 1000;
+
+/** 通知在系统通知栏里最多留这么久还能认出是哪一次 */
+const RECALL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 时钟与定时器：默认用全局实现，测试可注入。 */
 export interface SchedulerClock {
@@ -181,6 +185,7 @@ export class ReminderScheduler {
     for (const item of this.memory.trayPinned.values()) merged.set(item.key, item);
     for (const item of this.lastScan) if (!merged.has(item.key)) merged.set(item.key, item);
     const items: TrayReminder[] = [...merged.values()]
+      .filter((item) => reminderActionIds(item.kind).length > 0)
       .slice(0, TRAY_LIMIT)
       .map((item) => ({ id: item.key, title: item.title, kind: item.kind }));
     const signature = JSON.stringify(items);
@@ -246,8 +251,13 @@ export class ReminderScheduler {
       return;
     }
     try {
-      // 复用条目完成逻辑：写 events.done，和日程卡片上的「完成」是同一列
-      await updateEvent(this.options.storage, plan.write.eventId, plan.write.fields);
+      // 和日程卡片上的「完成」同一套写入，重复条目只标这一周
+      const { eventId, startsAt } = plan.write;
+      const { storage, semesterId, timeZone } = this.options;
+      // 周次按学期时区算，显示时区可能差一天
+      const zone = (await loadSemester(storage, semesterId))?.time_zone ?? timeZone;
+      const date = startsAt === null ? null : formatDate(startsAt, zone);
+      await setEventDone(storage, eventId, true, date);
     } catch (cause: unknown) {
       logError('reminder', '完成状态写回失败', {
         eventId: plan.write.eventId,
@@ -258,10 +268,11 @@ export class ReminderScheduler {
     }
     this.memory.doneRecords = [
       ...this.memory.doneRecords.filter((record) => record.targetId !== plan.targetId),
-      { targetId: plan.targetId, until: plan.suppressUntil },
+      { targetId: plan.targetId, until: plan.suppressUntil, startsAt: plan.write.startsAt },
     ];
     for (const item of [...this.memory.deliveries.values()]) {
       if (item.targetId !== plan.targetId) continue;
+      if (plan.write.startsAt !== null && item.startsAt !== plan.write.startsAt) continue;
       this.memory.deliveries.delete(item.key);
       this.memory.trayPinned.delete(item.key);
       await this.bridge.cancel(item.notificationId);
@@ -286,11 +297,13 @@ export class ReminderScheduler {
       const kind = entry?.kind ?? normalizeReminderKind(payload.kind) ?? 'class';
       const targetId = entry?.targetId ?? payload.targetId ?? '';
       const now = this.clock.now();
+      const startsAt = entry?.startsAt ?? (action === 'done' ? await this.startsAtOf(payload, source, now) : undefined);
       const target: ReminderActionTarget = {
         id: entry?.key ?? String(payload.id),
         kind,
         targetId,
         triggerAt: entry?.triggerAt ?? now,
+        ...(startsAt === undefined ? {} : { startsAt }),
       };
       const plan = planReminderAction(target, action, now, this.options.timeZone);
       if (plan === null) {
@@ -313,6 +326,19 @@ export class ReminderScheduler {
       });
       toast.error(reminderCopy.actionFailed);
     }
+  }
+
+  /** 冷启动后点「完成」，内存里没有这次投递：按同样的规则重算近期提醒，用 id 找回是哪一次。 */
+  private async startsAtOf(
+    payload: ReminderActionPayload,
+    source: ReminderActionSource,
+    now: number,
+  ): Promise<number | undefined> {
+    const { storage, semesterId, timeZone, defaults } = this.options;
+    const recent = await collect(storage, semesterId, timeZone, defaults, { now, since: now - RECALL_MS });
+    return recent.find((item) =>
+      source === 'android' ? item.notificationId === Number(payload.id) : item.key === String(payload.id),
+    )?.startsAt;
   }
 
   private isHandled(item: DeliveryItem): boolean {
@@ -378,7 +404,9 @@ export class ReminderScheduler {
       since === undefined ? { now } : { now, since },
     );
     if (this.stopped) return;
-    this.options.onUpcoming(items.filter((item) => item.triggerAt >= now).map((item) => item.occurrence));
+    this.options.onUpcoming(
+      items.flatMap((item) => (item.triggerAt >= now && item.occurrence !== null ? [item.occurrence] : [])),
+    );
     const state = this.suppression(now);
     this.lastScan = items.filter((item) => !isReminderSuppressed(item, state));
     this.pruneRefs(now);

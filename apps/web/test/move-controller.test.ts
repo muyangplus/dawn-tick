@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createCourse,
+  createEvent,
   createSchedule,
   createSemester,
   dateWallClockToEpoch,
@@ -476,6 +477,33 @@ test('planSwap / applySwap：记一条调休', async () => {
   assert.equal(events.length, 1);
   assert.equal(events[0]?.['on_date'], weekDateOf(semester, 1, 4));
   assert.equal(events[0]?.['as_day_of_week'], dayOfWeek(weekDateOf(semester, 1, 2)));
+});
+
+test('applySwap：目标日已有上课日、假日或补课判定时改写那一条', async () => {
+  const storage = await open('move-swap-existing');
+  const { semester } = await seed(storage);
+  const from = weekDateOf(semester, 1, 1);
+  const target = { userId: USER_ID, semesterId: semester.id };
+  const saturday = weekDateOf(semester, 1, 6);
+  const sunday = weekDateOf(semester, 1, 7);
+  await createEvent(storage, { ...target, type: 'workday', title: '上课日', onDate: saturday });
+  await createEvent(storage, { ...target, type: 'holiday', title: '校庆', onDate: sunday });
+  const kinds = async (): Promise<unknown[]> =>
+    (await storage.collection<Record<string, unknown>>('events').getAll())
+      .filter((row) => row['deleted_at'] === null)
+      .map((row) => [row['on_date'], row['type'], row['title'], row['as_day_of_week']])
+      .sort((left, right) => String(left[0]).localeCompare(String(right[0])));
+
+  for (const to of [saturday, sunday]) await applySwap(storage, { from, to }, target);
+  assert.deepEqual(await kinds(), [
+    [saturday, 'makeup', adjustCopy.swapEventTitle(from, saturday), 1],
+    [sunday, 'makeup', adjustCopy.swapEventTitle(from, sunday), 1],
+  ]);
+
+  const tuesday = weekDateOf(semester, 1, 2);
+  await applySwap(storage, { from: tuesday, to: saturday }, target);
+  assert.deepEqual((await kinds())[0], [saturday, 'makeup', adjustCopy.swapEventTitle(tuesday, saturday), 2]);
+  assert.equal((await kinds()).length, 2);
 });
 
 test('planExtra / applyExtra：用已有课程或新建课程只加这一次', async () => {

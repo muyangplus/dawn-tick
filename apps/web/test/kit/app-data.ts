@@ -18,6 +18,8 @@ export function appDataOf(overrides: Partial<AppData> = {}): AppData {
     lessonsByDate: new Map(),
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     semester: null,
     semesters: [],
     slots: [],
@@ -32,6 +34,8 @@ export function appDataOf(overrides: Partial<AppData> = {}): AppData {
     todos: [],
     labs: [],
     countdowns: [],
+    steps: new Map(),
+    repeats: new Map(),
     reschedules: [],
   };
   return Object.assign(base, overrides);

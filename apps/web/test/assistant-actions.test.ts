@@ -9,6 +9,7 @@ import {
   createSemester,
   findAction,
   listManagedCourses,
+  setEventDone,
   validatedStorage,
   weeksToMask,
   type AiArgs,
@@ -22,7 +23,7 @@ import { createStorage } from '@dawn-tick/core/testing';
 import { AI_EVENT_ACTIONS, eventColumnsOf, type EventDraftFields } from '../src/assistant/actions-events.ts';
 import { AI_ADJUST_ACTIONS } from '../src/assistant/actions-adjust.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
-import { loadEventAdvance } from '../src/screens/todo-form-model.ts';
+import { loadEventAdvances } from '../src/screens/todo-form-model.ts';
 
 const USER_ID = 'u1';
 const TIME_ZONE = 'Asia/Shanghai';
@@ -216,10 +217,10 @@ test('eventColumnsOf：作业没有自定义时间时截止取开始，地点不
   assert.equal(columns['seat_no'], null);
 });
 
-test('eventColumnsOf：考试不关联课程，保留地点与座位号，不设截止', () => {
+test('eventColumnsOf：考试可关联课程，保留地点与座位号，不设截止', () => {
   const columns = eventColumnsOf(fieldsOf({ kind: 'exam', courseId: 'c-1', countdown: true }), 'sem-1', TIME_ZONE);
   assert.equal(columns['type'], 'exam');
-  assert.equal(columns['subject'], null);
+  assert.equal(columns['subject'], 'c-1');
   assert.equal(columns['due_at'], null);
   assert.equal(columns['location'], '图书馆');
   assert.equal(columns['seat_no'], '12');
@@ -282,7 +283,7 @@ test('create_event：默认待办写成 temp、09:00、提前 30 分钟提醒', 
   assert.equal(row.countdown, 0);
   assert.equal(row.manual_done, 0);
   assert.equal(row.show_in_timetable, 0);
-  assert.equal(await loadEventAdvance(seeded.storage, row.id), 30);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, row.id), [30]);
 });
 
 test('create_event：关联课程的待办为 todo，带截止与课程名', async () => {
@@ -324,7 +325,7 @@ test('create_event：作业默认倒计时与手动完成，自定义时间截�
   assert.equal(row.due_at, shanghai('2026-03-12', '23:59'));
 });
 
-test('create_event：考试不关联课程，保留地点与座位号，倒计时开', async () => {
+test('create_event：考试可关联课程，保留地点与座位号，倒计时开', async () => {
   const seeded = await seed();
   const { preview } = await call(seeded.context, 'create_event', {
     kind: 'exam',
@@ -336,11 +337,11 @@ test('create_event：考试不关联课程，保留地点与座位号，倒计�
     location: 'A101',
     seatNo: '23',
   });
-  assert.doesNotMatch(preview, /关联/);
+  assert.match(preview, /关联「高等数学」/);
   assert.match(preview, /，A101/);
   const row = await onlyEvent(seeded.storage);
   assert.equal(row.type, 'exam');
-  assert.equal(row.subject, null);
+  assert.equal(row.subject, seeded.mathId);
   assert.equal(row.due_at, null);
   assert.equal(row.location, 'A101');
   assert.equal(row.seat_no, '23');
@@ -420,6 +421,28 @@ test('create_event：实验按周重复，星期默认取日期的 ISO 星期', 
   );
 });
 
+test('create_event：作业按周重复，日期取第一个所选周次，预览写明重复', async () => {
+  const seeded = await seed();
+  // 2026-03-11 是第 2 周周三
+  const args = { kind: 'homework', title: '周报', date: '2026-03-11', time: '20:00', weeks: [5, 3] };
+  const row = await createOne(seeded, args);
+  assert.deepEqual([row.weeks_mask, row.as_day_of_week, row.on_date], [weeksToMask([3, 5]), 3, '2026-03-18']);
+  assert.deepEqual([row.start_at, row.due_at], [shanghai('2026-03-18', '20:00'), shanghai('2026-03-18', '20:00')]);
+  assert.deepEqual([row.period_start, row.done, row.done_mask], [null, 0, 0]);
+  const { preview } = await call(seeded.context, 'create_event', { ...args, dayOfWeek: 5 });
+  assert.match(preview, /2026-03-20/);
+  assert.match(preview, /周五重复/);
+  await rejectsArg(seeded.context, 'create_event', { ...args, weeks: [TOTAL_WEEKS + 1] }, /weeks/);
+});
+
+test('create_event：待办与考试给了周次也只有一次', async () => {
+  const seeded = await seed();
+  for (const kind of ['todo', 'exam']) {
+    const row = await createOne(seeded, { kind, title: kind, date: '2026-03-11', weeks: [3, 5] });
+    assert.deepEqual([row.weeks_mask, row.as_day_of_week, row.on_date], [null, null, '2026-03-11']);
+  }
+});
+
 test('create_event：advanceMinutes 为 -1 不提醒，0 为准时提醒', async () => {
   const seeded = await seed();
   const { preview } = await call(seeded.context, 'create_event', {
@@ -430,11 +453,28 @@ test('create_event：advanceMinutes 为 -1 不提醒，0 为准时提醒', async
   });
   assert.match(preview, /，不提醒$/);
   const silent = await onlyEvent(seeded.storage);
-  assert.equal(await loadEventAdvance(seeded.storage, silent.id), null);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, silent.id), []);
   assert.equal((await seeded.storage.collection('reminders').getAll()).length, 0);
 
   const onTime = await createOne(seeded, { kind: 'todo', title: '准时', date: '2026-03-10', advanceMinutes: 0 });
-  assert.equal(await loadEventAdvance(seeded.storage, onTime.id), 0);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, onTime.id), [0]);
+});
+
+test('create_event：advances 设多次提醒，优先于 advanceMinutes，空数组不提醒', async () => {
+  const seeded = await seed();
+  const base = { kind: 'exam', date: '2026-03-20' };
+  const { preview } = await call(seeded.context, 'create_event', {
+    ...base,
+    title: '期中',
+    advances: [1440, 0, 30, 30],
+    advanceMinutes: -1,
+  });
+  assert.match(preview, /，准时提醒、提前 30 分钟提醒、提前 1440 分钟提醒$/);
+  const exam = await onlyEvent(seeded.storage);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, exam.id), [0, 30, 1440]);
+
+  const silent = await createOne(seeded, { ...base, title: '不提醒', advances: [], advanceMinutes: 30 });
+  assert.deepEqual(await loadEventAdvances(seeded.storage, silent.id), []);
 });
 
 test('create_event：可指定其他学期', async () => {
@@ -471,6 +511,8 @@ test('create_event：不合法的参数抛 AiArgError', async () => {
   await rejectsArg(context, 'create_event', { ...base, startTime: '14:00', endTime: '13:00' }, 'endTime 应晚于 startTime');
   await rejectsArg(context, 'create_event', { ...base, courseId: 'c-missing' }, /没有课程 c-missing/);
   await rejectsArg(context, 'create_event', { ...base, advanceMinutes: -2 }, /advanceMinutes 不能小于 -1/);
+  await rejectsArg(context, 'create_event', { ...base, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  await rejectsArg(context, 'create_event', { ...base, advances: [-1] }, '参数 advances 里的值应为 0-10080 的整数');
   assert.equal((await liveEvents(context.storage)).length, 0);
 });
 
@@ -513,7 +555,7 @@ test('update_event：只改传了的字段，其余列与提醒不动', async ()
   ] as const) {
     assert.equal(after[key], before[key], `${key} 不应变化`);
   }
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 60);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [60]);
 });
 
 test('update_event：改日期时沿用原时刻', async () => {
@@ -595,7 +637,7 @@ test('update_event：改类型时倒计时与手动完成回到新类型的默�
   assert.equal(exam.type, 'exam');
   assert.equal(exam.countdown, 1);
   assert.equal(exam.manual_done, 0);
-  assert.equal(exam.subject, null, '考试不关联课程');
+  assert.equal(exam.subject, seeded.mathId, '改成考试后仍关联原来的课程');
   assert.equal(exam.due_at, null);
   assert.equal(exam.location, 'B201');
 
@@ -644,6 +686,26 @@ test('update_event：改成实验要给起始节；实验周次传空数组取�
   assert.equal(once.as_day_of_week, null);
 });
 
+test('update_event：作业改为重复、增减周次与取消重复时保留各周的完成状态', async () => {
+  const seeded = await seed();
+  const { id } = await createOne(seeded, { kind: 'homework', title: '周报', date: '2026-03-11', time: '20:00' });
+  const state = async () => {
+    const row = await reload(seeded.storage, id);
+    return [row.on_date, row.weeks_mask, row.done, row.done_mask];
+  };
+  await setEventDone(seeded.storage, id, true);
+  const { preview } = await call(seeded.context, 'update_event', { id, weeks: [2, 3, 4] });
+  assert.match(preview, /重复 不重复 → /);
+  assert.deepEqual(await state(), ['2026-03-11', weeksToMask([2, 3, 4]), 0, weeksToMask([2])]);
+  await call(seeded.context, 'update_event', { id, title: '周报二' });
+  assert.deepEqual(await state(), ['2026-03-11', weeksToMask([2, 3, 4]), 0, weeksToMask([2])]);
+  await call(seeded.context, 'update_event', { id, weeks: [3, 4, 5] });
+  assert.deepEqual(await state(), ['2026-03-18', weeksToMask([3, 4, 5]), 0, 0]);
+  await setEventDone(seeded.storage, id, true, '2026-03-18');
+  await call(seeded.context, 'update_event', { id, weeks: [] });
+  assert.deepEqual(await state(), ['2026-03-18', null, 1, 0]);
+});
+
 test('update_event：实验改回待办时去掉节次，保留原性质标签', async () => {
   const seeded = await seed();
   const lab = await createOne(seeded, { kind: 'lab', title: '实验', date: '2026-03-11', periodStart: 3, location: '实验楼' });
@@ -661,14 +723,30 @@ test('update_event：不传 advanceMinutes 不动提醒，-1 删除，其他值�
   const seeded = await seed();
   const before = await seededTodo(seeded);
   await call(seeded.context, 'update_event', { id: before.id, note: '改备注' });
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 60);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [60]);
 
   await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: 1440 });
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), 1440);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), [1440]);
 
   const { preview } = await call(seeded.context, 'update_event', { id: before.id, advanceMinutes: -1 });
   assert.equal(preview, '修改待办「交报告」：提醒 提前 1440 分钟提醒 → 不提醒');
-  assert.equal(await loadEventAdvance(seeded.storage, before.id), null);
+  assert.deepEqual(await loadEventAdvances(seeded.storage, before.id), []);
+});
+
+test('update_event：advances 整体改写提醒，优先于 advanceMinutes，空数组删除', async () => {
+  const seeded = await seed();
+  const { id } = await seededTodo(seeded);
+  const first = await call(seeded.context, 'update_event', { id, advances: [1440, 60], advanceMinutes: 5 });
+  assert.equal(first.preview, '修改待办「交报告」：提醒 提前 60 分钟提醒 → 提前 60 分钟提醒、提前 1440 分钟提醒');
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), [60, 1440]);
+
+  await call(seeded.context, 'update_event', { id, note: '改备注' });
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), [60, 1440], '没给提醒参数时不动');
+
+  await rejectsArg(seeded.context, 'update_event', { id, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  const last = await call(seeded.context, 'update_event', { id, advances: [] });
+  assert.equal(last.preview, '修改待办「交报告」：提醒 提前 60 分钟提醒、提前 1440 分钟提醒 → 不提醒');
+  assert.deepEqual(await loadEventAdvances(seeded.storage, id), []);
 });
 
 test('update_event：拒绝未知 id、调整记录、已删除条目与空标题', async () => {

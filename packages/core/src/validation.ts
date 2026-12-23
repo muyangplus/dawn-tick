@@ -1,4 +1,4 @@
-import type { Collection, Storage, StoreName } from './storage.ts';
+import { readMetaMany, type Collection, type Storage, type StoreName } from './storage.ts';
 import { MAX_PERIODS } from './timetable.ts';
 
 const EVENT_TYPES = ['exam', 'todo', 'temp', 'homework', 'lab', 'reschedule', 'holiday', 'makeup', 'workday'] as const;
@@ -223,10 +223,13 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
         push(out, store, key, 'period_end', '必须大于等于 period_start');
       }
       if (row['weeks_mask'] !== null && row['weeks_mask'] !== undefined) {
-        if (type !== 'lab') push(out, store, key, 'weeks_mask', '仅实验可设置');
+        if (type !== 'lab' && type !== 'homework') push(out, store, key, 'weeks_mask', '仅实验与作业可设置');
         else if (!isInt(row['weeks_mask']) || row['weeks_mask'] <= 0) {
           push(out, store, key, 'weeks_mask', '必须是正整数');
         }
+      }
+      if (row['done_mask'] !== undefined && (!isInt(row['done_mask']) || row['done_mask'] < 0)) {
+        push(out, store, key, 'done_mask', '必须是非负整数');
       }
       if (type === 'lab' && (!isText(row['on_date']) || !DATE_RE.test(row['on_date']))) {
         push(out, store, key, 'on_date', '实验必须给出日期');
@@ -419,7 +422,8 @@ const VALIDATED = Symbol('validated-storage');
 const GENERATION = Symbol('write-generation');
 
 /**
- * 写入代数：经 `validatedStorage` 的每次写入（put / putMany / delete / clear / writeMeta）完成后加一。
+ * 写入代数：经 `validatedStorage` 对业务表的每次写入（put / putMany / delete / clear）结束后加一。
+ * `app_meta` 不算：日志与小组件快照频繁写它，而学期数据不从那里读。
  * 读快照前记下代数，之后代数没变才说明快照仍是最新（写到一半时读到的快照会因写完加一而失效）。
  * 用来判断读出的快照是否还新；不经包装的存储返回 null，调用方应当不复用。
  */
@@ -433,12 +437,30 @@ export function isValidatedStorage(storage: Storage): boolean {
   return (storage as { [VALIDATED]?: boolean })[VALIDATED] === true;
 }
 
+/**
+ * 在 `validatedStorage` 外面再包一层时调用：带上「已校验」标记与写入代数。
+ * 不带的话读缓存会失效，写入会重复校验。
+ */
+export function inheritValidation<T extends Storage>(inner: Storage, wrapped: T): T {
+  const source = inner as { [VALIDATED]?: boolean; [GENERATION]?: { count: number } };
+  if (source[VALIDATED] !== true) return wrapped;
+  return Object.assign(wrapped, { [VALIDATED]: true, [GENERATION]: source[GENERATION] });
+}
+
 export function validatedStorage(inner: Storage): Storage {
   if (isValidatedStorage(inner)) return inner;
   const cache = new Map<StoreName, Collection<unknown>>();
   const generation = { count: 0 };
-  const bump = (): void => {
-    generation.count += 1;
+  const bump = (name: StoreName): void => {
+    if (name !== 'app_meta') generation.count += 1;
+  };
+  /** 失败时也加一：批量写入可能已落库一部分 */
+  const tracked = async (name: StoreName, write: () => Promise<void>): Promise<void> => {
+    try {
+      await write();
+    } finally {
+      bump(name);
+    }
   };
   const wrappedStorage: Storage & { [VALIDATED]: true; [GENERATION]: { count: number } } = {
     [VALIDATED]: true,
@@ -454,31 +476,25 @@ export function validatedStorage(inner: Storage): Storage {
         getAll: () => base.getAll(),
         put: async (value) => {
           await assertValid(inner, name, value as Row);
-          await base.put(value);
-          bump();
+          await tracked(name, () => base.put(value));
         },
         putMany: async (values) => {
           await assertValidBatch(inner, name, values as Row[]);
-          await base.putMany(values);
-          bump();
+          await tracked(name, () => base.putMany(values));
         },
         delete: async (key) => {
-          await base.delete(key);
-          bump();
+          await tracked(name, () => base.delete(key));
         },
         clear: async () => {
-          await base.clear();
-          bump();
+          await tracked(name, () => base.clear());
         },
       };
       cache.set(name, wrapped as Collection<unknown>);
       return wrapped;
     },
     readMeta: (key) => inner.readMeta(key),
-    writeMeta: async (key, value) => {
-      await inner.writeMeta(key, value);
-      bump();
-    },
+    readMetaMany: (keys) => readMetaMany(inner, keys),
+    writeMeta: (key, value) => inner.writeMeta(key, value),
     close: () => inner.close(),
   };
   return wrappedStorage;

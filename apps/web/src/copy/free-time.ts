@@ -1,0 +1,37 @@
+import { DELETE } from './common.ts';
+
+/** 和同学对比空闲时间。 */
+export const freeTimeCopy = {
+  open: '对比空闲时间',
+  title: '对比空闲时间',
+  description: '添加同学导出的课表分享文件，查看都没课的时段。只在本机计算',
+  addFile: '添加分享文件',
+  fileAria: '选择课表分享文件',
+  adding: '正在读取分享文件…',
+  addWhat: '添加课表',
+  addNext: '请让对方在「设备与同步 → 本地存储」用「分享课表」重新导出',
+  limit: (count: number) => `最多添加 ${count} 位同学`,
+  defaultName: (index: number) => `同学 ${index}`,
+  peersAria: '参与对比的同学',
+  includeAria: (name: string) => `计入 ${name}`,
+  nameAria: (name: string) => `${name} 的名称`,
+  removeAria: (name: string) => `删除 ${name}`,
+  removeTitle: '删除同学的课表',
+  removeDescription: (name: string) => `${DELETE(`${name}的课表`)}`,
+  removeConfirm: '删除课表',
+  saveWhat: '保存同学课表',
+  saveNext: '请稍后重试',
+  loading: '正在读取课表…',
+  loadWhat: '读取课表',
+  loadNext: '请关闭后重试',
+  noPeers: '还没有添加同学',
+  prevWeek: '上一周',
+  nextWeek: '下一周',
+  week: (week: number, range: string) => `第 ${week} 周 · ${range}`,
+  none: '没有共同空闲',
+  range: (start: string, end: string) => `${start}–${end}`,
+  day: (weekday: string, date: string) => `${weekday} ${date}`,
+  uncovered: (names: readonly string[]) => `${names.join('、')}的课表不含这一周，按没课计算`,
+  note: (start: string, end: string, minutes: number) =>
+    `只看 ${start}–${end}，不列短于 ${minutes} 分钟的空档。同学的调课、停课与实验不在分享文件里`,
+} as const;

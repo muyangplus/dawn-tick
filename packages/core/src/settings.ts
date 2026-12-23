@@ -1,6 +1,7 @@
 import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours, type QuietHours } from './quiet-hours.ts';
 import { DEFAULT_TIME_ZONE } from './time.ts';
-import type { Storage } from './storage.ts';
+import { readMetaMany, type Storage } from './storage.ts';
+import { checkGlobalShortcut } from './global-shortcut.ts';
 import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -53,6 +54,15 @@ export const MOTION_LABEL: Record<MotionMode, string> = {
   off: '关闭动效',
 };
 
+/** 主窗口字号：只放大文字，不影响悬浮窗与安卓小组件。 */
+export type FontSizeMode = 'standard' | 'large' | 'xlarge';
+export const FONT_SIZE_MODES: readonly FontSizeMode[] = ['standard', 'large', 'xlarge'];
+export const FONT_SIZE_LABEL: Record<FontSizeMode, string> = {
+  standard: '标准',
+  large: '较大',
+  xlarge: '特大',
+};
+
 export interface AppSettings {
   timeZone: string;
   autoTimeZone: boolean;
@@ -65,11 +75,19 @@ export interface AppSettings {
   themePreset: ThemePreset;
   /** 界面动效：跟随系统 / 始终播放 / 关闭 */
   motion: MotionMode;
+  /** 主窗口字号 */
+  fontSize: FontSizeMode;
   widgetBackground: WidgetBackground;
   /** 注册开机自启 */
   autoStart: boolean;
   /** 开机自启时隐藏主窗口，仅驻留托盘 */
   startHidden: boolean;
+  /** Windows 全局快捷键总开关：在其他程序里也生效 */
+  globalShortcuts: boolean;
+  /** 唤出主窗口的快捷键，格式见 `global-shortcut.ts`；空串为不用 */
+  globalShortcutShow: string;
+  /** 快速加待办的快捷键；空串为不用 */
+  globalShortcutTodo: string;
   /** 周视图里用虚线显示非本周课程 */
   showOtherWeeks: boolean;
   /** 周视图与首页时间线显示停课的课次 */
@@ -80,6 +98,16 @@ export interface AppSettings {
   classReminderMinutes: number;
   /** 勿扰时段：按星期的时段，内含的提醒顺延或跳过 */
   quietHours: QuietHours;
+  /** 每晚发一条通知，预告明天的安排（安卓与 Windows） */
+  nightlyPreview: boolean;
+  /** 每晚预告的时间（HH:MM，按显示时区） */
+  nightlyPreviewTime: string;
+  /** 上课自动静音：上课开启系统勿扰，下课恢复（安卓） */
+  classMute: boolean;
+  /** 不自动静音的课程 id */
+  classMuteExcluded: readonly string[];
+  /** 上课时显示进度通知（安卓） */
+  classProgress: boolean;
   /** 某天没有日程时提示明日预告 */
   tomorrowPreview: boolean;
   /** 显示开学倒计时 */
@@ -90,8 +118,10 @@ export interface AppSettings {
   widgetVariant: WidgetVariant;
   /** 是否接收测试版更新；null 表示未设置（beta 渠道默认开，其余默认关） */
   receiveBeta: boolean | null;
-  /** 启动后自动检查一次版本更新 */
+  /** 启动后及运行期间每天自动检查版本更新 */
   autoCheckUpdate: boolean;
+  /** 发现新版本后自动下载安装包：Windows 安装版，以及连着 Wi-Fi 的安卓 */
+  autoDownloadUpdate: boolean;
   /** 更新到新版本后弹出新版本内容 */
   releaseNotesOnUpdate: boolean;
   /** 更新下载源：自动探测 / 国内 Gitee / 国际 GitHub；旧库缺键按 auto */
@@ -148,20 +178,30 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   themePreset: 'vivid',
   motion: 'system',
+  fontSize: 'standard',
   widgetBackground: 'light',
   autoStart: false,
   startHidden: true,
+  globalShortcuts: false,
+  globalShortcutShow: 'Ctrl+Alt+K',
+  globalShortcutTodo: 'Ctrl+Alt+N',
   showOtherWeeks: true,
   showCancelled: false,
   classReminderEnabled: true,
   classReminderMinutes: 20,
   quietHours: DEFAULT_QUIET_HOURS,
+  nightlyPreview: false,
+  nightlyPreviewTime: '21:00',
+  classMute: false,
+  classMuteExcluded: [],
+  classProgress: false,
   tomorrowPreview: true,
   semesterCountdown: true,
   holidayCountdown: true,
   widgetVariant: 'bar',
   receiveBeta: null,
   autoCheckUpdate: true,
+  autoDownloadUpdate: true,
   releaseNotesOnUpdate: true,
   downloadSource: 'auto',
   githubMirror: '',
@@ -243,6 +283,42 @@ function text(key: string, trim: boolean): SettingField<string> {
   };
 }
 
+/** id 列表，存为 JSON 数组；去重，坏数据按默认值。 */
+function idList(key: string): SettingField<readonly string[]> {
+  return {
+    key,
+    parse: (raw, fallback) => {
+      try {
+        const value: unknown = raw === undefined ? null : JSON.parse(raw);
+        return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string'))] : fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    encode: (value) => JSON.stringify([...new Set(value)]),
+  };
+}
+
+const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function clock(key: string, label: string): SettingField<string> {
+  return {
+    key,
+    parse: (raw, fallback) => (raw !== undefined && CLOCK_RE.test(raw) ? raw : fallback),
+    encode: (value) => value,
+    check: (value) => (CLOCK_RE.test(value) ? null : `${label}应为 HH:MM`),
+  };
+}
+
+function globalShortcut(key: string): SettingField<string> {
+  return {
+    key,
+    parse: (raw, fallback) => (raw !== undefined && checkGlobalShortcut(raw) === null ? raw : fallback),
+    encode: (value) => value,
+    check: checkGlobalShortcut,
+  };
+}
+
 /** 全部设置项，顺序即 `SETTING_META_KEYS` 的顺序。 */
 const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> } = {
   timeZone: {
@@ -263,14 +339,23 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   theme: oneOf<ThemeMode>('theme', ['light', 'dark', 'system'], '主题'),
   themePreset: oneOf('theme_preset', THEME_PRESETS, '配色'),
   motion: oneOf('motion', MOTION_MODES, '动效'),
+  fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),
+  globalShortcuts: flag('global_shortcuts'),
+  globalShortcutShow: globalShortcut('global_shortcut_show'),
+  globalShortcutTodo: globalShortcut('global_shortcut_todo'),
   showOtherWeeks: flag('show_other_weeks'),
   showCancelled: flag('show_cancelled'),
   classReminderEnabled: flag('class_reminder_enabled'),
   classReminderMinutes: intRange('class_reminder_minutes', 1, 180, '提醒提前分钟数需要在 1 到 180 之间'),
   quietHours: { key: 'quiet_hours', parse: parseQuietHours, encode: encodeQuietHours, check: checkQuietHours },
+  nightlyPreview: flag('nightly_preview'),
+  nightlyPreviewTime: clock('nightly_preview_time', '每晚预告时间'),
+  classMute: flag('class_mute'),
+  classMuteExcluded: idList('class_mute_excluded'),
+  classProgress: flag('class_progress'),
   tomorrowPreview: flag('tomorrow_preview'),
   semesterCountdown: flag('semester_countdown'),
   holidayCountdown: flag('holiday_countdown'),
@@ -282,6 +367,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
     encode: (value) => (value === null ? null : value ? '1' : '0'),
   },
   autoCheckUpdate: flag('auto_check_update'),
+  autoDownloadUpdate: flag('auto_download_update'),
   releaseNotesOnUpdate: flag('release_notes_on_update'),
   downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
   githubMirror: {
@@ -317,15 +403,22 @@ export const SETTING_META_KEYS: readonly string[] = FIELD_ENTRIES.map(([, field]
 
 /**
  * 不进备份导出的设置键：备份文件可能被分享出去（WebDAV 密码、AI 密钥），
- * 以及只对本机有意义的项（数据库日志模式、开机自启、启动时隐藏）——带到另一台设备会改动那台的系统行为。
+ * 以及只对本机有意义的项（数据库日志模式、开机自启、启动时隐藏、全局快捷键）——带到另一台设备会改动那台的系统行为。
  */
-export const DEVICE_LOCAL_KEYS: readonly string[] = [WAL_META_KEY, 'auto_start', 'start_hidden'];
+export const DEVICE_LOCAL_KEYS: readonly string[] = [
+  WAL_META_KEY,
+  'auto_start',
+  'start_hidden',
+  'global_shortcuts',
+  'global_shortcut_show',
+  'global_shortcut_todo',
+];
 export const EXPORT_EXCLUDED_KEYS: readonly string[] = ['webdav_password', 'ai_api_key', ...DEVICE_LOCAL_KEYS];
 /** 局域网同步另外不带 WebDAV 地址与用户名、AI 地址与模型：密钥不随行，带过去只会得到一份配不全的配置。 */
 export const LAN_EXCLUDED_KEYS: readonly string[] = ['webdav_url', 'webdav_user', 'ai_base_url', 'ai_model'];
 
 export async function readSettings(storage: Storage): Promise<AppSettings> {
-  const values = await Promise.all(FIELD_ENTRIES.map(([, field]) => storage.readMeta(field.key)));
+  const values = await readMetaMany(storage, FIELD_ENTRIES.map(([, field]) => field.key));
   const settings: Record<string, unknown> = {};
   FIELD_ENTRIES.forEach(([name, field], index) => {
     settings[name] = field.parse(values[index], DEFAULT_SETTINGS[name]);

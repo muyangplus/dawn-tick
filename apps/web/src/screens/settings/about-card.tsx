@@ -1,3 +1,5 @@
+import type { AppSettings, Storage } from '@dawn-tick/core';
+import { CopyDiagnosticsButton } from '../../components/copy-diagnostics-button.tsx';
 import { ExternalLink } from '../../components/ui/external-link.tsx';
 import { HelpHint } from '../../components/ui/help-hint.tsx';
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
@@ -9,13 +11,24 @@ import { aboutCopy } from '../../copy/settings-about.ts';
 /**
  * 关于卡：帮助与反馈、应用与版本、致谢与第三方声明。
  *
- * 零状态、零回调：版本与渠道来自构建常量，依赖清单来自生成文件，卡内不需要设置读写。
+ * 版本与渠道来自构建常量，依赖清单来自生成文件；存储与设置只用于生成诊断信息。
  */
-export function AboutCard() {
+export function AboutCard({ storage, settings }: { storage: Storage; settings: AppSettings }) {
   return (
     <>
       <div className="flex flex-col gap-1" data-role="about-help">
         <span className="text-sm font-medium text-ink">{aboutCopy.helpTitle}</span>
+        <span className="flex min-h-tap flex-wrap items-center gap-2 text-xs text-muted">
+          <CopyDiagnosticsButton storage={storage} settings={settings} />
+          <ExternalLink
+            dataRole="new-issue-link"
+            className="text-primary-strong underline"
+            href="https://github.com/muyangplus/dawn-tick/issues/new/choose"
+            ariaLabel={aboutCopy.newIssueAria}
+          >
+            {aboutCopy.newIssueLink}
+          </ExternalLink>
+        </span>
         <span className="flex min-h-tap flex-wrap items-center gap-2 text-xs text-muted">
           <span>{aboutCopy.issuesLabel}</span>
           <ExternalLink

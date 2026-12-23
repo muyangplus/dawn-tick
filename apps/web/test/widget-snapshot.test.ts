@@ -183,6 +183,28 @@ test('不显示周末时一周概览的快照不含周六日课程', () => {
   assert.equal(shown.grid.length, 3);
 });
 
+test('不显示周末时一周概览仍含补课的周末', () => {
+  const grid = new Map([
+    ['2026-09-21:1', [cell]],
+    ['2026-09-26:1', [{ ...cell, name: '补课', dayOfWeek: 6, date: '2026-09-26' }]],
+    ['2026-09-27:1', [{ ...cell, name: '周日课', dayOfWeek: 7, date: '2026-09-27' }]],
+  ]);
+  const data = appData({ grid, makeupDays: new Map([['2026-09-26', 1]]) });
+  const shown = buildWidgetSnapshot(data, { ...DEFAULT_SETTINGS, hideWeekends: true }, 1).grid;
+  assert.deepEqual(shown.map((item) => [item.title, item.dayOfWeek]), [['高数', 1], ['补课', 6]]);
+
+  // 下一周按下一周自己的补课日判断
+  const nextData = appData({
+    grid: new Map([
+      ['2026-10-03:1', [{ ...cell, name: '周六课', dayOfWeek: 6, date: '2026-10-03' }]],
+      ['2026-10-04:1', [{ ...cell, name: '周日补课', dayOfWeek: 7, date: '2026-10-04' }]],
+    ]),
+    makeupDays: new Map([['2026-10-04', 2]]),
+  });
+  const next = buildWidgetSnapshot(appData(), { ...DEFAULT_SETTINGS, hideWeekends: true }, 1, nextData).nextGrid;
+  assert.deepEqual(next.map((item) => item.title), ['周日补课']);
+});
+
 test('快照携带设计令牌语义色（含卡面底色与强调色）', () => {
   const snapshot = buildWidgetSnapshot(appData(), DEFAULT_SETTINGS, 1);
   assert.deepEqual(snapshot.colors, {

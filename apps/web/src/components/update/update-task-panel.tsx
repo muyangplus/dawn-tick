@@ -27,6 +27,7 @@ const PORTABLE_HINT_READY: string = updateDialogCopy.taskHintPortableReady;
 /** 状态提示：便携版就绪时换成「退出后替换」的说法。 */
 function taskHint(task: UpdateTask): string {
   if (task.status === 'ready' && task.target?.kind === 'portable') return PORTABLE_HINT_READY;
+  if (task.status === 'ready' && task.target?.platform === 'android') return updateDialogCopy.taskHintAndroidReady;
   return TASK_HINT[task.status as Exclude<UpdateTaskStatus, 'idle'>];
 }
 
@@ -48,6 +49,7 @@ async function installTask(): Promise<void> {
 /** ready 时主按钮的文案：与弹窗口径一致，明确装的是什么。 */
 function primaryLabel(task: UpdateTask): string {
   if (task.target?.platform === 'web') return updateDialogCopy.taskPrimaryWeb;
+  if (task.target?.platform === 'android') return updateDialogCopy.taskPrimaryAndroid;
   return task.target?.kind === 'portable' ? updateDialogCopy.taskPrimaryPortable : updateDialogCopy.taskPrimaryInstall;
 }
 
@@ -102,7 +104,7 @@ export function UpdateTaskPanel() {
               {updateDialogCopy.taskContinue}
             </Button>
           )}
-          {!busy && (
+          {!busy && !canInstall && (
             <Button size="sm" variant="ghost" data-role="update-task-dismiss" onClick={dismissUpdateTask}>
               {updateDialogCopy.taskDismiss}
             </Button>

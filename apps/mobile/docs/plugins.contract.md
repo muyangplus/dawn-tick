@@ -20,9 +20,15 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/secret/SecretStorePlugin.kt`
     （AndroidKeyStore AES-GCM 实现在 `.../secret/SecretVault.kt`；Windows 对应实现在 `apps/desktop/src-tauri/src/secret_store.rs`）
   - `apps/mobile/android/app/src/main/java/com/dawntick/app/ai/AiStreamPlugin.kt`
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/quick/QuickActionsPlugin.kt`
+    （动作取值在 `.../quick/QuickActions.kt`，图标快捷方式的中转页在 `.../quick/ShortcutActivity.kt`，快捷设置磁贴在 `.../quick/QuickTiles.kt`）
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/share/ShareTargetPlugin.kt`
+    （Intent 解析在 `.../share/ShareIntent.kt`，接受的类型在 `AndroidManifest.xml` 的 intent-filter）
+  - `apps/mobile/android/app/src/main/java/com/dawntick/app/calendar/SystemCalendarPlugin.kt`
+    （日历读写在 `.../calendar/LocalCalendar.kt`）
   - 原生诊断日志：`apps/mobile/android/app/src/main/java/com/dawntick/app/diag/NativeLog.kt`
     （教务窗口、外部链接、小组件读取的失败原因都写 `filesDir/diag/native.log`；由 `SystemActions.readNativeLog` 读出）
-- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–10 节，`plugins.test.ts` 与其余插件一并对齐。
+- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–13 节，`plugins.test.ts` 与其余插件一并对齐。
 - 静态核对：`apps/web/test/plugins.test.ts` 逐项比对 `PLUGIN_METHODS`、Java/Kotlin 的 `@PluginMethod` 与本文件；本仓库用 `gradlew.bat :app:compileDebugKotlin --no-daemon` 做 Android 编译检查，真机验证在打包机上执行 `pnpm android:dev`。
 
 ## 维护规则
@@ -155,6 +161,8 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `installApk` | `path: string` | `opened: boolean`、`needsPermission?: boolean` | `path` 只接受应用缓存 / 外部私有下载目录内的绝对路径或 `file://` URI，且扩展名必须是 `.apk`；未授权「安装未知应用」时跳本应用设置页并返回 `opened: false`、`needsPermission: true`，用户授权后重试一次 |
+| `verifyApk` | `path: string`、`sha256: string` | `valid: boolean` | 重启后复核已下载的 APK；文件不在、读不出或摘要不符时 `valid: false`，不 reject |
+| `downloadNetwork` | 无 | `wifi: boolean` | 默认网络走 Wi-Fi 或有线且不经移动数据时为 `true`；读不到时为 `false` |
 
 ## 6. FileShare
 
@@ -241,6 +249,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 |---|---|
 | `class`（课前提醒） | `snooze`、`mute` |
 | `todo` / `homework` / `exam` / `lab`（日程提醒） | `snooze`、`done`、`mute` |
+| `preview`（每晚预告） | 无；不进 Windows 托盘菜单 |
 
 动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给 JS；进程重启后由前端 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），JS 负责写回 `events.done` 与维护勿扰窗口。
 
@@ -289,7 +298,85 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 | `end` | 无 | 响应读完 |
 | `error` | `message: string` | 连接或读取失败（文案取自 strings.xml，只带异常类名）；可能出现在 `status` 之前 |
 
-## 11. 变更检查清单
+## 11. QuickActions
+
+长按图标的快捷方式（`res/xml/shortcuts.xml`）与快捷设置磁贴。原生侧只传动作名，由 `apps/web/src/lib/quick-actions.ts` 接收，`App.tsx` 执行。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `QuickActions` |
+| TS 接口 | `QuickActionsPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `quick/QuickActionsPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `take` | 无 | `action?: string` | 取走待执行的动作并清空；`action` 取值 `today`（今日课表）/ `todo`（加待办）/ `scan`（扫一扫） |
+
+事件：`notifyListeners("quickAction", {})`，应用已打开时又点了快捷入口才发，不带内容，收到后调用 `take`。冷启动时不发事件，界面就绪后主动 `take` 一次。
+
+静态快捷方式由系统带 `CLEAR_TASK` 启动，因此先到 `ShortcutActivity`，再唤起 `MainActivity`；直接指向 `MainActivity` 会重建页面。
+
+## 12. ShareTarget
+
+接收其他应用分享的内容（`ACTION_SEND`），以及在文件管理器或聊天应用里用晓刻打开的文件（`ACTION_VIEW`）。原生侧只取出内容，由 `apps/web/src/lib/share-target.ts` 判断去向，`App.tsx` 执行。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `ShareTarget` |
+| TS 接口 | `ShareTargetPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `share/ShareTargetPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `take` | 无 | `type?: string`、`text?: string`、`name?: string`、`mimeType?: string`、`data?: string` | 取走待处理的分享并清空，没有时不带 `type`。`type` 为 `text` 时带 `text`；为 `file` 时带文件名、类型与 Base64 内容。超过 20 MB 或读不到时 reject |
+
+事件：`notifyListeners("shareReceived", {})`，应用已打开时又收到分享才发，不带内容，收到后调用 `take`。冷启动时不发事件，界面就绪后主动 `take` 一次。
+
+只读其他应用授权的 `content://` 地址；`file://` 与本应用自己的提供方一律忽略，防止借分享读走私有文件。一次只收一个文件，内容不落盘。
+
+## 13. SystemCalendar
+
+把当前学期的课程、实验与考试写进系统日历里单独的「晓刻」日历。写哪些内容由 `apps/web/src/lib/system-calendar.ts` 决定。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `SystemCalendar` |
+| TS 接口 | `SystemCalendarPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `calendar/SystemCalendarPlugin.kt` |
+| 权限 | `READ_CALENDAR`、`WRITE_CALENDAR`，开启时才申请 |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `access` | 无 | `state: string` | 权限状态：`granted` / `denied` / `prompt` / `prompt-with-rationale`，不弹窗 |
+| `requestAccess` | 无 | `state: string` | 没有权限时弹系统授权框，返回授权后的状态 |
+| `replaceAll` | `events: SystemCalendarEvent[]` | `added: number`、`removed: number` | 让日历与 `events` 一致；按 `key` 比对，没变的不动。没有权限或写入失败时 reject |
+| `clear` | 无 | `removed: boolean` | 删除「晓刻」日历及其中的日程 |
+
+`SystemCalendarEvent`：`key`、`title`、`start`、`end`（UTC 毫秒）、`allDay`、`timeZone`、`location`、`description`。全天日程的起止是 UTC 零点，`timeZone` 为 `UTC`。
+
+日历挂在本机账户（`ACCOUNT_TYPE_LOCAL`，账户名为包名）下，对用户只读，不随任何账号同步。以同步适配器身份写入，`key` 存在 `SYNC_DATA1`。
+
+## 14. ClassSession
+
+上课自动静音与进度通知。前端给出正在上的和未来 14 天的课次（`apps/web/src/class-sessions.ts`），原生侧存下来，在每个上下课时刻重算状态。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `ClassSession` |
+| TS 接口 | `ClassSessionPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `session/ClassSessionPlugin.kt`（开关勿扰与闹钟在 `session/ClassSessionController.kt`，通知在 `session/ClassSessionNotifier.kt`） |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `sync` | `sessions: { start: number; end: number; title: string; body: string; mute: boolean; notify: boolean }[]` | 无（resolve 空） | 整体替换；时刻是 epoch 毫秒。空数组表示关闭，正在静音时立即恢复 |
+| `policyAccess` | 无 | `granted?: boolean` | 是否有勿扰权限；已授权时顺带重算一次，正在上的课立即静音 |
+| `openPolicySettings` | 无 | `opened?: boolean` | 打开系统的勿扰权限页 |
+
+- 安卓 15 起，系统给每个应用单独的勿扰规则，下课只关闭晓刻自己的。更早的系统只有一个开关：上课时用户已开着勿扰就不接管，也不会在下课时关掉。
+- 用户在上课中途关掉勿扰后，同一次课不再打开；划掉进度通知后，内容没变就不再弹出。
+- 开机、应用更新和修改系统时间后由 `ClassSessionReceiver` 重算。
+
+## 15. 变更检查清单
 
 改插件契约时按顺序过一遍：
 

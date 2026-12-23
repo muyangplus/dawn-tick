@@ -5,6 +5,7 @@
 import {
   AiArgError,
   DOWNLOAD_SOURCE_CHOICES,
+  FONT_SIZE_MODES,
   LOG_LEVELS,
   MOTION_MODES,
   THEME_PRESETS,
@@ -58,6 +59,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   hideWeekends: bool('课表隐藏周六周日'),
   theme: choice('明暗：light 浅色 / dark 深色 / system 跟随系统', ['light', 'dark', 'system']),
   themePreset: choice('配色方案', THEME_PRESETS),
+  fontSize: choice('字号：standard 标准 / large 较大 / xlarge 特大', FONT_SIZE_MODES),
   motion: choice('界面动效：system 跟随系统 / full 始终播放 / off 关闭', MOTION_MODES),
   widgetBackground: choice('小组件背景', WIDGET_BACKGROUNDS),
   startHidden: bool('开机自启时只驻留托盘'),
@@ -69,12 +71,17 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
     description: '勿扰时段：{enabled, mode: defer 顺延 | skip 跳过, rules: [{days: [1-7], start: "HH:MM", end: "HH:MM"}]}，整体替换',
     schema: { type: 'object' },
   },
+  nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
+  nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
+  classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
+  classProgress: bool('上课时显示进度通知（安卓）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
   semesterCountdown: bool('显示开学倒计时'),
   holidayCountdown: bool('显示下一个假期倒计时'),
   widgetVariant: choice('Windows 悬浮窗样式', WIDGET_VARIANTS),
   receiveBeta: { description: '接收测试版更新；null 跟随渠道默认', schema: { type: ['boolean', 'null'] } },
-  autoCheckUpdate: bool('启动后自动检查更新'),
+  autoCheckUpdate: bool('自动检查更新：启动后一次，之后每天一次'),
+  autoDownloadUpdate: bool('自动下载更新：Windows 安装版，安卓只在 Wi-Fi 下'),
   releaseNotesOnUpdate: bool('更新后弹出新版本内容'),
   downloadSource: choice('更新下载源', DOWNLOAD_SOURCE_CHOICES),
   todoSort: choice('待办排序：start 按开始时间 / type 按类型', TODO_SORTS),
@@ -143,6 +150,7 @@ function settingValue(key: SettingKey, raw: unknown, current: AppSettings): unkn
     throw new AiArgError(`${key} 应在 ${min}-${max} 之间`);
   }
   if (key === 'timeZone' && !isValidTimeZone(raw as string)) throw new AiArgError(`无效的时区 ${String(raw)}`);
+  if (key === 'nightlyPreviewTime' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw as string)) throw new AiArgError('nightlyPreviewTime 应为 HH:MM');
   return raw;
 }
 

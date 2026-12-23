@@ -1,6 +1,6 @@
 [package]
 name = "dawn-tick-desktop"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 publish = false
 
@@ -38,6 +38,8 @@ tauri-plugin-http = { version = "2", default-features = false, features = [
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
+# 全局快捷键只在 Windows 提供
+tauri-plugin-global-shortcut = "2"
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_Security",

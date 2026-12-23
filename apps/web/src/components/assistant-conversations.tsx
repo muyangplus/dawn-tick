@@ -73,8 +73,8 @@ export function AssistantConversations({ items, activeId, onOpen, onRename, onRe
                 type="button"
                 aria-current={item.id === activeId ? 'true' : undefined}
                 className={cn(
-                  'dt-nav-item flex min-h-tap min-w-0 flex-1 items-center rounded-md px-3 text-left text-sm text-ink hover:bg-surface-muted',
-                  item.id === activeId && 'bg-surface-muted font-medium text-primary-strong',
+                  'dt-nav-item flex min-h-tap min-w-0 flex-1 items-center rounded-md px-3 text-left text-sm',
+                  item.id === activeId ? 'dt-selected' : 'text-ink hover:bg-surface-muted',
                 )}
                 onClick={() => onOpen(item.id)}
               >

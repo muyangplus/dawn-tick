@@ -12,7 +12,8 @@ import type { ReminderKind } from './reminder-actions.ts';
  *   下的 `system/SystemActionsPlugin.java`、`widget/WidgetPinPlugin.kt`、
  *   `school/SchoolWindowPlugin.kt`、`widget/WidgetRefreshPlugin.kt`、
  *   `install/ApkInstallerPlugin.kt`、`share/FileSharePlugin.kt`、`lan/LanSyncPlugin.kt`、
- *   `reminder/ReminderActionsPlugin.kt`、`secret/SecretStorePlugin.kt`、`ai/AiStreamPlugin.kt`；
+ *   `reminder/ReminderActionsPlugin.kt`、`secret/SecretStorePlugin.kt`、`ai/AiStreamPlugin.kt`、
+ *   `quick/QuickActionsPlugin.kt`、`share/ShareTargetPlugin.kt`、`calendar/SystemCalendarPlugin.kt`；
  * - 两端对照表见 `apps/mobile/docs/plugins.contract.md`。改方法名或返回字段时三处一起改
  *   （本文件、Java/Kotlin 实现、契约文档），否则 JS 侧只会静默拿到 `undefined`；
  * - `apps/web/test/plugins.test.ts` 静态核对方法名与文档，Android 编译在打包机上另跑。
@@ -30,6 +31,10 @@ export const PLUGIN_NAMES = {
   reminderActions: 'ReminderActions',
   secretStore: 'SecretStore',
   aiStream: 'AiStream',
+  quickActions: 'QuickActions',
+  classSession: 'ClassSession',
+  shareTarget: 'ShareTarget',
+  systemCalendar: 'SystemCalendar',
 } as const;
 
 /** 插件名联合类型。 */
@@ -57,12 +62,16 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.schoolWindow]: ['open', 'available'],
   [PLUGIN_NAMES.widgetPin]: ['requestPin', 'readStates'],
   [PLUGIN_NAMES.widgetRefresh]: ['refresh'],
-  [PLUGIN_NAMES.apkInstaller]: ['installApk'],
+  [PLUGIN_NAMES.apkInstaller]: ['installApk', 'verifyApk', 'downloadNetwork'],
   [PLUGIN_NAMES.fileShare]: ['shareFile', 'revealFile'],
   [PLUGIN_NAMES.lanSync]: ['start', 'stop', 'networks', 'poll', 'respond', 'scanDiscovery'],
   [PLUGIN_NAMES.reminderActions]: ['schedule', 'cancel', 'pending', 'requestPermissionInfo', 'pollActions'],
   [PLUGIN_NAMES.secretStore]: ['encrypt', 'decrypt', 'isAvailable'],
   [PLUGIN_NAMES.aiStream]: ['start', 'cancel'],
+  [PLUGIN_NAMES.quickActions]: ['take'],
+  [PLUGIN_NAMES.classSession]: ['sync', 'policyAccess', 'openPolicySettings'],
+  [PLUGIN_NAMES.shareTarget]: ['take'],
+  [PLUGIN_NAMES.systemCalendar]: ['access', 'requestAccess', 'replaceAll', 'clear'],
 } as const satisfies Record<PluginName, readonly string[]>;
 
 /** 安卓侧的原生系统动作插件（打开链接、电池优化白名单、通知状态）。 */
@@ -151,6 +160,10 @@ export interface ApkInstallerPlugin {
    * 未授权「安装未知应用」时跳本应用设置页并返回 `opened: false`、`needsPermission: true`。
    */
   installApk(options: { path: string }): Promise<{ opened?: boolean; needsPermission?: boolean }>;
+  /** 核对已下载 APK 的 SHA-256；文件不在或读不出时 `valid: false`。 */
+  verifyApk(options: { path: string; sha256: string }): Promise<{ valid: boolean }>;
+  /** 当前上网走的是不是 Wi-Fi 或有线；读不到时 `wifi: false`。 */
+  downloadNetwork(): Promise<{ wifi: boolean }>;
 }
 
 /** 安卓文件分享：分享导出文件，或打开它所在的系统文件目录。 */
@@ -219,7 +232,7 @@ export interface ReminderActionEvent {
   action: string;
   /** 课程 id 或 `events.id`；旧版本原生层可能不带 */
   targetId?: string;
-  /** `class` / `todo` / `homework` / `exam` / `lab`；旧版本原生层可能不带 */
+  /** `class` / `todo` / `homework` / `exam` / `lab` / `preview`；旧版本原生层可能不带 */
   kind?: string;
 }
 
@@ -299,6 +312,71 @@ export interface AiStreamPlugin {
   /** 断开连接；之后不再推送这个 `id` 的事件。 */
   cancel(options: { id: string }): Promise<void>;
   addListener(eventName: 'aiStream', listener: (event: AiStreamEvent) => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 快捷入口插件（Android）：图标快捷方式与快捷设置磁贴的动作。 */
+export interface QuickActionsPlugin {
+  /** 取走待执行的动作；没有时不带 `action`。取值见 `lib/quick-actions.ts`。 */
+  take(): Promise<{ action?: string }>;
+  /** 应用已打开时又点了快捷入口；事件不带内容，收到后调用 `take`。 */
+  addListener(eventName: 'quickAction', listener: () => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 一次上课：时刻为 epoch 毫秒；`mute` 到点开启勿扰，`notify` 显示进度通知。 */
+export interface ClassSessionPayload {
+  start: number;
+  end: number;
+  title: string;
+  body: string;
+  mute: boolean;
+  notify: boolean;
+}
+
+/** 上课自动静音与进度通知（Android）：原生侧到点执行，应用关闭后仍有效。 */
+export interface ClassSessionPlugin {
+  /** 整体替换已排的课次；空数组表示关闭，正在静音时立即恢复。 */
+  sync(options: { sessions: ClassSessionPayload[] }): Promise<void>;
+  /** 是否有系统的勿扰权限；刚授权时正在上的课立即静音。 */
+  policyAccess(): Promise<{ granted?: boolean }>;
+  /** 打开系统的勿扰权限页。 */
+  openPolicySettings(): Promise<{ opened?: boolean }>;
+}
+
+/** 接收分享插件（Android）：其他应用分享或用晓刻打开的文件与文字。 */
+export interface ShareTargetPlugin {
+  /**
+   * 取走待处理的分享；没有时不带 `type`。
+   * `type` 为 `text` 时带 `text`；为 `file` 时带 `name`、`mimeType` 与 Base64 的 `data`。
+   * 文件超过 20 MB 或读不到时 reject，`message` 可直接展示。
+   */
+  take(): Promise<{ type?: string; text?: string; name?: string; mimeType?: string; data?: string }>;
+  /** 应用已打开时又收到分享；事件不带内容，收到后调用 `take`。 */
+  addListener(eventName: 'shareReceived', listener: () => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 写进系统日历的一条日程；全天日程的起止是 UTC 零点。 */
+export interface SystemCalendarEvent {
+  /** 由全部内容拼成：原生侧据此判断哪些没变 */
+  key: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  timeZone: string;
+  location: string;
+  description: string;
+}
+
+/** 系统日历插件（Android）：只读写本应用建的「晓刻」日历。 */
+export interface SystemCalendarPlugin {
+  /** 日历权限状态：`granted` / `denied` / `prompt` / `prompt-with-rationale`；只读，不弹窗。 */
+  access(): Promise<{ state?: string }>;
+  /** 没有权限时弹系统授权框，返回授权后的状态。 */
+  requestAccess(): Promise<{ state?: string }>;
+  /** 让「晓刻」日历与 `events` 一致，没有日历时先建；没有权限或写入失败时 reject。 */
+  replaceAll(options: { events: readonly SystemCalendarEvent[] }): Promise<{ added?: number; removed?: number }>;
+  /** 删除「晓刻」日历；本来就没有时 `removed: false`。 */
+  clear(): Promise<{ removed?: boolean }>;
 }
 
 /**

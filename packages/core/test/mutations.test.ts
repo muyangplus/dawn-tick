@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_PERIODS,
+  REMINDER_LIMIT,
   appendTimeSlot,
   clearReschedules,
   createCourse,
@@ -18,6 +19,7 @@ import {
   listReschedules,
   replaceTimeSlots,
   setReminder,
+  setReminders,
   setSchedules,
   updateCourse,
   updateTimeSlot,
@@ -79,6 +81,83 @@ test('新建学期会把旧学期取消当前状态', async () => {
   assert.equal(rows.length, 2);
   assert.equal(rows.find((row) => row['id'] === first['id'])?.['is_active'], 0);
   assert.equal(rows.find((row) => row['id'] === second['id'])?.['is_active'], 1);
+});
+
+/** 某学期节次表里要沿用的字段。 */
+async function periodFieldsOf(storage: Storage, semesterId: unknown): Promise<unknown[]> {
+  return (await listTimeSlots(storage, String(semesterId))).map((row) => [
+    row.period_no,
+    row.start_time,
+    row.end_time,
+    row.section,
+    row.label,
+  ]);
+}
+
+const DEFAULT_PERIOD_FIELDS = DEFAULT_PERIODS.map((item) => [item.periodNo, item.startTime, item.endTime, item.section, null]);
+
+test('新建学期沿用节次表：节次、起止时间、分段与显示名都复制，来源不变', async () => {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const source = await createSemester(storage, { userId: USER_ID, name: '第一学期', startDate: START_DATE }, options);
+  const sourceId = String(source['id']);
+  await replaceTimeSlots(
+    storage,
+    sourceId,
+    [
+      { periodNo: 1, startTime: '08:20', endTime: '09:05', section: 'am', label: '早一' },
+      { periodNo: 2, startTime: '13:30', endTime: '14:15', section: 'pm' },
+      { periodNo: 3, startTime: '18:40', endTime: '19:25', section: 'night', label: '晚课' },
+    ],
+    options,
+  );
+  const before = await listTimeSlots(storage, sourceId);
+
+  const created = await createSemester(
+    storage,
+    { userId: USER_ID, name: '第二学期', startDate: '2027-02-22', timeSlotsFrom: sourceId },
+    options,
+  );
+  assert.deepEqual(await periodFieldsOf(storage, created['id']), [
+    [1, '08:20', '09:05', 'am', '早一'],
+    [2, '13:30', '14:15', 'pm', null],
+    [3, '18:40', '19:25', 'night', '晚课'],
+  ]);
+  assert.deepEqual(await listTimeSlots(storage, sourceId), before);
+
+  // 复制出来的是独立的行：改新学期不影响来源
+  const [first] = await listTimeSlots(storage, String(created['id']));
+  assert.ok(first !== undefined);
+  await updateTimeSlot(storage, first.id, { startTime: '08:00', label: '改名' }, options);
+  assert.deepEqual(await listTimeSlots(storage, sourceId), before);
+});
+
+test('新建学期沿用节次表：来源没有节次、已删除或不存在时用默认节次', async () => {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const bare = await createSemester(
+    storage,
+    { userId: USER_ID, name: '空节次', startDate: START_DATE, withDefaultTimeSlots: false },
+    options,
+  );
+  const removed = await createSemester(storage, { userId: USER_ID, name: '已删', startDate: START_DATE }, options);
+  await replaceTimeSlots(
+    storage,
+    String(removed['id']),
+    [{ periodNo: 1, startTime: '09:00', endTime: '09:45', section: 'am' }],
+    options,
+  );
+  await deleteSemesterDeep(storage, String(removed['id']), options);
+  assert.deepEqual(await periodFieldsOf(storage, bare['id']), []);
+
+  for (const timeSlotsFrom of [String(bare['id']), String(removed['id']), 'sem-missing']) {
+    const created = await createSemester(
+      storage,
+      { userId: USER_ID, name: '新学期', startDate: '2027-02-22', timeSlotsFrom },
+      options,
+    );
+    assert.deepEqual(await periodFieldsOf(storage, created['id']), DEFAULT_PERIOD_FIELDS, timeSlotsFrom);
+  }
 });
 
 test('新建学期后可立即用于周视图', async () => {
@@ -182,6 +261,126 @@ test('同一目标的提醒只保留一条', async () => {
   assert.equal(rows.length, 1);
   assert.equal(second['advance_minutes'], 30);
   assert.equal(second['dnd'], 2);
+});
+
+/** 目标 c-1 现存的提醒，按提前量排。 */
+async function courseReminders(storage: Storage): Promise<Row[]> {
+  return (await storage.collection<Row>('reminders').getAll())
+    .filter((row) => row['deleted_at'] === null && row['target_id'] === 'c-1')
+    .sort((left, right) => Number(left['advance_minutes']) - Number(right['advance_minutes']));
+}
+
+const advancesOf = (rows: readonly Row[]): unknown[] => rows.map((row) => row['advance_minutes']);
+
+async function reminderFixture(advances: readonly number[]) {
+  const storage = createStorage();
+  const options = { now: fixedClock(), id: FIXED };
+  const target = { userId: USER_ID, targetType: 'course' as const, targetId: 'c-1' };
+  await ensureUser(storage, USER_ID, '我', options);
+  await setReminders(storage, { ...target, advances }, options);
+  return { storage, options, target, before: await courseReminders(storage) };
+}
+
+test('多次提醒：重复的提前量只算一次，按由近到远返回', async () => {
+  const { storage, options, target } = await reminderFixture([]);
+  const saved = await setReminders(storage, { ...target, advances: [1440, 10, 1440, 30, 10], dnd: 2 }, options);
+  assert.deepEqual(advancesOf(saved), [10, 30, 1440]);
+  const rows = await courseReminders(storage);
+  assert.deepEqual(advancesOf(rows), [10, 30, 1440]);
+  assert.ok(rows.every((row) => row['dnd'] === 2), '其他设置写到每一次');
+});
+
+test('多次提醒：提前量没变的行不写库', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [30, 10] }, options);
+  assert.deepEqual(await courseReminders(storage), before);
+
+  await setReminders(storage, { ...target, advances: [10, 30, 60] }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(after.slice(0, 2), before, '新增一次不动已有的行');
+  assert.deepEqual(advancesOf(after), [10, 30, 60]);
+});
+
+test('多次提醒：改动的提前量改写多出来的行，不够再新增', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [5, 30, 60] }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(advancesOf(after), [5, 30, 60]);
+  assert.equal(after[0]?.['id'], before[0]?.['id'], '10 分钟那行改成 5 分钟');
+  assert.equal(after[0]?.['rev'], 1);
+  assert.deepEqual(after[1], before[1]);
+  assert.equal((await storage.collection<Row>('reminders').getAll()).length, 3);
+});
+
+test('多次提醒：提前量不变但其他设置变了，沿用原行改写', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, advances: [10, 30], skipHolidays: false }, options);
+  const after = await courseReminders(storage);
+  assert.deepEqual(after.map((row) => row['id']), before.map((row) => row['id']));
+  assert.deepEqual(after.map((row) => [row['skip_holidays'], row['rev']]), [[0, 1], [0, 1]]);
+});
+
+test('多次提醒：空数组删除该目标全部提醒，不影响其他目标', async () => {
+  const { storage, options, target } = await reminderFixture([10, 30]);
+  await setReminders(storage, { ...target, targetId: 'c-2', advances: [15] }, options);
+  await setReminders(storage, { ...target, targetType: 'event', advances: [20] }, options);
+  assert.deepEqual(await setReminders(storage, { ...target, advances: [] }, options), []);
+  const live = (await storage.collection<Row>('reminders').getAll()).filter((row) => row['deleted_at'] === null);
+  assert.deepEqual(
+    live.map((row) => [row['target_type'], row['target_id'], row['advance_minutes']]).sort(),
+    [['course', 'c-2', 15], ['event', 'c-1', 20]],
+  );
+});
+
+test('多次提醒：去重后超过上限抛 RangeError，原提醒不动', async () => {
+  const { storage, options, target, before } = await reminderFixture([10]);
+  assert.equal(REMINDER_LIMIT, 5);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options), RangeError);
+  assert.deepEqual(await courseReminders(storage), before);
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 5] }, options);
+  assert.deepEqual(advancesOf(await courseReminders(storage)), [1, 2, 3, 4, 5]);
+});
+
+test('多次提醒：合并后超过上限的可以减着存，不能再加', async () => {
+  const { storage, options, target, before } = await reminderFixture([1, 2, 3, 4, 5]);
+  // 另一台设备合并来的两条
+  for (const minutes of [6, 7]) {
+    await storage.collection<Row>('reminders').put({ ...before[0], id: `r-merged-${minutes}`, advance_minutes: minutes });
+  }
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7, 8] }, options), RangeError);
+  assert.equal((await courseReminders(storage)).length, 7, '被拦下时原提醒不动');
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7], enabled: false }, options);
+  assert.ok((await courseReminders(storage)).every((row) => row['enabled'] === 0), '次数不变可改其他设置');
+  await setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options);
+  assert.deepEqual(advancesOf(await courseReminders(storage)), [1, 2, 3, 4, 5, 6]);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6, 7] }, options), RangeError);
+  await setReminders(storage, { ...target, advances: [1, 2] }, options);
+  await assert.rejects(setReminders(storage, { ...target, advances: [1, 2, 3, 4, 5, 6] }, options), RangeError, '减到上限内后按上限算');
+});
+
+test('多次提醒：先写后删，写入失败时原提醒都还在', async () => {
+  const { storage, options, target, before } = await reminderFixture([10, 30]);
+  const broken = Object.create(storage) as Storage;
+  broken.collection = ((name: Parameters<Storage['collection']>[0]) => {
+    const inner = storage.collection<Row>(name);
+    const copy = Object.create(inner) as typeof inner;
+    copy.get = (id) => inner.get(id);
+    copy.getAll = () => inner.getAll();
+    copy.put = async (row) => {
+      if (row['deleted_at'] === null) throw new Error('写入失败');
+      await inner.put(row);
+    };
+    return copy;
+  }) as Storage['collection'];
+  await assert.rejects(setReminders(broken, { ...target, advances: [60] }, options), { message: '写入失败' });
+  assert.deepEqual(await courseReminders(storage), before);
+});
+
+test('setReminder 把已有的多次提醒收成一次', async () => {
+  const { storage, options, target, before } = await reminderFixture([5, 30, 1440]);
+  const saved = await setReminder(storage, { ...target, advanceMinutes: 30 }, options);
+  assert.equal(saved['id'], before[1]?.['id']);
+  assert.deepEqual(await courseReminders(storage), [before[1]]);
 });
 
 test('写入前校验会拦截非法值', async () => {

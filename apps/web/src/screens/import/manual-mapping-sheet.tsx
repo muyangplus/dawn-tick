@@ -89,7 +89,7 @@ export function ManualMappingSheet({
             {importMappingCopy.inspection(inspection.system.label, inspection.tables.length)}
           </span>
           <div className="max-h-56 overflow-auto rounded-md border border-line">
-            <table className="w-full text-left text-[11px]">
+            <table className="w-full text-left text-2xs">
               <tbody>
                 {(inspection.tables[0]?.rows ?? []).map((row, rowIndex) => (
                   <tr key={rowIndex} className="border-t border-line">

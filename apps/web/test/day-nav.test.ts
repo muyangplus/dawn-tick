@@ -34,6 +34,24 @@ test('翻一天：按自然日或跳过周末', () => {
   assert.equal(stepDay('2026-10-20', -1, { hideWeekends: false, range }), '2026-10-19');
 });
 
+test('不显示周末时补课日照样停留', () => {
+  // 2026-10-10 周六补课，10-11 周日照常跳过
+  const makeupDays = new Map([['2026-10-10', 4]]);
+  assert.equal(defaultDayDate('2026-10-10', true, makeupDays), '2026-10-10');
+  assert.equal(defaultDayDate('2026-10-11', true, makeupDays), '2026-10-12');
+  const options = { hideWeekends: true, range, makeupDays };
+  assert.equal(stepDay('2026-10-09', 1, options), '2026-10-10');
+  assert.equal(stepDay('2026-10-10', 1, options), '2026-10-12');
+  assert.equal(stepDay('2026-10-12', -1, options), '2026-10-10');
+  assert.equal(stepDay('2026-10-10', -1, options), '2026-10-09');
+  // 别的周末不受影响
+  assert.equal(stepDay('2026-10-16', 1, options), '2026-10-19');
+  // 学期最后一天是补课的周日：翻得到，再往后停住
+  const lastDay = { hideWeekends: true, range, makeupDays: new Set([range.last]) };
+  assert.equal(stepDay('2027-01-22', 1, lastDay), range.last);
+  assert.equal(stepDay(range.last, 1, lastDay), null);
+});
+
 test('翻到学期边界就停', () => {
   assert.equal(stepDay(range.first, -1, { hideWeekends: false, range }), null);
   assert.equal(stepDay(range.last, 1, { hideWeekends: false, range }), null);

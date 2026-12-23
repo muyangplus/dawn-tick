@@ -11,7 +11,7 @@ import { formatCountdown, formatDayCountdown, formatRemaining, formatShortCountd
 import { buildTimeline, splitTimeline } from '../src/screens/cards/timeline.ts';
 import type { AppData } from '../src/data.ts';
 import { appDataOf, eventRowOf } from './kit/app-data.ts';
-import { weeksToMask, type EventRow, type ManagedCourse, type Occurrence, type SemesterRow, type TimeSlotRow } from '@dawn-tick/core';
+import { dateWallClockToEpoch, expandRepeats, weeksToMask, type EventRow, type ManagedCourse, type Occurrence, type SemesterRow, type TimeSlotRow } from '@dawn-tick/core';
 import { semesterRow } from '@dawn-tick/core/testing';
 
 const LESSON: Occurrence = {
@@ -59,6 +59,8 @@ function makeData(overrides: Partial<AppData> = {}): AppData {
     lessonsByDate: new Map([['2026-10-13', [LESSON]]]),
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     semester: null,
     semesters: [],
     slots: [],
@@ -363,4 +365,36 @@ test('C13 只有一个时刻的关联待办：过点仍未完成，时间显示�
   const ranged = { ...todo, id: 'e-range', due_at: at + 3_600_000, end_at: at + 3_600_000 };
   const past = buildTimeline(makeData({ todos: [ranged] }), '2026-10-13', NOW_NOON).find((entry) => entry.key === 'todo-e-range');
   assert.equal(past?.autoDone, true, '有结束时间的到点仍自动完成');
+});
+
+test('时间线：有步骤的作业显示完成进度，全部勾完不自动完成作业', () => {
+  const homework = eventRowOf({ id: 'hw', type: 'homework', title: '课程论文', on_date: '2026-10-13', manual_done: 1 });
+  const step = (id: string, done: 0 | 1): EventRow => eventRowOf({ id, parent_id: 'hw', title: id, done });
+  const rowOf = (steps: EventRow[]) =>
+    buildTimeline(
+      makeData({ todos: [homework], steps: new Map(steps.length === 0 ? [] : [['hw', steps]]) }),
+      '2026-10-13',
+      Date.UTC(2026, 9, 13, 0, 0, 0),
+    ).find((item) => item.key === 'todo-hw');
+  assert.equal(rowOf([step('a', 1), step('b', 0), step('c', 0)])?.detail, '步骤 1 / 3');
+  assert.equal(rowOf([])?.detail, '');
+  const all = rowOf([step('a', 1), step('b', 1)]);
+  assert.deepEqual([all?.detail, all?.done, all?.completed], ['步骤 2 / 2', false, false]);
+});
+
+test('时间线：重复的作业与实验每周各自完成，行上带的是当天那一次', () => {
+  const semester = semesterRow({ id: 'sem-1', start_date: '2026-09-07', total_weeks: 20 }) as unknown as SemesterRow;
+  const due = dateWallClockToEpoch('2026-09-22', '20:00', 'Asia/Shanghai');
+  const repeat = { on_date: '2026-09-22', weeks_mask: weeksToMask([3, 4, 6]), as_day_of_week: 2, done_mask: weeksToMask([4]) };
+  const homework = eventRowOf({ id: 'hw', type: 'homework', title: '周报', manual_done: 1, start_at: due, due_at: due, ...repeat });
+  const lab = eventRowOf({ id: 'lab', type: 'lab', title: '实验', period_start: 3, period_end: 4, show_in_timetable: 1, ...repeat });
+  const data = makeData({ lessonsByDate: new Map(), semester, labs: [lab], todos: expandRepeats([homework], semester, 'Asia/Shanghai') });
+  const rows = (date: string) =>
+    buildTimeline(data, date, NOW_NOON).map((item) => [item.event?.id, item.event?.on_date, item.done, item.checkable]);
+  assert.deepEqual(rows('2026-09-22'), [['lab', '2026-09-22', false, true], ['hw', '2026-09-22', false, true]]);
+  assert.deepEqual(rows('2026-09-29'), [['lab', '2026-09-29', true, true], ['hw', '2026-09-29', true, true]]);
+  assert.deepEqual(rows('2026-10-06'), []);
+  assert.deepEqual(rows('2026-10-13'), [['lab', '2026-10-13', false, true], ['hw', '2026-10-13', false, true]]);
+  const late = buildTimeline(data, '2026-10-13', NOW_NOON).find((item) => item.event?.id === 'hw');
+  assert.equal(late?.endText, '20:00');
 });

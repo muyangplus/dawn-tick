@@ -141,6 +141,10 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let reminder_menu = reminders.build()?;
 
     let menu = Menu::new(app)?;
+    if let Some(version) = crate::tray::update_version() {
+        let update = MenuItem::with_id(app, crate::tray::UPDATE_ITEM, crate::copy::tray::update_to(&version), true, None::<&str>)?;
+        menu.append(&update)?;
+    }
     menu.append(&show_main)?;
     menu.append(&show_mini)?;
     menu.append(&hide_mini)?;
@@ -168,7 +172,8 @@ fn normalize_pending(items: Vec<PendingReminder>) -> Vec<PendingReminder> {
     out
 }
 
-fn refresh_tray(app: &AppHandle) -> Result<(), String> {
+/// 按当前待提醒与待更新版本重建托盘菜单。
+pub(crate) fn refresh_tray(app: &AppHandle) -> Result<(), String> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         // 托盘没建起来（或测试环境）：待提醒仍留在内存里，下次 set 再刷新
         return Ok(());

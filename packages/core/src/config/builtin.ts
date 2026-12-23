@@ -1,12 +1,15 @@
 /** 打包期内联的内置预设：加载即校验，数据不合法会立刻抛错。 */
 import timetablesJson from './timetables.json' with { type: 'json' };
 import systemsJson from './systems.json' with { type: 'json' };
+import presetSnapshotJson from './builtin-preset-snapshot.json' with { type: 'json' };
 import presetVersionJson from './preset-version.json' with { type: 'json' };
 import {
   readPresetVersion,
   readSchemaVersion,
+  validateHolidays,
   validateSystems,
   validateTimetables,
+  type HolidayYear,
   type SystemConfig,
   type TimetablePreset,
 } from './validate.ts';
@@ -48,3 +51,6 @@ export const BUILTIN_TIMETABLES: readonly TimetablePreset[] = validateTimetables
 
 /** 内置教务系统配置：同样在加载时校验。 */
 export const BUILTIN_SYSTEMS: readonly SystemConfig[] = validateSystems(SYSTEMS_DATA);
+
+/** 内置放假安排：直接取自内置快照，不另存一份。 */
+export const BUILTIN_HOLIDAYS: readonly HolidayYear[] = validateHolidays(presetSnapshotJson.sources.holidays);

@@ -36,6 +36,11 @@
         <item>周日</item>
     </string-array>
 
+    <!-- 图标快捷方式与快捷设置磁贴 -->
+    <string name="quick_today_label">今日课表</string>
+    <string name="quick_todo_label">加待办</string>
+    <string name="quick_scan_label">扫一扫</string>
+
     <!-- 教务窗口；school_import_* 注入到教务页，与 apps/desktop/src-tauri/src/import-injection.js 保持一致 -->
     <string name="school_window_title">登录教务并打开课表页</string>
     <string name="school_missing_url">缺少教务地址，请在导入页填写后重试</string>
@@ -56,6 +61,11 @@
     <string name="reminder_missing_schedule_fields">缺少 id / at / title</string>
     <string name="reminder_missing_id">缺少 id</string>
 
+    <!-- 上课自动静音与进度通知 -->
+    <string name="session_channel_name">上课进度</string>
+    <string name="session_channel_description">上课时显示剩余时间与下一节教室</string>
+    <string name="session_missing_sessions">缺少 sessions</string>
+
     <!-- 文件分享与安装 -->
     <string name="share_chooser_title">分享</string>
     <string name="share_no_app">没有可分享该文件的应用</string>
@@ -73,6 +83,15 @@
     <string name="file_unreadable">文件不可读</string>
     <string name="file_outside_allowed_roots">只允许应用缓存或下载目录内的文件</string>
     <string name="file_not_shareable">文件不在可分享的目录内</string>
+
+    <string name="share_target_too_large">文件超过 %1$d MB</string>
+    <string name="share_target_unreadable">读不到分享的文件</string>
+
+    <!-- 系统日历；calendar_no_access 与 Web system-calendar.ts 的 noAccess 一致 -->
+    <string name="calendar_name">晓刻</string>
+    <string name="calendar_no_access">没有日历权限</string>
+    <string name="calendar_write_failed">系统日历写入失败</string>
+    <string name="calendar_delete_failed">系统日历删除失败</string>
 
     <!-- 系统操作 -->
     <string name="system_link_missing">缺少链接地址</string>

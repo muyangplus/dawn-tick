@@ -2,9 +2,12 @@ import { useSyncExternalStore } from 'react';
 import type { Storage } from '@dawn-tick/core';
 import type { UpdateStatus } from '../update.ts';
 import { clearIgnoredVersion, readIgnoredVersion, writeIgnoredVersion } from '../lib/update-preferences.ts';
+import { createUpdateHost, updatePlatform } from '../lib/update-install.ts';
+import { discardStagedUpdate } from '../lib/update-staged.ts';
+import { cancelUpdateTask, isUpdateTaskBusy, updateTaskSnapshot } from '../lib/update-task.ts';
 
 /**
- * 更新弹窗的唯一数据源：启动自检与设置页「检查更新」都发布同一份 `UpdateStatus`，
+ * 更新弹窗与入口圆点的唯一数据源：自动检查只记下待更新版本，手动检查与点击圆点入口才打开弹窗；
  * 由应用根节点的 `UpdateDialog` 统一消费，避免两处各写一套弹窗与数据形状。
  *
  * 「忽略此版本」也走这里：弹窗拿不到存储，由应用壳把存储绑定进来；
@@ -22,6 +25,8 @@ export interface UpdatePrompt {
 }
 
 let current: UpdateStatus | null = null;
+/** 已发现、还没更新的版本：入口圆点据此显示，关掉弹窗后仍保留 */
+let pending: UpdateStatus | null = null;
 let boundStorage: Storage | null = null;
 let ignoredVersion: string | null = null;
 let snapshot: UpdatePrompt | null = null;
@@ -48,6 +53,7 @@ export function bindUpdatePromptStorage(value: Storage | null): void {
   if (boundStorage === value) return;
   boundStorage = value;
   if (value === null) {
+    pending = null;
     ignoredVersion = null;
     rebuild();
     return;
@@ -64,6 +70,17 @@ export function currentIgnoredVersion(): string | null {
   return ignoredVersion;
 }
 
+/** 忽略后不再保留这个版本的下载：进行中的取消，已就绪的删除。 */
+async function dropIgnoredDownload(version: string): Promise<void> {
+  const task = updateTaskSnapshot();
+  if (task.version !== version) return;
+  if (isUpdateTaskBusy(task.status)) cancelUpdateTask();
+  const platform = updatePlatform();
+  if (task.status === 'ready' && platform !== 'web' && boundStorage !== null) {
+    await discardStagedUpdate(boundStorage, createUpdateHost(platform));
+  }
+}
+
 /** 忽略弹窗里的这个版本：写 `app_meta`，关闭弹窗；下次检查不再自动提示。 */
 export async function ignorePromptedVersion(): Promise<void> {
   const status = current;
@@ -73,6 +90,7 @@ export async function ignorePromptedVersion(): Promise<void> {
   if (boundStorage !== null) await writeIgnoredVersion(boundStorage, version);
   ignoredVersion = version;
   current = null;
+  await dropIgnoredDownload(version);
   rebuild();
 }
 
@@ -90,7 +108,18 @@ export async function unignoreUpdateVersion(storage: Storage | null = boundStora
 /** 发布一份更新结果：手动检查不受忽略限制，只在严格更高时调用。 */
 export function requestUpdatePrompt(status: UpdateStatus): void {
   current = status;
+  pending = status;
   rebuild();
+}
+
+/** 自动检查发现新版本：只记下来，不打开弹窗。 */
+export function announcePendingUpdate(status: UpdateStatus): void {
+  pending = status;
+  emit();
+}
+
+export function pendingUpdateStatus(): UpdateStatus | null {
+  return pending;
 }
 
 export function closeUpdatePrompt(): void {
@@ -103,7 +132,7 @@ export function updatePromptSnapshot(): UpdatePrompt | null {
   return snapshot;
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeUpdatePrompt(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -111,13 +140,13 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useUpdatePrompt(): UpdatePrompt | null {
-  return useSyncExternalStore(subscribe, updatePromptSnapshot, updatePromptSnapshot);
+  return useSyncExternalStore(subscribeUpdatePrompt, updatePromptSnapshot, updatePromptSnapshot);
 }
 
 /** 已忽略的版本：设备页更新区据此显示「已忽略的版本 + 取消忽略」。 */
 export function useIgnoredUpdateVersion(): string | null {
   return useSyncExternalStore(
-    subscribe,
+    subscribeUpdatePrompt,
     () => ignoredVersion,
     () => ignoredVersion,
   );

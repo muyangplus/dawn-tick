@@ -21,6 +21,7 @@ export const timelineCopy = {
   rescheduled: '调课',
   movedTo: (date: string, period: string | null) => (period === null ? `改至 ${date}` : `改至 ${date} ${period}`),
   overdue: '已过期',
+  steps: (done: number, total: number) => `步骤 ${done} / ${total}`,
   emptyTitle: '这一天没有待办',
   addTodoButton: '添加待办',
   completedGroup: (count: number) => `已完成 ${COUNT('plan', count)}`,
@@ -39,6 +40,7 @@ export const timelineCopy = {
   deleteAdjustTitle: '删除调课记录',
   deleteAdjustDescription: DELETE('这次调课记录'),
   deleteEventTitle: '删除待办',
-  deleteEventDescription: (title: string) => DELETE(title, ['关联提醒']),
+  deleteEventDescription: (title: string, repeating: boolean) =>
+    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
 } as const;

@@ -78,6 +78,7 @@ export interface EventRow extends SyncColumns {
   all_day: number;
   location: string | null;
   note: string | null;
+  /** 重复条目为 1 表示全部周次已完成，按周的完成看 done_mask */
   done: number;
   /** 开启倒计时：为 1 时该条在倒计时卡片里显示剩余天数 */
   countdown: number;
@@ -92,8 +93,10 @@ export interface EventRow extends SyncColumns {
   /** 实验节次（仅 type = 'lab'） */
   period_start: number | null;
   period_end: number | null;
-  /** 实验重复周次位图（仅 type = 'lab'）；为空表示只这一次，用 on_date */
+  /** 实验与作业的重复周次位图；为空表示只这一次，用 on_date */
   weeks_mask: number | null;
+  /** 重复条目已完成的周次位图；旧数据可能没有这一列 */
+  done_mask?: number;
   /** 自定义时间（HH:MM）：非空时该条按真实时间展示，不按节次 */
   start_time: string | null;
   end_time: string | null;

@@ -18,6 +18,7 @@
  * 本模块只做「地址 + version.json 解析 → UpdateManifest」的纯转换，不发请求。
  */
 
+import { parseReleaseHistory, type ReleaseHistoryItem } from './update-notes.ts';
 import type { UpdateAsset, UpdateChannel, UpdateManifest } from '../update.ts';
 import type { DownloadSource } from './download-source.ts';
 import { preferredAndroidAbi } from './android-abi.ts';
@@ -59,6 +60,7 @@ export interface AssetsVersion {
   commit?: string;
   releasedAt?: number;
   notes?: string;
+  history?: ReleaseHistoryItem[];
   files: VersionFiles;
   checksums: string;
 }
@@ -147,6 +149,7 @@ export function parseAssetsVersion(value: unknown): VersionParseResult {
   if (commit !== undefined && typeof commit !== 'string') return { ok: false, error: appUpdateCopy.manifest.badCommit };
   const notes = record['notes'];
   if (notes !== undefined && typeof notes !== 'string') return { ok: false, error: appUpdateCopy.manifest.badNotes };
+  const history = parseReleaseHistory(record['history']);
   const tag = record['tag'];
   if (tag !== undefined && (typeof tag !== 'string' || tag.trim() === '')) {
     return { ok: false, error: appUpdateCopy.manifest.badTag };
@@ -176,6 +179,7 @@ export function parseAssetsVersion(value: unknown): VersionParseResult {
     ...(commit === undefined || commit === '' ? {} : { commit }),
     ...(releasedAt === undefined ? {} : { releasedAt }),
     ...(notes === undefined ? {} : { notes }),
+    ...(history.length === 0 ? {} : { history }),
     files,
     checksums: checksums === undefined ? CHECKSUMS_FILE : checksums.trim(),
   };
@@ -236,6 +240,7 @@ export function manifestFromAssetsVersion(
     ...(manifest.releasedAt === undefined ? {} : { releasedAt: manifest.releasedAt }),
     ...(manifest.commit === undefined ? {} : { commit: manifest.commit }),
     ...(manifest.notes === undefined ? {} : { notes: manifest.notes }),
+    ...(manifest.history === undefined ? {} : { history: manifest.history }),
     ...(Object.keys(assets).length === 0 ? {} : { assets }),
     checksumsUrl: fileUrl(manifest.checksums),
   };

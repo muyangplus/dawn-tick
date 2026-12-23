@@ -1,6 +1,7 @@
 
 mod copy;
 mod fs_commands;
+mod global_shortcut;
 mod install_kind;
 mod instance_lock;
 mod lan_discovery;
@@ -40,6 +41,7 @@ pub(crate) use autostart::*;
 pub(crate) use elevation::*;
 pub(crate) use window_geometry::*;
 
+use global_shortcut::set_global_shortcuts;
 use install_kind::windows_install_kind;
 use lan_discovery::lan_discovery_scan;
 use lan_http::lan_http_request;
@@ -50,7 +52,7 @@ use paths::reveal_path;
 use portable_update::{exit_for_update, prepare_portable_update};
 use reminder_actions::{clear_pending_reminder, set_pending_reminders};
 use secret_store::{secret_decrypt, secret_encrypt};
-use updater::run_installer;
+use updater::{check_staged_update, clear_staged_updates, run_installer};
 use widget_window::{ensure_mini, hide_widget, show_main, show_widget, widget_measure, widget_resize};
 
 /// 与 Web 端、移动端共用的建表 SQL。
@@ -73,6 +75,9 @@ pub const SCHEMA_VERSION_SQL: &str =
 /// 007：提醒最多提前 7 天（提醒表重建）。
 pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
     include_str!("../../../../packages/core/src/schema/007_reminder_advance.sql");
+/// 008：作业每周重复与按周完成（事件表重建）。
+pub const SCHEMA_WEEKLY_DONE_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/008_weekly_done.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -244,10 +249,13 @@ pub fn run() {
             prepare_portable_update,
             exit_for_update,
             tray_status,
+            set_tray_update,
             open_external_url,
             open_log_dir,
             fs_commands::save_file,
             fs_commands::stage_update,
+            check_staged_update,
+            clear_staged_updates,
             lan_sync_start,
             lan_sync_stop,
             lan_sync_poll,
@@ -261,7 +269,8 @@ pub fn run() {
             secret_decrypt,
             mcp_stdio_start,
             mcp_stdio_send,
-            mcp_stdio_stop
+            mcp_stdio_stop,
+            set_global_shortcuts
         ])
         .plugin(
             tauri_plugin_sql::Builder::default()
@@ -310,6 +319,12 @@ pub fn run() {
                             sql: SCHEMA_REMINDER_ADVANCE_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 8,
+                            description: "weekly_done",
+                            sql: SCHEMA_WEEKLY_DONE_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),
@@ -317,6 +332,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init());
+
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
     #[cfg(desktop)]
     let builder = builder

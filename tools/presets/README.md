@@ -10,7 +10,7 @@
 
 | 文件 | 内容 | 维护方式 |
 |---|---|---|
-| `builtin-preset-snapshot.json` | 预设快照原文 | 脚本写入，不手改 |
+| `builtin-preset-snapshot.json` | 预设快照原文，内置放假安排直接从这里读取 | 脚本写入，不手改 |
 | `preset-version.json` | 内置预设的版本 | 脚本写入，不手改 |
 | `timetables.json` | 内置作息 | 手动与预设仓库保持一致 |
 | `systems.json` | 内置教务系统，数组顺序是识别优先级 | 手动与预设仓库保持一致 |
@@ -27,6 +27,10 @@
 
 4. 更新 `packages/core/test/fixtures/` 中来自预设仓库的基准文件。
 5. 运行 `pnpm -C packages/core test` 与 `pnpm -C apps/web test`。
+
+## 每年更新放假安排
+
+国务院办公厅公布下一年安排后，在预设仓库新增 `presets/holidays/<年份>.json` 并发布，已安装的应用随预设更新获得。再按上面的步骤同步内置快照，供离线使用。
 
 ## 参数
 

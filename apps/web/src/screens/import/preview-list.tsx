@@ -28,7 +28,7 @@ export function PreviewList({
     <div className="flex flex-col gap-1">
       <div
         aria-hidden
-        className="hidden grid-cols-[auto_minmax(8rem,2fr)_repeat(4,minmax(0,1fr))] gap-2 px-2 pb-1 text-[11px] text-muted tablet:grid"
+        className="hidden grid-cols-[auto_minmax(8rem,2fr)_repeat(4,minmax(0,1fr))] gap-2 px-2 pb-1 text-2xs text-muted tablet:grid"
       >
         <span>{importFlowCopy.columns.pick}</span>
         <span>{importFlowCopy.columns.course}</span>
@@ -65,7 +65,7 @@ export function PreviewList({
                 {duplicate && (
                   <span
                     data-role="import-duplicate"
-                    className="w-fit rounded-full bg-danger/10 px-2 py-0.5 text-[11px] text-danger-strong"
+                    className="w-fit rounded-full bg-danger/10 px-2 py-0.5 text-2xs text-danger-strong"
                   >
                     {importFlowCopy.duplicate}
                   </span>

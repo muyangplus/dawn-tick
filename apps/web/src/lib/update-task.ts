@@ -3,6 +3,7 @@ import type { UpdateChannel, UpdateManifest } from '../update.ts';
 import type { DownloadSource } from './download-source.ts';
 import type { DownloadProgress } from './chunked-download.ts';
 import { errorMessage } from './errors.ts';
+import { logWarn } from '../log.ts';
 import {
   planUpdateDownload,
   prepareUpdateDownload,
@@ -34,6 +35,8 @@ export interface UpdateTaskTarget {
   fileName: string | null;
   /** 已落盘路径（桌面绝对路径 / Android `file://` URI）；未写盘或 Web 为 null */
   path: string | null;
+  /** 安装包的 SHA-256；重启后按它复核 */
+  sha256: string | null;
   /** 交给谁：Windows 安装程序 / Windows 便携替换 / Android 安装器 / 刷新页面 */
   installerLabel: string;
 }
@@ -146,6 +149,7 @@ function buildTarget(plan: UpdatePlan, platform: UpdatePlatform, version: string
     kind,
     fileName,
     path: null,
+    sha256: null,
     installerLabel: installerLabelOf(platform, kind),
   };
 }
@@ -184,7 +188,10 @@ function mergeState(previous: UpdateTask, state: UpdateDownloadState): UpdateTas
     error: state.error,
     needsPermission: state.needsPermission,
     message: state.message,
-    target: previous.target === null || state.path === null ? previous.target : { ...previous.target, path: state.path },
+    target:
+      previous.target === null || state.path === null
+        ? previous.target
+        : { ...previous.target, path: state.path, sha256: state.digest },
     updatedAt: Date.now(),
   };
 }
@@ -259,6 +266,63 @@ export async function startBackgroundUpdate(
     setTask(mergeState(task, final));
   }
   return task;
+}
+
+/** 上次运行时下载好的更新，由 `update-staged.ts` 复核后交回。 */
+export interface RestoredUpdate {
+  manifest: UpdateManifest;
+  source: DownloadSource | null;
+  platform: 'windows' | 'android';
+  kind: UpdateTaskTarget['kind'];
+  fileName: string;
+  path: string;
+  sha256: string;
+}
+
+/** 把留下的安装包放回「已就绪」；正在下载、或已经是同一份时不动。 */
+export function restoreUpdateTask(restored: RestoredUpdate): void {
+  if (isUpdateTaskBusy(task.status) || (task.status === 'ready' && task.target?.sha256 === restored.sha256)) return;
+  lastManifest = restored.manifest;
+  lastOptions = restored.source === null ? {} : { source: restored.source };
+  host = null;
+  setTask({
+    ...IDLE_UPDATE_TASK,
+    status: 'ready',
+    version: restored.manifest.version,
+    channel: restored.manifest.channel,
+    source: restored.source,
+    target: {
+      platform: restored.platform,
+      version: restored.manifest.version,
+      kind: restored.kind,
+      fileName: restored.fileName,
+      path: restored.path,
+      sha256: restored.sha256,
+      installerLabel: installerLabelOf(restored.platform, restored.kind),
+    },
+    message: restored.kind === 'portable' ? updateTaskCopy.portableReady : updateTaskCopy.installerReady,
+    updatedAt: Date.now(),
+  });
+}
+
+/** 当前任务对应的清单：保存已下载的更新时一起记下。 */
+export function updateTaskManifest(): UpdateManifest | null {
+  return lastManifest;
+}
+
+/** 安装会关掉应用时先跑它（例如记下当前页面）；失败不拦安装。 */
+let beforeExit: (() => Promise<void>) | null = null;
+
+export function setBeforeUpdateExit(run: (() => Promise<void>) | null): void {
+  beforeExit = run;
+}
+
+async function runBeforeExit(): Promise<void> {
+  try {
+    await beforeExit?.();
+  } catch (cause: unknown) {
+    logWarn('update', '更新退出前的保存失败', { message: errorMessage(cause) });
+  }
 }
 
 /** 一键更新的进度回调：下载完成、准备交给安装链路时通知界面显示「正在安装」。 */
@@ -336,6 +400,7 @@ export async function installUpdateTask(): Promise<void> {
       if (installer.installPortable === undefined || installer.exitForUpdate === undefined) {
         throw new Error(updateTaskCopy.portableUnsupported);
       }
+      await runBeforeExit();
       await installer.installPortable(target.path);
       if (task !== current) return;
       // 先置成已安装，界面立即禁用「安装」并显示退出提示；随后退出由替换脚本接手
@@ -359,6 +424,7 @@ export async function installUpdateTask(): Promise<void> {
       }
       return;
     }
+    if (target.platform === 'windows') await runBeforeExit();
     const outcome = await installer.install(target.path);
     if (task !== current) return;
     if (outcome.needsPermission) {
@@ -375,14 +441,24 @@ export async function installUpdateTask(): Promise<void> {
       ...current,
       status: 'ready',
       installed: true,
-      message: updateTaskCopy.installerLaunched,
+      message: target.platform === 'windows' ? updateTaskCopy.installerRestarting : updateTaskCopy.installerLaunched,
       updatedAt: Date.now(),
     });
+    if (target.platform === 'windows') await exitForInstaller(installer);
   } catch (cause: unknown) {
     if (task !== current) return;
     setTask({ ...current, status: 'failed', error: errorMessage(cause, updateTaskCopy.launchFailed), updatedAt: Date.now() });
   } finally {
     installing = false;
+  }
+}
+
+/** 安装程序已启动：主动退出，让它替换文件后重新打开。退不掉时由安装程序结束进程。 */
+export async function exitForInstaller(installer: UpdateDownloadHost): Promise<void> {
+  try {
+    await installer.exitForUpdate?.();
+  } catch (cause: unknown) {
+    logWarn('update', '启动安装程序后退出失败', { message: errorMessage(cause) });
   }
 }
 

@@ -158,13 +158,16 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex min-h-tap cursor-pointer select-none items-center rounded-sm px-3 text-sm text-ink outline-none',
-        'data-[highlighted]:bg-surface-muted data-[state=checked]:text-primary-strong',
+        'relative flex min-h-tap cursor-pointer select-none items-center justify-between gap-3 rounded-sm px-3 text-sm text-ink outline-none',
+        'data-[highlighted]:bg-surface-muted data-[state=checked]:font-semibold data-[state=checked]:text-primary-strong',
         className,
       )}
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemIndicator>
+        <Check className="size-4" aria-hidden />
+      </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
 }

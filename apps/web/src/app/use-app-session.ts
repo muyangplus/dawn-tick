@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
+import { supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
@@ -15,6 +16,7 @@ import {
 import { clampDayDate, clampWindowStart, dayRangeOf, defaultDayDate, stepDay, stepWindow } from '../lib/day-nav.ts';
 import { fail } from '../lib/fail.ts';
 import { logDebug, logError, logInfo, logWarn } from '../log.ts';
+import { refreshSystemCalendar, systemCalendarAvailable } from '../lib/system-calendar.ts';
 import { notifyWidgetWindows, writeWidgetSnapshot } from '../widget-snapshot.ts';
 import { registerPendingRestart } from '../pending-restart.ts';
 import { applyTheme } from '../theme.ts';
@@ -37,7 +39,7 @@ async function currentWeekData(storage: Storage, settings: AppSettings, loaded: 
   const sunday = addDays(monday, 6);
   const covered = loaded.windowDates.includes(monday) && loaded.windowDates.includes(sunday);
   if (covered) return loaded;
-  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday });
+  return loadAppData(storage, { ...settings, viewDays: 7 }, { windowStart: monday, reuseSnapshot: true });
 }
 
 /** 下一周的整周数据：几天不打开应用、过了周日，小组件的一周概览仍有课可显示。 */
@@ -151,6 +153,7 @@ export function useAppSession(): AppSession {
     enabled: settings.classReminderEnabled,
     minutes: settings.classReminderMinutes,
     quietHours: settings.quietHours,
+    ...(settings.nightlyPreview && supportsNightlyPreview() ? { nightlyPreviewTime: settings.nightlyPreviewTime } : {}),
   });
 
   /** 每次载入的序号：连点翻页、改设置与窗口 effect 交错时，只采用最后一次发起的结果 */
@@ -185,8 +188,9 @@ export function useAppSession(): AppSession {
         todos: next.todos.length,
         exams: next.exams.length,
       });
-      // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；临时回退库只读，不写快照
-      if (!explicit && !isFallbackStorage(target)) {
+      // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；停在别的周改数据时照常更新。
+      // 临时回退库只读，不写快照
+      if (!reuseSnapshot && !isFallbackStorage(target)) {
         await writeWidgetSnapshot(
           target,
           await currentWeekData(target, current, next),
@@ -194,6 +198,8 @@ export function useAppSession(): AppSession {
           await nextWeekData(target, current, next),
         );
         await notifyWidgetWindows();
+        // 不等它写完：系统日历慢也不拖住界面
+        if (systemCalendarAvailable()) void refreshSystemCalendar(target, next.semester?.id ?? null);
       }
       return next;
     },
@@ -245,7 +251,7 @@ export function useAppSession(): AppSession {
   // 查看窗口变化后重载：windowStart=null 表示「用默认起点」，要拿默认起点跟已加载的窗口起点比
   useEffect(() => {
     if (storage === null || data === null || data.semester === null) return;
-    const wanted = clampWindowStart(windowStart ?? defaultWindowStart(data.today, settings), dayRangeOf(data.semester));
+    const wanted = clampWindowStart(windowStart ?? defaultWindowStart(data.today, settings, data.makeupDays), dayRangeOf(data.semester));
     if (wanted === data.windowStart) return;
     // 只是翻页：库没写过就复用上次读出的学期数据
     void reload(storage, settings, wanted, true);
@@ -371,8 +377,12 @@ export function useAppSession(): AppSession {
     (delta: -1 | 1) => {
       if (data === null || data.semester === null) return;
       const range = dayRangeOf(data.semester);
-      const current = clampDayDate(dayDate ?? defaultDayDate(data.today, settings.hideWeekends), range);
-      const next = stepDay(current, delta, { hideWeekends: settings.hideWeekends, range });
+      const current = clampDayDate(dayDate ?? defaultDayDate(data.today, settings.hideWeekends, data.makeupDays), range);
+      const next = stepDay(current, delta, {
+        hideWeekends: settings.hideWeekends,
+        range,
+        makeupDays: data.makeupDays,
+      });
       if (next !== null) setDayDate(next);
     },
     [data, dayDate, settings.hideWeekends],

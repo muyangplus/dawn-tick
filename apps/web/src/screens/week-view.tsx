@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { dayOfWeek as nextDayOfWeek, WEEKDAY_LABELS, weekOfDate } from '@dawn-tick/core';
+import { dayOfWeek as nextDayOfWeek, WEEKDAY_LABELS, weekOfDate, type FontSizeMode } from '@dawn-tick/core';
 import { lessonShown, type AppData, type LessonCell } from '../data.ts';
+import { FONT_SCALE } from '../design/tokens.ts';
 import { NowIndicator } from '../components/now-indicator.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatMonthDayRange } from '../lib/dates.ts';
@@ -43,6 +44,8 @@ export interface WeekViewProps {
   onImport: () => void;
   /** 移动端文案分支 */
   compact: boolean;
+  /** 字号设置：行高范围随它放大 */
+  fontSize?: FontSizeMode;
 }
 
 export function WeekView({
@@ -56,12 +59,13 @@ export function WeekView({
   onNextWindow,
   onImport,
   compact,
+  fontSize = 'standard',
 }: WeekViewProps) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const touchStart = useRef<TouchPoint | null>(null);
   const columns = useRef(new Map<string, HTMLElement>());
   const sectionRef = useRef<HTMLElement | null>(null);
-  const rowHeight = useRowHeight(sectionRef, data);
+  const rowHeight = useRowHeight(sectionRef, data, FONT_SCALE[fontSize]);
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 30_000);

@@ -5,6 +5,7 @@ import { SETTINGS_GROUP_IDS } from '../src/screens/settings-group-summaries.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
 import { devicesCopy } from '../src/copy/sync-devices.ts';
 import { installDesktop } from './kit/mcp.ts';
+import { installCapacitorPlatform } from './kit/platform.ts';
 
 /** 设备页的分组：id 与标题 */
 const DEVICE_GROUPS: ReadonlyArray<{ id: string; title: string }> = [
@@ -32,6 +33,11 @@ test('两页的设置都能搜到，写明所在位置', () => {
   const [backup] = searchSettings('导出备份');
   assert.deepEqual([backup?.page, backup?.group], ['devices', 'storage']);
   assert.ok(backup?.where.includes('设备与同步'));
+});
+
+test('「复制诊断信息」能搜到，指向诊断与维护', () => {
+  assert.ok(places(searchSettings('复制诊断信息')).includes('devices/maintenance/复制诊断信息'));
+  assert.ok(places(searchSettings('诊断信息')).includes('devices/maintenance/复制诊断信息'));
 });
 
 test('分组标题对上时列出分组本身，不带具体项', () => {
@@ -68,6 +74,35 @@ test('当前平台没有的设置不列出', () => {
   const restore = installDesktop();
   try {
     assert.ok(places(searchSettings('开机')).some((place) => place.startsWith('settings/appearance/')));
+  } finally {
+    restore();
+  }
+});
+
+test('每晚预告只在安卓与 Windows 能搜到', () => {
+  assert.deepEqual(searchSettings('每晚预告'), []);
+  for (const install of [installDesktop, installCapacitorPlatform]) {
+    const restore = install();
+    try {
+      assert.deepEqual(places(searchSettings('每晚预告')), ['settings/reminders/每晚预告明天安排'], install.name);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('上课自动静音与进度通知只在安卓能搜到', () => {
+  const words = ['上课自动静音', '上课进度通知'];
+  for (const word of words) assert.deepEqual(searchSettings(word), [], word);
+  const restoreDesktop = installDesktop();
+  try {
+    for (const word of words) assert.deepEqual(searchSettings(word), [], word);
+  } finally {
+    restoreDesktop();
+  }
+  const restore = installCapacitorPlatform();
+  try {
+    for (const word of words) assert.deepEqual(places(searchSettings(word)), [`settings/reminders/${word}`], word);
   } finally {
     restore();
   }

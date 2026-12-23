@@ -4,6 +4,8 @@ import {
   DEFAULT_SETTINGS,
   DOWNLOAD_SOURCE_CHOICES,
   EXPORT_EXCLUDED_KEYS,
+  FONT_SIZE_LABEL,
+  FONT_SIZE_MODES,
   LAN_EXCLUDED_KEYS,
   SETTING_META_KEYS,
   VIEW_DAY_OPTIONS,
@@ -13,6 +15,7 @@ import {
   readSettings,
   writeSettings,
 } from '../src/settings.ts';
+import { MemoryStorage, type Storage } from '../src/storage.ts';
 import { createStorage } from './kit/index.ts';
 
 test('周视图天数可选 1–7 天', async () => {
@@ -196,6 +199,30 @@ test('主题、配色与动效写入前校验取值', async () => {
   assert.deepEqual([next.theme, next.themePreset, next.motion], ['dark', 'mono', 'off']);
 });
 
+test('字号默认标准，三档都可保存并读回', async () => {
+  assert.deepEqual([...FONT_SIZE_MODES], ['standard', 'large', 'xlarge']);
+  assert.deepEqual(FONT_SIZE_MODES.map((mode) => FONT_SIZE_LABEL[mode]), ['标准', '较大', '特大']);
+  assert.ok(SETTING_META_KEYS.includes('font_size'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).fontSize, 'standard');
+  assert.equal(await storage.readMeta('font_size'), undefined, '读取默认值不写库');
+  for (const mode of [...FONT_SIZE_MODES].reverse()) {
+    assert.equal((await writeSettings(storage, { fontSize: mode })).fontSize, mode);
+    assert.equal(await storage.readMeta('font_size'), mode);
+    assert.equal((await readSettings(storage)).fontSize, mode);
+  }
+});
+
+test('字号非法值拒写，库里写坏时回退标准', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { fontSize: 'large' });
+  await assert.rejects(writeSettings(storage, { fontSize: 'huge' as never }), /字号/);
+  assert.equal(await storage.readMeta('font_size'), 'large', '非法值不落库');
+
+  await storage.writeMeta('font_size', 'huge');
+  assert.equal((await readSettings(storage)).fontSize, 'standard');
+});
+
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {
   const storage = createStorage();
   assert.equal((await readSettings(storage)).receiveBeta, null);
@@ -236,4 +263,88 @@ test('AI 密钥不进导出，地址与模型不随局域网同步', () => {
   assert.equal(EXPORT_EXCLUDED_KEYS.includes('ai_model'), false, '模型随备份走');
   assert.ok(LAN_EXCLUDED_KEYS.includes('ai_base_url'));
   assert.ok(LAN_EXCLUDED_KEYS.includes('ai_model'));
+});
+
+test('自动下载更新默认开，关闭后持久化', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).autoDownloadUpdate, true);
+  await writeSettings(storage, { autoDownloadUpdate: false });
+  assert.equal(await storage.readMeta('auto_download_update'), '0');
+  const settings = await readSettings(storage);
+  assert.equal(settings.autoDownloadUpdate, false);
+  assert.equal(settings.autoCheckUpdate, true);
+});
+
+test('读设置只批量读一次；存储不支持批量时逐个读，结果相同', async () => {
+  const plain = new MemoryStorage();
+  await writeSettings(plain, { viewDays: 3, theme: 'dark' });
+  const batches: Array<readonly string[]> = [];
+  const batched: Storage = Object.assign(Object.create(plain) as Storage, {
+    readMeta: () => assert.fail('不应逐个读'),
+    readMetaMany: async (keys: readonly string[]) => {
+      batches.push(keys);
+      return Promise.all(keys.map((key) => plain.readMeta(key)));
+    },
+  });
+
+  const settings = await readSettings(batched);
+  assert.equal(batches.length, 1);
+  assert.equal(settings.viewDays, 3);
+  assert.equal(settings.theme, 'dark');
+  assert.deepEqual(await readSettings(plain), settings);
+});
+
+test('每晚预告默认关、21:00，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.nightlyPreview, defaults.nightlyPreviewTime], [false, '21:00']);
+  await writeSettings(storage, { nightlyPreview: true, nightlyPreviewTime: '23:59' });
+  assert.equal(await storage.readMeta('nightly_preview'), '1');
+  assert.equal(await storage.readMeta('nightly_preview_time'), '23:59');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.nightlyPreview, saved.nightlyPreviewTime], [true, '23:59']);
+  for (const key of ['nightly_preview', 'nightly_preview_time']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('每晚预告时间只收 HH:MM，库里的非法值按默认读', async () => {
+  const storage = createStorage();
+  for (const time of ['24:00', '21:60', '9:00', '21:00:00', ' 21:00', '']) {
+    await assert.rejects(writeSettings(storage, { nightlyPreviewTime: time }), /每晚预告时间应为 HH:MM/, time);
+  }
+  assert.equal(await storage.readMeta('nightly_preview_time'), undefined);
+  await writeSettings(storage, { nightlyPreviewTime: '00:00' });
+  assert.equal((await readSettings(storage)).nightlyPreviewTime, '00:00');
+  await storage.writeMeta('nightly_preview_time', '25:00');
+  assert.equal((await readSettings(storage)).nightlyPreviewTime, '21:00');
+});
+
+test('上课静音与进度默认关、名单为空，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.classMute, defaults.classMuteExcluded, defaults.classProgress], [false, [], false]);
+  await writeSettings(storage, { classMute: true, classMuteExcluded: ['c1', 'c2', 'c1'], classProgress: true });
+  assert.equal(await storage.readMeta('class_mute'), '1');
+  assert.equal(await storage.readMeta('class_mute_excluded'), '["c1","c2"]');
+  assert.equal(await storage.readMeta('class_progress'), '1');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.classMute, saved.classMuteExcluded, saved.classProgress], [true, ['c1', 'c2'], true]);
+  await writeSettings(storage, { classMuteExcluded: [] });
+  assert.deepEqual((await readSettings(storage)).classMuteExcluded, []);
+  for (const key of ['class_mute', 'class_mute_excluded', 'class_progress']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('不静音的课程名单：坏数据按空读，混入的非文本项去掉', async () => {
+  const storage = createStorage();
+  for (const raw of ['', '不是 JSON', 'null', '{"a":1}', '"c1"', '[1,null]']) {
+    await storage.writeMeta('class_mute_excluded', raw);
+    assert.deepEqual((await readSettings(storage)).classMuteExcluded, [], raw);
+  }
+  await storage.writeMeta('class_mute_excluded', '["c1",2,"c1",null,"c2"]');
+  assert.deepEqual((await readSettings(storage)).classMuteExcluded, ['c1', 'c2']);
 });

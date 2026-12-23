@@ -117,7 +117,7 @@ export function StorageFallbackBanner({ onRetry, onOpenLogs }: StorageFallbackBa
       </p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="rounded-full bg-warning/10 px-2 py-0.5 font-medium">{STORAGE_FALLBACK_BADGE}</span>
-        <span className="text-[11px]">{STORAGE_READ_ONLY_MESSAGE}</span>
+        <span className="text-2xs">{STORAGE_READ_ONLY_MESSAGE}</span>
         <span className="ml-auto flex gap-2">
           <Button size="sm" variant="secondary" onClick={onRetry}>
             {appShellCopy.errorScreen.retryButton}

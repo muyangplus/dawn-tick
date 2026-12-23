@@ -18,6 +18,7 @@ import {
   resolveTimeZone,
   weekOfDate,
   weekStart,
+  zoneOffsetMs,
 } from '../src/time.ts';
 
 test('上海时区墙钟转 UTC epoch 毫秒', () => {
@@ -73,6 +74,22 @@ test('周末与工作日翻页', () => {
   assert.equal(previousWorkday('2026-10-18'), '2026-10-16');
 });
 
+test('工作日翻页：补课的周末不跳过', () => {
+  // 2026-10-10 周六、10-11 周日
+  const saturday = new Set(['2026-10-10']);
+  assert.equal(nextWorkday('2026-10-10', saturday), '2026-10-10');
+  assert.equal(nextWorkday('2026-10-11', saturday), '2026-10-12');
+  assert.equal(previousWorkday('2026-10-11', saturday), '2026-10-10');
+  // Map 也能直接传入；周六不补课时落到补课的周日
+  const sunday = new Map([['2026-10-11', 3]]);
+  assert.equal(nextWorkday('2026-10-10', sunday), '2026-10-11');
+  assert.equal(previousWorkday('2026-10-11', sunday), '2026-10-11');
+  assert.equal(previousWorkday('2026-10-10', sunday), '2026-10-09');
+  // 工作日原样返回，空集合与不传一样
+  assert.equal(nextWorkday('2026-10-09', saturday), '2026-10-09');
+  assert.equal(nextWorkday('2026-10-10', new Set()), '2026-10-12');
+});
+
 test('非法输入被拒绝', () => {
   assert.throws(() => dateWallClockToEpoch('2026/09/21', '08:00', 'Asia/Shanghai'));
   assert.throws(() => dateWallClockToEpoch('2026-09-21', '8:00', 'Asia/Shanghai'));
@@ -99,4 +116,49 @@ test('夏令时跳过的不存在时刻向后顺延，重复时刻取较早一�
   assert.equal(formatDateTime(gap, zone), '2026-03-08 03:30');
   const repeated = epochFromParts({ year: 2026, month: 11, day: 1, hour: 1, minute: 30, second: 0 }, zone);
   assert.equal(new Date(repeated).toISOString(), '2026-11-01T05:30:00.000Z');
+});
+
+/** 对照值：直接取 Intl 给出的偏移文本，不经过 time.ts。 */
+function intlOffsetMs(epochMs: number, timeZone: string): number {
+  const text = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    .formatToParts(epochMs)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const matched = /^GMT(?:([+-])(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text ?? '');
+  assert.ok(matched !== null, `无法识别的偏移：${text}`);
+  const [, sign, hours = '0', minutes = '0', seconds = '0'] = matched;
+  const total = (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
+  return sign === '-' ? -total : total;
+}
+
+/** 时区偏移发生变化的时刻，都核对过确实在这一毫秒变化。 */
+const OFFSET_CHANGES: Array<[string, number]> = [
+  ['America/New_York', Date.UTC(2026, 2, 8, 7, 0)],
+  ['America/New_York', Date.UTC(2026, 10, 1, 6, 0)],
+  ['America/St_Johns', Date.UTC(2006, 3, 2, 3, 31)],
+  ['America/St_Johns', Date.UTC(2006, 9, 29, 2, 31)],
+  ['Asia/Gaza', Date.UTC(2011, 2, 31, 22, 1)],
+  ['Antarctica/Casey', Date.UTC(2020, 9, 3, 16, 1)],
+  // 1973 年以前：利比里亚在 UTC 00:44:30 变化，不在整分钟
+  ['Africa/Monrovia', Date.UTC(1972, 0, 7, 0, 44, 30)],
+];
+
+test('时区偏移在变化前后都与 Intl 一致', () => {
+  for (const [timeZone, change] of OFFSET_CHANGES) {
+    assert.notEqual(intlOffsetMs(change - 1, timeZone), intlOffsetMs(change, timeZone), `${timeZone} 样本应是变化时刻`);
+    const samples = [change - 1, change, change - 1000, change + 1000];
+    for (let minute = -90; minute <= 90; minute += 1) samples.push(change + minute * 60_000);
+    // 第二轮命中缓存
+    for (const epoch of [...samples, ...samples.reverse()]) {
+      assert.equal(zoneOffsetMs(epoch, timeZone), intlOffsetMs(epoch, timeZone), `${timeZone} ${epoch}`);
+    }
+  }
+});
+
+test('1970 年以前与非整秒时刻的偏移与 Intl 一致', () => {
+  const samples = [-1, -1500, 0, Date.UTC(1940, 6, 1), Date.UTC(1900, 0, 1), Date.UTC(1973, 0, 1) - 1, Date.UTC(1973, 0, 1), 1_790_000_000_123];
+  for (const timeZone of ['Asia/Shanghai', 'America/New_York', 'Africa/Monrovia', 'UTC']) {
+    for (const epoch of samples) {
+      assert.equal(zoneOffsetMs(epoch, timeZone), intlOffsetMs(epoch, timeZone), `${timeZone} ${epoch}`);
+    }
+  }
 });

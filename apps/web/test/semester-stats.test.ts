@@ -82,10 +82,10 @@ function makeData(input: DataInput = {}): AppData {
     timeZone: TIME_ZONE, today, todayOfWeek: dayOfWeek(today),
     week: 0, viewWeek: 0, weekStartDate: '', windowStart: '', windowDates: [], windowSpansWeeks: false,
     hasLessons: lessonsByDate.size > 0, courses: input.courses ?? [], lessonsByDate,
-    holidayLabels: new Map(input.holidays ?? []), workdayDates: [],
+    holidayLabels: new Map(input.holidays ?? []), workdayDates: [], makeupDays: new Map(), undecidedWorkdays: [],
     semester: input.semester === undefined ? sem() : input.semester, semesters: [], slots: [], grid: new Map(),
     todayLessons: [], todoSort: 'start', showCancelled: false, tomorrowLessons: [], currentLesson: undefined, nextLesson: undefined,
-    exams: input.exams ?? [], todos: input.todos ?? [], labs: [], countdowns: [], reschedules: input.reschedules ?? [],
+    exams: input.exams ?? [], todos: input.todos ?? [], labs: [], countdowns: [], steps: new Map(), repeats: new Map(), reschedules: input.reschedules ?? [],
   };
 }
 

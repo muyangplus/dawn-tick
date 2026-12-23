@@ -3,8 +3,13 @@ import { importFlowCopy } from '../../copy/import-flow.ts';
 
 /** 导入渠道：三个入口各自回答「适合谁、产出什么」，步骤 2 只负责该渠道的取材。 */
 export type ImportChannel = 'paste' | 'window' | 'manual';
-/** 渠道 ① 的两种取材方式：粘贴网页文本，或选择表格/日历文件 */
-export type PasteSource = 'page' | 'file';
+/** 渠道 ① 的取材方式：粘贴网页文本、选择表格/日历文件，或识别截图 */
+export type PasteSource = 'page' | 'file' | 'image';
+/** 打开导入流程时直接读取的文件：课表文件或课表截图 */
+export interface ImportFileSeed {
+  source: 'file' | 'image';
+  file: File;
+}
 /** 四步固定顺序：选方式 → 取课表 → 预览 → 完成 */
 export type ImportStep = 1 | 2 | 3 | 4;
 /** 失败来源决定错误块挂在哪个操作旁：识别挨着粘贴框，映射挨着映射按钮，文件挨着选文件。 */

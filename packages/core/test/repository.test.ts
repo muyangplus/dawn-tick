@@ -11,8 +11,8 @@ import {
   weekView,
 } from '../src/repository.ts';
 import { createCourse, createReschedule, createSchedule, createSemester } from '../src/mutations.ts';
-import type { Storage } from '../src/storage.ts';
-import type { EventRow } from '../src/types.ts';
+import { MemoryStorage, type MetaRow, type Storage } from '../src/storage.ts';
+import type { EventRow, UserRow } from '../src/types.ts';
 import { validatedStorage, writeGeneration } from '../src/validation.ts';
 import {
   NOW,
@@ -23,6 +23,7 @@ import {
   eventRow,
   scheduleRow,
   seedStorage,
+  userRow,
   weekRange,
 } from './kit/index.ts';
 
@@ -168,14 +169,46 @@ test('学期快照一次读齐，展开输入与逐表读取一致，并带上�
   assert.ok(input.dayKinds?.some((row) => row.source === 'builtin'), '带内置节假日');
 });
 
-test('写入代数随每次写入递增，未包装的存储返回 null', async () => {
+test('写入代数只随业务表写入递增，未包装的存储返回 null', async () => {
   const raw = createStorage();
   assert.equal(writeGeneration(raw), null);
   const storage = validatedStorage(raw);
-  const before = writeGeneration(storage) ?? -1;
+  const start = writeGeneration(storage) ?? -1;
+
+  const meta = storage.collection<MetaRow>('app_meta');
   await storage.writeMeta('k', 'v');
-  await storage.collection('users').put({ id: 'u-x', nickname: 'x', created_at: 1, updated_at: 1, deleted_at: null, rev: 0, dirty: 0 });
-  assert.equal(writeGeneration(storage), before + 2);
+  await meta.putMany([{ key: 'a', value: '1' }]);
+  await meta.delete('a');
+  assert.equal(writeGeneration(storage), start, '元数据写入不算');
+
+  const users = storage.collection<UserRow>('users');
+  const steps: Array<[string, () => Promise<void>]> = [
+    ['put', () => users.put(userRow())],
+    ['putMany', () => users.putMany([userRow({ id: 'u2' })])],
+    ['delete', () => users.delete('u2')],
+    ['clear', () => users.clear()],
+  ];
+  for (const [index, [name, write]] of steps.entries()) {
+    await write();
+    assert.equal(writeGeneration(storage), start + index + 1, name);
+  }
+});
+
+test('底层写入失败时写入代数也递增', async () => {
+  const broken = new MemoryStorage();
+  const refuse = async (): Promise<never> => {
+    throw new Error('磁盘已满');
+  };
+  Object.assign(broken.collection('users'), { put: refuse, putMany: refuse, delete: refuse, clear: refuse });
+  const storage = validatedStorage(broken);
+  const users = storage.collection<UserRow>('users');
+  const start = writeGeneration(storage) ?? -1;
+
+  await assert.rejects(users.put(userRow()), /磁盘已满/);
+  await assert.rejects(users.putMany([userRow()]), /磁盘已满/);
+  await assert.rejects(users.delete(USER_ID), /磁盘已满/);
+  await assert.rejects(users.clear(), /磁盘已满/);
+  assert.equal(writeGeneration(storage), start + 4);
 });
 
 async function seededForSnapshot(): Promise<{ storage: Storage; semesterId: string }> {

@@ -2,16 +2,14 @@ import { useEffect, useState } from 'react';
 import {
   DOWNLOAD_SOURCE_CHOICE_LABEL,
   DOWNLOAD_SOURCE_CHOICES,
-  checkGithubMirror,
   type AppSettings,
   type DownloadSourceChoice,
   type Storage,
 } from '@dawn-tick/core';
 import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
-import { useTextDraft } from '../../lib/use-text-draft.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { canRollbackToStable } from '../../lib/update-preferences.ts';
-import { updatePlatform } from '../../lib/update-install.ts';
+import { updatePlatform, useDetectedWindowsInstallKind } from '../../lib/update-install.ts';
 import { resolveReceiveBeta } from '../../update.ts';
 import { useIgnoredUpdateVersion, unignoreUpdateVersion } from '../../components/update-prompt.ts';
 import { UpdateInstallKindLine } from '../../components/update/update-install-kind.tsx';
@@ -26,11 +24,14 @@ import {
   SwitchField,
 } from '../../components/ui/controls.tsx';
 import { ExternalLink } from '../../components/ui/external-link.tsx';
-import { Field, Input } from '../../components/ui/input.tsx';
+import { Field } from '../../components/ui/input.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
+import { GithubMirrorField } from './github-mirror-field.tsx';
 import { RollbackDialog } from './update-rollback.tsx';
 import type { UpdateCheckApi } from './use-update-check.ts';
+import { openPendingUpdate, useUpdateBadge } from '../../lib/update-badge.ts';
+import { updateNoticeCopy } from '../../copy/update-notice.ts';
 import { updateSettingsCopy } from '../../copy/update-settings.ts';
 
 export interface UpdateActionsProps {
@@ -51,17 +52,12 @@ export interface UpdateActionsProps {
  */
 export function UpdateActions({ storage, settings, onPatch, update }: UpdateActionsProps) {
   const ignoredVersion = useIgnoredUpdateVersion();
+  const pendingVersion = useUpdateBadge();
   /** 打开「接收测试版更新」前的警告：测试版可能不稳定，确认后才写设置 */
   const [betaWarningOpen, setBetaWarningOpen] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
-  const [mirrorError, setMirrorError] = useState<string | undefined>(undefined);
-  const mirror = useTextDraft(settings.githubMirror, async (githubMirror) => {
-    // 不合法就不落库，草稿留在输入框里
-    const problem = checkGithubMirror(githubMirror);
-    if (problem !== null) throw new RangeError(problem);
-    await onPatch({ githubMirror });
-  });
   const platform = updatePlatform();
+  const installKind = useDetectedWindowsInstallKind(platform);
   const current = appVersion();
   /** 回滚复用安装链路：Web 只能刷新页面，不提供回滚入口 */
   const rollbackVisible =
@@ -111,6 +107,14 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           )}
           <UpdateInstallKindLine platform={platform} />
         </div>
+        {pendingVersion !== null && (
+          <div className="flex flex-wrap items-center gap-2" data-role="update-pending">
+            <span className="text-sm font-medium text-ink">{updateNoticeCopy.available(pendingVersion)}</span>
+            <Button size="sm" variant="secondary" data-role="update-pending-open" onClick={() => void openPendingUpdate()}>
+              {updateNoticeCopy.open}
+            </Button>
+          </div>
+        )}
         {CHANNEL !== 'dev' ? (
           <SwitchField
             label={updateSettingsCopy.receiveBetaLabel}
@@ -139,6 +143,23 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           onCheckedChange={(checked) => void onPatch({ autoCheckUpdate: checked })}
           ariaLabel={updateSettingsCopy.autoCheckLabel}
         />
+        {platform !== 'web' && installKind !== 'portable' && (
+          <SwitchField
+            label={platform === 'android' ? updateSettingsCopy.autoDownloadWifiLabel : updateSettingsCopy.autoDownloadLabel}
+            description={
+              !settings.autoCheckUpdate
+                ? updateSettingsCopy.autoDownloadNeedsCheck
+                : platform === 'android'
+                  ? updateSettingsCopy.autoDownloadWifiDescription
+                  : updateSettingsCopy.autoDownloadDescription
+            }
+            checked={settings.autoDownloadUpdate}
+            disabled={!settings.autoCheckUpdate}
+            onCheckedChange={(checked) => void onPatch({ autoDownloadUpdate: checked })}
+            ariaLabel={updateSettingsCopy.autoDownloadLabel}
+            dataRole="auto-download-update"
+          />
+        )}
         <SwitchField
           label={updateSettingsCopy.releaseNotesLabel}
           description={updateSettingsCopy.releaseNotesDescription}
@@ -170,29 +191,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           </Field>
           {/* Web 端由浏览器限制跨域且不下载安装包，镜像用不上 */}
           {platform !== 'web' && settings.downloadSource !== 'gitee' && (
-            <Field
-              label={updateSettingsCopy.githubMirrorLabel}
-              hint={updateSettingsCopy.githubMirrorHint}
-              help={updateSettingsCopy.githubMirrorHelp}
-              error={mirrorError}
-            >
-              <Input
-                {...mirror.input}
-                data-role="github-mirror"
-                inputMode="url"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder={updateSettingsCopy.githubMirrorPlaceholder}
-                onChange={(event) => {
-                  setMirrorError(undefined);
-                  mirror.input.onChange(event);
-                }}
-                onBlur={() => {
-                  setMirrorError(checkGithubMirror(mirror.current()) ?? undefined);
-                  mirror.input.onBlur();
-                }}
-              />
-            </Field>
+            <GithubMirrorField value={settings.githubMirror} onSave={(githubMirror) => onPatch({ githubMirror })} />
           )}
           <div className="flex flex-wrap items-center gap-2">
             <StatusLine dataRole="download-source-result">{update.sourceLine}</StatusLine>

@@ -1,4 +1,5 @@
-import { getSchool, searchSchools, type Storage, type School } from '@dawn-tick/core';
+import type { Storage } from '@dawn-tick/core';
+import type { School } from '@dawn-tick/core/schools';
 import { readMetaJson, writeMetaJson } from './lib/meta.ts';
 import { RECENT_SCHOOL_META_KEY } from './lib/meta-keys.ts';
 
@@ -28,6 +29,7 @@ export async function readRecentSchool(storage: Storage): Promise<School | null>
     scope: 'import',
   });
   if (parsed === null) return null;
+  const { getSchool, searchSchools } = await import('@dawn-tick/core/schools');
   const known = getSchool(parsed.id) ?? searchSchools(parsed.name).find((item) => item.name === parsed.name);
   if (known !== undefined) return known;
   return { id: parsed.id, name: parsed.name, tags: [] };

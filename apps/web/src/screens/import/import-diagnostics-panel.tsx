@@ -83,27 +83,27 @@ export function ImportDiagnosticsPanel({ summary, defaultOpen, onCopy, onExport 
         </p>
 
         {(summary.system !== null || summary.url !== null || summary.title !== null) && (
-          <p className="break-words text-[11px] text-muted" data-role="import-diagnostics-page">
+          <p className="break-words text-2xs text-muted" data-role="import-diagnostics-page">
             {importDiagnosticsCopy.pageLine(summary.system, summary.url, summary.title)}
           </p>
         )}
 
         {!summary.fromPage && (
-          <p className="text-[11px] text-muted">
+          <p className="text-2xs text-muted">
             {importDiagnosticsCopy.estimatedNote}
           </p>
         )}
 
-        <p className="break-words text-[11px] text-ink" data-role="import-diagnostics-mapping">
+        <p className="break-words text-2xs text-ink" data-role="import-diagnostics-mapping">
           {importDiagnosticsCopy.mappingLine(mappingText(summary.mapping))}
         </p>
 
         {summary.sampleRows.length > 0 && (
           <div className="flex flex-col gap-1">
-            <span className="text-[11px] text-muted">
+            <span className="text-2xs text-muted">
               {importDiagnosticsCopy.samplesTitle(SAMPLE_ROW_LIMIT, SAMPLE_ROW_MAX_CHARS)}
             </span>
-            <ol className="flex flex-col gap-1 text-[11px] text-ink">
+            <ol className="flex flex-col gap-1 text-2xs text-ink">
               {summary.sampleRows.map((row, index) => (
                 <li key={index} className="break-all rounded bg-surface px-2 py-1 font-mono">
                   {row}

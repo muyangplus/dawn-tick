@@ -1,13 +1,16 @@
 import { createEvent, deleteEvent, updateEvent, type EventRow, type Storage } from '@dawn-tick/core';
 
-const USER_ID = 'u1';
+const DEFAULT_USER_ID = 'u1';
 
-/** 一天的手动判定：假日或上课日。 */
+/** 一天的手动判定：假日、上课日，或按某个星期的课表补课。 */
 export interface DayKindInput {
   semesterId: string;
+  userId?: string;
   dates: readonly string[];
-  type: 'holiday' | 'workday';
+  type: 'holiday' | 'workday' | 'makeup';
   title: string;
+  /** `makeup` 必填：按星期几的课表上课 */
+  asDayOfWeek?: number;
 }
 
 function isDayKind(row: EventRow): boolean {
@@ -15,7 +18,7 @@ function isDayKind(row: EventRow): boolean {
 }
 
 /**
- * 逐天写假日 / 上课日。同一天只能有一条判定（唯一索引）：已有的就地改写，没有的新建，
+ * 逐天写假日 / 上课日 / 补课日。同一天只能有一条判定（唯一索引）：已有的就地改写，没有的新建，
  * 中途失败再点一次会接着写完。本来就是假日的日子保留原名称。
  */
 export async function writeDayKind(storage: Storage, input: DayKindInput): Promise<void> {
@@ -29,18 +32,19 @@ export async function writeDayKind(storage: Storage, input: DayKindInput): Promi
     for (const row of rest) await deleteEvent(storage, row.id);
     if (current === undefined) {
       await createEvent(storage, {
-        userId: USER_ID,
+        userId: input.userId ?? DEFAULT_USER_ID,
         semesterId: input.semesterId,
         type: input.type,
         title: input.title,
         onDate: date,
+        ...(input.asDayOfWeek === undefined ? {} : { asDayOfWeek: input.asDayOfWeek }),
       });
       continue;
     }
     await updateEvent(storage, current.id, {
       type: input.type,
-      title: current.type === input.type ? current.title : input.title,
-      as_day_of_week: null,
+      title: current.type === input.type && input.type !== 'makeup' ? current.title : input.title,
+      as_day_of_week: input.asDayOfWeek ?? null,
       source: null,
     });
   }

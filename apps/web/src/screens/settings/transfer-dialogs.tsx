@@ -240,7 +240,7 @@ export function ExportDialog({ open, onOpenChange, storage }: ExportDialogProps)
             readOnly
             data-role="export-base64"
             aria-label={copy.base64TextLabel}
-            className="h-32 w-full rounded-md border border-line bg-surface-muted p-2 text-[11px] text-muted"
+            className="h-32 w-full rounded-md border border-line bg-surface-muted p-2 text-2xs text-muted"
             value={exportText}
             onFocus={(event) => event.currentTarget.select()}
           />

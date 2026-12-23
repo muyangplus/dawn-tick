@@ -28,6 +28,7 @@ export const appShellCopy = {
   },
 
   nav: {
+    withBadge: (label: string, badge: string) => `${label}，${badge}`,
     timetable: '课表',
     schedule: '日程',
     settings: '设置',
@@ -37,7 +38,6 @@ export const appShellCopy = {
     mainAria: '主导航',
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
-    shortcuts: '快捷键：/ 搜索 · ← → 平移一屏 · T 回到今天',
   },
 
   toolbar: {
@@ -67,6 +67,11 @@ export const appShellCopy = {
     openBackupDirButton: '打开备份目录',
     retryButton: '重试',
     openLogsButton: '打开日志',
+  },
+
+  lazyScreen: {
+    failed: '页面加载失败。请重试；仍失败请重新打开应用',
+    retryButton: '重试',
   },
 
   restartBar: {

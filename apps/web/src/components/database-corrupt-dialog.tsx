@@ -90,7 +90,7 @@ export function DatabaseCorruptDialog() {
           </p>
         </div>
         {event !== null && (
-          <p className="break-all text-[11px] text-muted" data-role="corrupt-dialog-detail">
+          <p className="break-all text-2xs text-muted" data-role="corrupt-dialog-detail">
             {appRecoveryCopy.corruptDialog.rawError(event.message)}
           </p>
         )}

@@ -14,10 +14,13 @@ import {
 } from '@dawn-tick/core';
 import { loadAppData, type AppData } from '../data.ts';
 import { openStorage } from '../db/platform.ts';
+import { applyCachedPreset } from '../preset-cache.ts';
 import { applyTheme } from '../theme.ts';
 import { installWebviewGuards } from '../webview-guard.ts';
 import { describeError, installLogHandlers, logDebug, logError, logWarn } from '../log.ts';
 import { fail } from '../lib/fail.ts';
+import { currentRepeats } from '../lib/repeats.ts';
+import { nextRefreshAt } from '../lib/clock-boundary.ts';
 import { formatCountdown, formatRemaining } from '../lib/format.ts';
 import { WIDGET_DATA_CHANGED_EVENT } from '../widget-snapshot.ts';
 import { canUseWidget, measureWidget, openMainWindow, watchWidgetResize } from '../widget-window.ts';
@@ -31,8 +34,8 @@ import { miniCopy } from '../copy/mini.ts';
 installWebviewGuards();
 installLogHandlers();
 
-/** 兜底轮询间隔：主窗口的数据变更会主动通知，这里只防窗口漏掉通知。 */
-const REFRESH_MS = 15_000;
+/** 兜底轮询间隔：主窗口的数据变更会主动通知，上下课与零点另有定时，这里只防漏掉通知。 */
+const REFRESH_MS = 60_000;
 
 async function hideWindow(): Promise<void> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
@@ -102,6 +105,8 @@ function Mini() {
     void (async () => {
       try {
         const storage = await openStorage({ secondary: true });
+        // 放假安排随预设更新，悬浮窗要与主窗口一致
+        await applyCachedPreset(storage);
         const loaded = await readSettings(storage);
         if (cancelled) return;
         storageRef.current = storage;
@@ -146,6 +151,14 @@ function Mini() {
     return () => clearInterval(timer);
   }, [reload]);
 
+  // 跨过上下课或零点时重读：正在上、下一节与今天的课按读取时刻算出
+  useEffect(() => {
+    if (data === null) return;
+    const wait = Math.max(1000, nextRefreshAt(data, Date.now()) - Date.now());
+    const timer = setTimeout(() => void reload(), wait);
+    return () => clearTimeout(timer);
+  }, [data, reload]);
+
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -169,7 +182,7 @@ function Mini() {
   const tomorrowEnabled = settings?.tomorrowPreview !== false;
   // 「始终不显示周末」时预告看下一个工作日：周五看周一，不显示周末
   const tomorrowDate = data === null ? '' : addDays(data.today, 1);
-  const previewDate = data === null ? '' : previewDateFor(data.today, settings?.hideWeekends === true);
+  const previewDate = data === null ? '' : previewDateFor(data.today, settings?.hideWeekends === true, data.makeupDays);
   const previewLessons =
     data === null || previewDate === tomorrowDate
       ? tomorrowLessons
@@ -199,7 +212,7 @@ function Mini() {
   })();
   // 实际渲染的列表：today 用当天/预告课程，combo 用未完成且带截止时间的待办（最多 3 条）
   const todayShown = showTomorrow ? tomorrowPreviewLessons(previewLessons).slice(0, 3) : todayLessons;
-  const comboTasks = (data?.todos ?? [])
+  const comboTasks = currentRepeats(data?.todos ?? [], now)
     .filter((row) => row.done === 0 && row.due_at !== null && row.due_at !== undefined)
     .sort((left, right) => (left.due_at ?? 0) - (right.due_at ?? 0))
     .slice(0, 3);

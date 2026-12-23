@@ -11,27 +11,32 @@ import type { SettingTarget } from './screens/settings-search.ts';
 import { openGroupOf, type GroupOpenRequest } from './components/grouped-settings.tsx';
 import { installBackHandlers } from './lib/back-dispatch.ts';
 import { useBackHandler, useRootBackHandler } from './lib/use-back.ts';
+import { busySnapshot } from './lib/busy.ts';
+import { canUseGlobalShortcuts } from './lib/capabilities.ts';
+import { globalShortcutBindings } from './lib/global-shortcuts.ts';
+import { matchShortcut } from './lib/shortcuts.ts';
 import { LessonDetail } from './components/lesson-detail.tsx';
 import { SearchDialog } from './components/search-dialog.tsx';
+import { ShortcutsDialog } from './components/shortcuts-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
+import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
 import { DatabaseCorruptDialog } from './components/database-corrupt-dialog.tsx';
 import { DiagnosticsLogDialog } from './components/diagnostics-log-dialog.tsx';
 import { Sheet, type FormContainer } from './components/ui/sheet.tsx';
-import { Toaster } from './components/ui/toaster.tsx';
+import { toast, Toaster } from './components/ui/toaster.tsx';
+import { courseEventsOf } from './lib/course-events.ts';
 import { clampDayDate, dayRangeOf, defaultDayDate, stepDay, stepWindow } from './lib/day-nav.ts';
 import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
+import { connectShareTarget, routeShare, type IncomingShare } from './lib/share-target.ts';
+import { connectQuickActions, type QuickAction } from './lib/quick-actions.ts';
 import { useBreakpoint, useMediaQuery } from './lib/use-media.ts';
 import { CourseForm } from './screens/course-form.tsx';
 import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
-import { Onboarding } from './screens/onboarding.tsx';
 import { ScheduleView } from './screens/schedule-view.tsx';
-import { DevicesView } from './screens/devices-view.tsx';
-import { HelpView } from './screens/help-view.tsx';
-import { SettingsView } from './screens/settings-view.tsx';
 import { TodayView } from './screens/today-view.tsx';
 import { TodoForm } from './screens/todo-form.tsx';
 import { WeekView } from './screens/week-view.tsx';
@@ -40,14 +45,21 @@ import { formatWindowRange } from './app/lesson-cell.ts';
 import { NoticeDialog, RemoteNewerDialog, UpdateDialog } from './components/app-dialogs.tsx';
 import { ReleaseNotesDialog } from './components/update/release-notes-dialog.tsx';
 import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirstRun } from './components/app-screens.tsx';
+import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
+import { useClassSessions } from './app/use-class-sessions.ts';
+import { hasClassMode } from './lib/capabilities.ts';
+import { useUpdateBadge } from './lib/update-badge.ts';
+import { fail } from './copy/common.ts';
+import { shareTargetCopy } from './copy/share-target.ts';
+import { updateNoticeCopy } from './copy/update-notice.ts';
+import { useUpdateResume } from './app/use-auto-update.ts';
 import { useTimetableActions } from './app/use-timetable-actions.ts';
 import { useRecoveryActions } from './app/use-recovery.ts';
 import type { HelpTarget } from './help/help-content.ts';
 import './styles.css';
 import { appShellCopy } from './copy/app-shell.ts';
-import { AssistantPanel } from './components/assistant-panel.tsx';
 import type { AssistantNavTarget } from './assistant/host.ts';
 import { featureVisible } from './channel.ts';
 
@@ -88,6 +100,8 @@ export function App() {
     }
     setView('help');
   };
+  const openPage = useRef<(page: NavId) => void>(setView);
+  openPage.current = (page) => (page === 'help' ? enterHelp() : setView(page));
   const openHelpEntry = (entryId: string): void => {
     groupJumpSeq.current += 1;
     setHelpFocus({ id: entryId, nonce: groupJumpSeq.current });
@@ -113,10 +127,14 @@ export function App() {
     }
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
+  useClassSessions(data, settings, session.fallback);
+  useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
+  const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
   /** 恢复入口（错误页、首次回退页、回退警告条）的「打开日志」：直接看日志，不落文件 */
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const logDialog = <DiagnosticsLogDialog open={logDialogOpen} onClose={() => setLogDialogOpen(false)} />;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const breakpoint = useBreakpoint();
   const isDesktop = breakpoint === 'desktop';
   /** 通用扫一扫：打开相机、结果面板与「扫到配对信息后跳设备页」的跨页状态 */
@@ -135,8 +153,8 @@ export function App() {
   const leftSchedule = useRef(false);
 
   useEffect(() => {
-    // 帮助页「去设置」只对这一次切页生效：清掉后手动回到设置/设备不会再次自动跳组
-    setGroupJump(null);
+    // 帮助页「去设置」只对这一次停留生效：离开那一页才清掉，目标页首次打开要先加载代码，不能提前清
+    setGroupJump((current) => (current !== null && current.page === view ? current : null));
     // 离开帮助页后清掉定位：再从导航进帮助页时不自动展开
     if (view !== 'help') {
       setHelpFocus(null);
@@ -163,20 +181,24 @@ export function App() {
       ) {
         return;
       }
+      const action = matchShortcut(event);
+      if (action === null || busySnapshot() !== null) return;
       // 弹窗打开时背景不动：/ 不叠第二层搜索、←/→ 与 T 不翻背景
       // Esc 归 `lib/back-dispatch.ts` 统一处理
       if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]') !== null) return;
       // 日模式 ←/→ 翻一天；周模式平移一屏（设置里的天数）。T 回到今天
-      if (event.key === 'ArrowLeft') {
+      if (action.kind === 'prev') {
         if (dayMode) session.stepDayBy(-1);
         else session.shiftWindow(-settings.viewDays);
-      } else if (event.key === 'ArrowRight') {
+      } else if (action.kind === 'next') {
         if (dayMode) session.stepDayBy(1);
         else session.shiftWindow(settings.viewDays);
-      } else if (event.key === 't' || event.key === 'T') session.backToToday();
-      else if (event.key === '/') {
+      } else if (action.kind === 'today') session.backToToday();
+      else {
         event.preventDefault();
-        actions.setSearchOpen(true);
+        if (action.kind === 'search') actions.setSearchOpen(true);
+        else if (action.kind === 'shortcuts') setShortcutsOpen(true);
+        else openPage.current(action.page);
       }
     };
     globalThis.addEventListener('keydown', onKeyDown);
@@ -192,6 +214,77 @@ export function App() {
   ]);
 
   useEffect(() => installBackHandlers(), []);
+
+  /** 首屏出来后，空闲时取回其余界面的代码 */
+  const ready = data !== null;
+  useEffect(() => (ready ? preloadViews({ assistant: featureVisible('ai') }) : undefined), [ready]);
+  /** 应用外的快捷入口：学期就绪后才接收，冷启动时点的入口由原生侧留着 */
+  const runQuickAction = (action: QuickAction): void => {
+    if (action === 'today') {
+      setView('timetable');
+      session.setMode('today');
+      session.setDayDate(null);
+    } else if (action === 'todo') {
+      // 表单已打开时不重开，避免清掉正在填的内容
+      if (!actions.todoFormOpen) actions.addActions.todo();
+    } else if (isScanAvailable()) {
+      setScanOpen(true);
+    }
+  };
+  const quickActionRef = useRef(runQuickAction);
+  quickActionRef.current = runQuickAction;
+  const canRunQuickAction = data !== null && data.semester !== null;
+  useEffect(
+    () => (canRunQuickAction ? connectQuickActions((action) => quickActionRef.current(action)) : undefined),
+    [canRunQuickAction],
+  );
+  /** 从其他应用分享来的内容：各入口自己有预览或确认，这里只负责送过去 */
+  const [incomingBackup, setIncomingBackup] = useState<File | null>(null);
+  const openShare = async (share: IncomingShare): Promise<void> => {
+    if (!session.guardWrite(shareTargetCopy.what)) return;
+    // 正在填的表单不能被顶掉
+    if (actions.todoFormOpen || actions.courseFormOpen || actions.adjustOpen) {
+      toast.error(shareTargetCopy.busy);
+      return;
+    }
+    const route = await routeShare(share, { ai: featureVisible('ai') });
+    switch (route.to) {
+      case 'schedule-text':
+        actions.openImportWithText(route.text);
+        break;
+      case 'schedule-file':
+        actions.openImportWithFile({ source: 'file', file: route.file });
+        break;
+      case 'schedule-image':
+        actions.openImportWithFile({ source: 'image', file: route.file });
+        break;
+      case 'backup':
+        setIncomingBackup(route.file);
+        setView('devices');
+        break;
+      case 'event':
+        actions.openTodoWithText(route.text);
+        break;
+      case 'unsupported':
+        toast.error(fail(shareTargetCopy.what, route.reason, shareTargetCopy.unsupportedNext));
+        break;
+    }
+  };
+  const openShareRef = useRef(openShare);
+  openShareRef.current = openShare;
+  useEffect(
+    () =>
+      canRunQuickAction
+        ? connectShareTarget({
+            onShare: (share) => void openShareRef.current(share),
+            onError: (reason) => toast.error(fail(shareTargetCopy.what, reason, shareTargetCopy.retryNext)),
+          })
+        : undefined,
+    [canRunQuickAction],
+  );
+  /** 助手面板第一次打开才挂载，之后常驻：关掉再开保留没发出的话 */
+  const assistantUsed = useRef(false);
+  if (actions.assistantOpen) assistantUsed.current = true;
   // 桌面侧栏里的课程详情：Esc 关掉；移动端详情在 Sheet 里，由弹窗自己关
   useBackHandler(actions.detail !== null, actions.closeDetail);
   // 最外一级：帮助页回来源，其他页回课表；在课表页时不登记，安卓退到后台
@@ -278,9 +371,10 @@ export function App() {
   const semester = data.semester;
   /** 日模式显示的日期：默认今天（开「不显示周末」时顺延到下一个工作日），夹在学期内 */
   const dayRange = dayRangeOf(semester);
-  const viewDay = clampDayDate(session.dayDate ?? defaultDayDate(data.today, settings.hideWeekends), dayRange);
-  const canPrevDay = stepDay(viewDay, -1, { hideWeekends: settings.hideWeekends, range: dayRange }) !== null;
-  const canNextDay = stepDay(viewDay, 1, { hideWeekends: settings.hideWeekends, range: dayRange }) !== null;
+  const viewDay = clampDayDate(session.dayDate ?? defaultDayDate(data.today, settings.hideWeekends, data.makeupDays), dayRange);
+  const dayStepOptions = { hideWeekends: settings.hideWeekends, range: dayRange, makeupDays: data.makeupDays };
+  const canPrevDay = stepDay(viewDay, -1, dayStepOptions) !== null;
+  const canNextDay = stepDay(viewDay, 1, dayStepOptions) !== null;
   // 周模式与日模式同一份边界口径：第 1 周与最后一周的 ‹ › 置灰（Q6：停在学期边界）
   const weekStepOptions = { days: settings.viewDays, range: dayRange, hideWeekends: settings.hideWeekends };
   const canPrevWeek = stepWindow(data.windowStart, -1, weekStepOptions) !== null;
@@ -297,6 +391,7 @@ export function App() {
             showOtherWeeks={settings.showOtherWeeks}
             showCancelled={settings.showCancelled}
             compact={!isDesktop}
+            fontSize={settings.fontSize}
             onImport={actions.openImport}
             onSelectLesson={(cell) => void actions.openLesson(cell)}
             onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
@@ -352,6 +447,7 @@ export function App() {
           onChanged={session.refresh}
           importSignal={actions.settingsImportSignal}
           importText={actions.settingsImportText}
+          importFile={actions.settingsImportFile}
           onImportHandled={actions.consumeImportRequest}
           openGroupRequest={groupJump?.page === 'settings' ? groupJump : null}
           onOpenSetting={openSetting}
@@ -369,6 +465,8 @@ export function App() {
           onSettingsReplaced={session.reloadSettings}
           pendingPair={pendingPair}
           onPendingPairHandled={() => setPendingPair(null)}
+          incomingFile={incomingBackup}
+          onIncomingFileHandled={() => setIncomingBackup(null)}
           openRequest={groupJump?.page === 'devices' ? groupJump : null}
           onOpenSetting={openSetting}
           onOpenHelp={enterHelp}
@@ -399,6 +497,17 @@ export function App() {
             : (data.reschedules.find((row) => row.id === detail.cell.adjustId) ?? null)
         }
         onEditAdjust={actions.openAdjustEdit}
+        mute={
+          hasClassMode() && settings.classMute
+            ? {
+                excluded: settings.classMuteExcluded,
+                onChange: (classMuteExcluded) => session.patch({ classMuteExcluded }),
+              }
+            : undefined
+        }
+        events={courseEventsOf(data, detail.cell.courseId, Date.now())}
+        onOpenEvent={actions.openEvent}
+        onAddEvent={(kind) => actions.addCourseEvent(detail.cell.courseId, kind)}
       />
     );
 
@@ -407,8 +516,10 @@ export function App() {
     <div className="fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
       {isDesktop && (
         <AppSidebar
+          badges={navBadges}
           current={view}
-          onSelect={(id) => (id === 'help' ? enterHelp() : setView(id))}
+          onSelect={(id) => openPage.current(id)}
+          onShortcuts={() => setShortcutsOpen(true)}
           appName={appShellCopy.appName}
           subtitle={appShellCopy.sidebarSubtitle(data.semester.name, data.week)}
           onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
@@ -470,6 +581,10 @@ export function App() {
             <PendingRestartBar compact />
           </div>
         )}
+        {/* 切页时只藏不卸载：「稍后」要在这次运行里一直有效 */}
+        <div className="empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
+          <MakeupPromptBar storage={screenStorage} data={data} onChanged={session.refresh} />
+        </div>
         <main
           className={cn(
             'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
@@ -493,7 +608,7 @@ export function App() {
         </aside>
       )}
 
-      {!isDesktop && <BottomNav current={view} onSelect={setView} />}
+      {!isDesktop && <BottomNav current={view} onSelect={setView} badges={navBadges} />}
 
       {showFab && <AddFab actions={actions.addActions} />}
 
@@ -527,6 +642,12 @@ export function App() {
         onPick={(hit) => void actions.pickSearchHit(hit)}
       />
 
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        global={canUseGlobalShortcuts() ? globalShortcutBindings(settings) : []}
+      />
+
       {/* 通用扫一扫：配对信息转交设备页，其它文本留在结果面板 */}
       <ScanFlow
         open={scanOpen}
@@ -538,7 +659,7 @@ export function App() {
         }}
       />
 
-      {featureVisible('ai') && (
+      {featureVisible('ai') && assistantUsed.current && (
         <AssistantPanel
           open={actions.assistantOpen}
           onOpenChange={actions.setAssistantOpen}
@@ -581,9 +702,13 @@ export function App() {
         semester={data.semester}
         timeZone={data.timeZone}
         kind={actions.eventFormKind}
+        courseId={actions.eventFormCourseId}
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}
         slots={data.slots}
         editing={actions.editingEvent}
+        planData={data}
+        editingSteps={data.steps.get(actions.editingEvent?.id ?? '') ?? []}
+        sharedText={actions.todoFormText}
         onCreated={session.refresh}
         container={formContainer}
       />

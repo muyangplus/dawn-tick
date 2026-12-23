@@ -3,20 +3,20 @@ import {
   addDays,
   dayOfWeek,
   expand,
+  expandRepeats,
+  isRepeating,
   formatDate,
   expandInputOf,
   listSemesters,
-  loadSemesterSnapshot,
   managedCoursesOf,
+  readSemesterSnapshot,
   resolveTimeZone,
-  writeGeneration,
   type AppSettings,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
   type ReminderRow,
   type SemesterRow,
-  type SemesterSnapshot,
   type Storage,
 } from '@dawn-tick/core';
 import { dayRangeOf } from '../lib/day-nav.ts';
@@ -28,6 +28,8 @@ import { type AppData, type CourseDetail } from './types.ts';
 /** 课次日期范围：至少覆盖整个学期，学期外保留今天前后各一段 */
 const OCCURRENCE_PAST_DAYS = 45;
 const OCCURRENCE_FUTURE_DAYS = 60;
+/** 翻页复用数据的最长时间：网页版另一个标签页的改动最迟这么久后翻页可见 */
+const REUSE_MAX_AGE_MS = 60_000;
 const USER_ID = 'u1';
 
 /** 没有任何学期时的空数据：各屏照常渲染，只是没有课表。 */
@@ -51,6 +53,8 @@ function emptyAppData(input: { timeZone: string; today: string }): AppData {
     courses: [],
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     lessonsByDate: new Map(),
     todayLessons: [],
     todoSort: 'start',
@@ -62,6 +66,8 @@ function emptyAppData(input: { timeZone: string; today: string }): AppData {
     todos: [],
     labs: [],
     countdowns: [],
+    steps: new Map(),
+    repeats: new Map(),
     reschedules: [],
   };
 }
@@ -75,8 +81,12 @@ function occurrenceRange(semester: SemesterRow, today: string): { from: string; 
   };
 }
 
-/** 课程页与倒计时用的条目分组：考试、待办、倒计时、调课记录。 */
-function pickEvents(events: readonly EventRow[]): {
+/** 课程页与倒计时用的条目分组：考试、待办、倒计时、调课记录；重复条目在待办与倒计时里逐周一行。 */
+function pickEvents(
+  events: readonly EventRow[],
+  semester: SemesterRow,
+  timeZone: string,
+): {
   exams: EventRow[];
   todos: EventRow[];
   countdowns: EventRow[];
@@ -85,42 +95,24 @@ function pickEvents(events: readonly EventRow[]): {
   const exams = events
     .filter((row) => row.type === 'exam' && row.start_at !== null)
     .sort((left, right) => (left.start_at ?? 0) - (right.start_at ?? 0));
-  const todos = events
-    .filter(
-      (row) =>
-        row.type === 'temp' ||
-        row.type === 'todo' ||
-        row.type === 'homework' ||
-        (row.type === 'exam' && row.start_at === null),
-    )
+  const todoRows = events.filter(
+    (row) =>
+      row.type === 'temp' ||
+      row.type === 'todo' ||
+      row.type === 'homework' ||
+      (row.type === 'exam' && row.start_at === null),
+  );
+  const todos = expandRepeats(todoRows, semester, timeZone)
     .sort((left, right) => scheduleKey(left) - scheduleKey(right));
   /** 倒计时卡片：逐条开关为 1 的条目，按时间排序 */
-  const countdowns = events.filter((row) => row.countdown === 1).sort((left, right) => countdownKey(left) - countdownKey(right));
+  const countdownRows = events.filter((row) => row.countdown === 1);
+  const countdowns = expandRepeats(countdownRows, semester, timeZone).sort(
+    (left, right) => countdownKey(left) - countdownKey(right),
+  );
   const reschedules = events.filter(
     (row) => row.type === 'reschedule' || row.type === 'makeup' || row.type === 'holiday',
   );
   return { exams, todos, countdowns, reschedules };
-}
-
-/** 上次读出的学期快照：只在翻页这类「数据没变」的重载里复用，且库的写入代数必须没变。 */
-let snapshotCache: { storage: Storage; semesterId: string; generation: number; snapshot: SemesterSnapshot } | null = null;
-
-async function semesterSnapshot(storage: Storage, semesterId: string, reuse: boolean): Promise<SemesterSnapshot | undefined> {
-  const generation = writeGeneration(storage);
-  if (
-    reuse &&
-    generation !== null &&
-    snapshotCache !== null &&
-    snapshotCache.storage === storage &&
-    snapshotCache.semesterId === semesterId &&
-    snapshotCache.generation === generation
-  ) {
-    return snapshotCache.snapshot;
-  }
-  const snapshot = await loadSemesterSnapshot(storage, semesterId);
-  snapshotCache =
-    snapshot === undefined || generation === null ? null : { storage, semesterId, generation, snapshot };
-  return snapshot;
 }
 
 export async function loadAppData(
@@ -138,12 +130,15 @@ export async function loadAppData(
   const semesters = await listSemesters(storage, USER_ID);
   const active = semesters.find((row) => row.is_active === 1);
   if (active === undefined) return emptyAppData({ timeZone, today });
-  const snapshot = await semesterSnapshot(storage, active.id, options.reuseSnapshot === true);
+  const snapshot = await readSemesterSnapshot(storage, active.id, {
+    reuse: options.reuseSnapshot === true,
+    maxAgeMs: REUSE_MAX_AGE_MS,
+  });
   if (snapshot === undefined) return emptyAppData({ timeZone, today });
 
   const { semester, slots, courses, schedules, events: semesterEvents } = snapshot;
-  const context = loadSemesterContext({ semester, today, settings, options });
   const holidays = loadHolidays(semesterEvents);
+  const context = loadSemesterContext({ semester, today, settings, options, makeupDays: holidays.makeupDays });
   const { grid, labs } = buildGrid({
     semester,
     slots,
@@ -160,7 +155,7 @@ export async function loadAppData(
   const range = occurrenceRange(semester, today);
   const occurrences = expand(expandInputOf(snapshot, range.from, range.to));
   const timeline = buildTimelineData({ occurrences, today, now });
-  const picked = pickEvents(semesterEvents);
+  const picked = pickEvents(semesterEvents, semester, timeZone);
 
   return {
     timeZone,
@@ -180,6 +175,8 @@ export async function loadAppData(
     courses: managedCoursesOf(courses, schedules),
     holidayLabels: holidays.holidayLabels,
     workdayDates: holidays.workdays,
+    makeupDays: holidays.makeupDays,
+    undecidedWorkdays: holidays.undecidedWorkdays,
     lessonsByDate: timeline.lessonsByDate,
     todayLessons: timeline.todayLessons,
     todoSort: settings.todoSort,
@@ -191,6 +188,8 @@ export async function loadAppData(
     todos: picked.todos,
     labs,
     countdowns: picked.countdowns,
+    steps: snapshot.steps,
+    repeats: new Map(semesterEvents.filter(isRepeating).map((row) => [row.id, row])),
     reschedules: picked.reschedules,
   };
 }
@@ -212,7 +211,7 @@ export async function loadCourseDetail(storage: Storage, courseId: string): Prom
   return {
     course,
     schedules: schedules.filter((row) => row.course_id === courseId && row.deleted_at === null),
-    reminder: reminders.find(
+    reminders: reminders.filter(
       (row) => row.deleted_at === null && row.target_type === 'course' && row.target_id === courseId,
     ),
   };

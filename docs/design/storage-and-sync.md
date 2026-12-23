@@ -39,6 +39,7 @@ Web 没有这项设置。
 - 每行格式为 `YYYY-MM-DD HH:MM:SS.mmm ±HH:MM [level] scope: 消息`。
 - dev 渠道默认级别为 trace，其他渠道为 info。
 - 日志不含密码、令牌、配对码、Cookie 与带查询串的完整地址。
+- 「复制诊断信息」由 `apps/web/src/lib/diagnostics-info.ts` 生成，包含版本、系统、存储与最近 10 条错误和警告，不含课表内容。链接只留主机，用户目录写成 `~`。
 
 级别与范围的使用规则见[写作规范](../development/writing.md#日志)。
 
@@ -86,7 +87,7 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 
 | 格式 | 内容 |
 |---|---|
-| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 为 1 |
+| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 为 2 |
 | Base64 文本 | 同一份 JSON 的编码，可直接粘贴 |
 | zip | `backup.json`，可附带预设与日志 |
 

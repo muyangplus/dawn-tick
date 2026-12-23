@@ -4,8 +4,10 @@
  */
 import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
-import { createEvent, deleteEvent, deleteReminder, setReminder, updateEvent } from '../mutations/events.ts';
-import { listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
+import { expandEventDates } from '../event-dates.ts';
+import { isRepeating } from '../event-repeats.ts';
+import { createEvent, deleteEvent, deleteReminder, REMINDER_LIMIT, setEventDone, setReminders, updateEvent } from '../mutations/events.ts';
+import { listRemindersFor, listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
 import { MAX_PERIODS, parseClock } from '../timetable.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, ReminderTargetType, SemesterRow, TimeSlotRow } from '../types.ts';
@@ -127,28 +129,37 @@ interface SemesterInput {
   startDate: string;
   totalWeeks: number;
   active: boolean;
+  /** 沿用节次表的学期；null 用默认节次 */
+  slotsFrom: SemesterRow | null;
 }
 
 export const createSemesterAction = defineAction<AiCoreContext, SemesterInput>({
   name: 'create_semester',
-  description: '新建学期（带默认节次）',
+  description: '新建学期，可沿用已有学期的节次表',
   parameters: objectSchema(
     {
       name: schema.string('学期名称'),
       startDate: schema.date('开学日期（第 1 周的某天，通常是周一）'),
       totalWeeks: schema.integer('总周数，默认 20', 1, MAX_TOTAL_WEEKS),
       active: schema.boolean('是否设为当前学期，默认是'),
+      slotsFrom: schema.string('沿用哪个学期的节次表（学期 id），不填用默认节次'),
     },
     ['name', 'startDate'],
   ),
   risk: 'write',
-  parse: (args) => ({
-    name: reqString(args, 'name'),
-    startDate: reqDate(args, 'startDate'),
-    totalWeeks: optInt(args, 'totalWeeks', 1, MAX_TOTAL_WEEKS) ?? 20,
-    active: optBool(args, 'active') ?? true,
-  }),
-  preview: (input) => `新建学期「${input.name}」，${input.startDate} 开学，共 ${input.totalWeeks} 周${input.active ? '，设为当前学期' : ''}`,
+  async parse(args, context) {
+    const slotsFrom = optString(args, 'slotsFrom') ?? '';
+    return {
+      name: reqString(args, 'name'),
+      startDate: reqDate(args, 'startDate'),
+      totalWeeks: optInt(args, 'totalWeeks', 1, MAX_TOTAL_WEEKS) ?? 20,
+      active: optBool(args, 'active') ?? true,
+      slotsFrom: slotsFrom === '' ? null : await semesterById(context, slotsFrom),
+    };
+  },
+  preview: (input) =>
+    `新建学期「${input.name}」，${input.startDate} 开学，共 ${input.totalWeeks} 周` +
+    `${input.slotsFrom === null ? '' : `，沿用「${input.slotsFrom.name}」的节次`}${input.active ? '，设为当前学期' : ''}`,
   async run(input, context) {
     await createSemester(context.storage, {
       userId: context.userId,
@@ -156,6 +167,7 @@ export const createSemesterAction = defineAction<AiCoreContext, SemesterInput>({
       startDate: input.startDate,
       totalWeeks: input.totalWeeks,
       isActive: input.active,
+      ...(input.slotsFrom === null ? {} : { timeSlotsFrom: input.slotsFrom.id }),
     });
     return `已新建学期「${input.name}」`;
   },
@@ -688,17 +700,31 @@ export const deleteEventAction = defineAction<AiCoreContext, EventRow>({
   },
 });
 
-export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; done: boolean }>({
+export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; done: boolean; date: string | null }>({
   name: 'set_event_done',
   description: '把日程标为已完成或未完成',
-  parameters: objectSchema({ id: schema.string('日程 id'), done: schema.boolean('true 已完成，false 未完成，默认 true') }, ['id']),
+  parameters: objectSchema(
+    {
+      id: schema.string('日程 id'),
+      done: schema.boolean('true 已完成，false 未完成，默认 true'),
+      date: schema.date('每周重复的条目必填：要标记哪一天的那一次'),
+    },
+    ['id'],
+  ),
   risk: 'write',
   async parse(args, context) {
-    return { row: await entryOf(context, reqString(args, 'id')), done: optBool(args, 'done') ?? true };
+    const row = await entryOf(context, reqString(args, 'id'));
+    const done = optBool(args, 'done') ?? true;
+    if (!isRepeating(row)) return { row, done, date: null };
+    const date = optDate(args, 'date');
+    if (date === undefined) throw new AiArgError(`「${row.title}」每周重复，要给出 date`);
+    const semester = row.semester_id === null ? undefined : await loadSemester(context.storage, row.semester_id);
+    if (!expandEventDates(row, semester).includes(date)) throw new AiArgError(`「${row.title}」在 ${date} 没有安排`);
+    return { row, done, date };
   },
-  preview: ({ row, done }) => `「${row.title}」标为${done ? '已完成' : '未完成'}`,
-  async run({ row, done }, context) {
-    await updateEvent(context.storage, row.id, { done: done ? 1 : 0 });
+  preview: ({ row, done, date }) => `「${row.title}」${date === null ? '' : `${date} 这一次`}标为${done ? '已完成' : '未完成'}`,
+  async run({ row, done, date }, context) {
+    await setEventDone(context.storage, row.id, done, date);
     return `「${row.title}」已标为${done ? '已完成' : '未完成'}`;
   },
 });
@@ -709,18 +735,19 @@ interface ReminderInput {
   targetType: ReminderTargetType;
   targetId: string;
   name: string;
-  advanceMinutes: number;
+  advances: number[];
   enabled: boolean;
 }
 
 export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
   name: 'set_reminder',
-  description: '给课程、排课时段或日程设置提醒（同一对象只保留一条，再设会覆盖）',
+  description: '给课程、排课时段或日程设置提醒，可设多次；再设会覆盖该对象已有的全部提醒',
   parameters: objectSchema(
     {
       targetType: schema.enumOf('course 课程 / schedule 排课时段 / event 日程', ['course', 'schedule', 'event']),
       targetId: schema.string('对象 id'),
-      advanceMinutes: schema.integer('提前多少分钟，默认 10', 0, REMINDER_ADVANCE_MAX),
+      advanceMinutes: schema.integer('只提醒一次时提前多少分钟；不给则沿用已有的，没有设过为 10', 0, REMINDER_ADVANCE_MAX),
+      advances: schema.integers(`提醒多次时各次提前的分钟数，最多 ${REMINDER_LIMIT} 个；给出时不看 advanceMinutes，空数组删除提醒`),
       enabled: schema.boolean('是否开启，默认开启'),
     },
     ['targetType', 'targetId'],
@@ -736,25 +763,29 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
       const course = await courseOf(context, schedule.course_id);
       name = `${course.name} ${WEEKDAY[schedule.day_of_week]} 第 ${schedule.period_start} 节`;
     } else name = (await entryOf(context, targetId)).title;
+    const several = optInts(args, 'advances', 0, REMINDER_ADVANCE_MAX);
+    if (several !== undefined && several.length > REMINDER_LIMIT) throw new AiArgError(`参数 advances 最多 ${REMINDER_LIMIT} 个`);
+    const single = optInt(args, 'advanceMinutes', 0, REMINDER_ADVANCE_MAX);
+    const existing = (await listRemindersFor(context.storage, targetType, targetId)).map((row) => Number(row['advance_minutes']));
     return {
       targetType,
       targetId,
       name,
-      advanceMinutes: optInt(args, 'advanceMinutes', 0, REMINDER_ADVANCE_MAX) ?? 10,
+      advances: several ?? (single !== undefined ? [single] : existing.length > 0 ? [...new Set(existing)].sort((left, right) => left - right) : [10]),
       enabled: optBool(args, 'enabled') ?? true,
     };
   },
   preview: (input) =>
-    input.enabled ? `给「${input.name}」设提醒，提前 ${input.advanceMinutes} 分钟` : `关闭「${input.name}」的提醒`,
+    input.advances.length === 0 ? `删除「${input.name}」的提醒` : input.enabled ? `给「${input.name}」设提醒，提前 ${input.advances.join('、')} 分钟` : `关闭「${input.name}」的提醒`,
   async run(input, context) {
-    await setReminder(context.storage, {
+    await setReminders(context.storage, {
       userId: context.userId,
       targetType: input.targetType,
       targetId: input.targetId,
-      advanceMinutes: input.advanceMinutes,
+      advances: input.advances,
       enabled: input.enabled,
     });
-    return `已设置「${input.name}」的提醒`;
+    return input.advances.length === 0 ? `已删除「${input.name}」的提醒` : `已设置「${input.name}」的提醒`;
   },
 });
 

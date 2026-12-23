@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { measureCards } from './week-grid-helpers.ts';
-import { ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, nextRowHeight, rowHeightFor } from '../../lib/row-height.ts';
+import { nextRowHeight, rowHeightFor, rowHeightLimits } from '../../lib/row-height.ts';
 import { logDebug, logWarn } from '../../log.ts';
 
 /** 同一宽度下最多连调两次行高：滚动条出现/消失会让宽度抖动，再调就会来回跳。 */
@@ -8,12 +8,13 @@ const MAX_ROW_HEIGHT_ADJUSTS = 2;
 const ROW_HEIGHT_ADJUST_WINDOW_MS = 3000;
 
 /**
- * 周视图行高：按卡片内容量一次直接定高（56–96），避免个别长标题把整页撑开。
- * 数据变化、容器宽度变化、字体加载完成时各重量一次；同一宽度下连调超过上限就停住。
+ * 周视图行高：按卡片内容量一次直接定高（标准字号下 56–96，随字号放大），避免个别长标题把整页撑开。
+ * 数据变化、字号变化、容器宽度变化、字体加载完成时各重量一次；同一宽度下连调超过上限就停住。
  */
-export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: unknown): number {
-  const [rowHeight, setRowHeight] = useState(ROW_HEIGHT_MIN);
-  const rowHeightRef = useRef(ROW_HEIGHT_MIN);
+export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: unknown, fontScale: number): number {
+  const limits = useMemo(() => rowHeightLimits(fontScale), [fontScale]);
+  const [rowHeight, setRowHeight] = useState(limits.min);
+  const rowHeightRef = useRef(limits.min);
   /** 上次量行高时的容器宽度：宽度没变就不重复量 */
   const measuredWidth = useRef<number | null>(null);
   const adjustCount = useRef(0);
@@ -27,9 +28,8 @@ export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: un
       if (!force && measuredWidth.current === width) return;
       measuredWidth.current = width;
       const cards = measureCards();
-      if (cards.length === 0) return;
       const current = rowHeightRef.current;
-      const next = nextRowHeight(current, cards);
+      const next = nextRowHeight(current, cards, limits);
       if (next === current) return;
       const now = Date.now();
       if (now - adjustStart.current > ROW_HEIGHT_ADJUST_WINDOW_MS) {
@@ -45,7 +45,7 @@ export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: un
       rowHeightRef.current = next;
       setRowHeight(next);
     },
-    [sectionRef],
+    [sectionRef, limits],
   );
 
   useEffect(() => {
@@ -89,14 +89,14 @@ export function useRowHeight(sectionRef: RefObject<HTMLElement | null>, data: un
     const timer = setTimeout(() => {
       const cards = measureCards();
       if (cards.length === 0) return;
-      const target = rowHeightFor(cards);
+      const target = rowHeightFor(cards, limits);
       logDebug('timetable', '行高自检', { rowHeight: rowHeightRef.current, target, cards: cards.length });
-      if (target !== null && target >= ROW_HEIGHT_MAX) {
+      if (target !== null && target >= limits.max) {
         logWarn('timetable', '行高已到上限，仍有内容被裁', { rowHeight: rowHeightRef.current, target, cards: cards.length });
       }
     }, 2500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [limits]);
 
   return rowHeight;
 }

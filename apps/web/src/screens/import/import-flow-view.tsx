@@ -6,8 +6,9 @@ import { PreviewStep } from './preview-step.tsx';
 import { SourceStep } from './source-step.tsx';
 import { StepBar } from './step-bar.tsx';
 import { useBackHandler } from '../../lib/use-back.ts';
-import { canGoBack } from './import-flow-model.ts';
+import { canGoBack, type ImportFileSeed } from './import-flow-model.ts';
 import { useImportFlow, type ImportFlowApi } from './use-import-flow.ts';
+import { useImageSource } from './use-image-source.ts';
 import { usePasteSource } from './use-paste-source.ts';
 import { useWindowSource } from './use-window-source.ts';
 
@@ -20,6 +21,8 @@ export interface ImportFlowProps {
   onClose: () => void;
   /** 预填的粘贴文本：直接进入「网页文本」一步，由用户点识别进预览 */
   initialText?: string | null | undefined;
+  /** 从其他应用分享来的文件：课表文件直接进预览，截图停在识别一步等用户确认发送 */
+  initialFile?: ImportFileSeed | null | undefined;
   /** 是否在用户眼前：收起的折叠区里不接 Esc / 返回键 */
   visible?: boolean | undefined;
 }
@@ -29,9 +32,10 @@ export interface ImportFlowProps {
  * 步骤只在这里做 switch 分派，业务状态在 use-import-flow / use-paste-source / use-window-source，
  * 纯状态机与选择逻辑在 import-flow-model。
  */
-export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, initialText = null, visible = true }: ImportFlowProps) {
+export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, initialText = null, initialFile = null, visible = true }: ImportFlowProps) {
   const flow = useImportFlow({ storage, semesterId, onDone });
   const paste = usePasteSource({ storage, semesterId, onAccepted: flow.accept });
+  const image = useImageSource({ storage, semesterId, onAccepted: flow.accept });
   // 只在打开时预填一次：之后用户改动粘贴框不再被覆盖
   const prefilled = useRef(false);
   useEffect(() => {
@@ -41,6 +45,14 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
     paste.setText(initialText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialText]);
+  useEffect(() => {
+    if (prefilled.current || initialFile === null) return;
+    prefilled.current = true;
+    flow.pickPasteSource(initialFile.source);
+    if (initialFile.source === 'image') void image.pick(initialFile.file);
+    else void paste.selectFile(initialFile.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFile]);
   // 弹窗里 Esc / 返回键先退一步，到第一步再交给弹窗关闭
   useBackHandler(visible && canGoBack(flow.step), flow.back);
   const windowSource = useWindowSource({
@@ -53,7 +65,7 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
   return (
     <div className="flex flex-col gap-3">
       <StepBar step={flow.step} onBack={flow.back} />
-      {renderStep(flow, paste, windowSource, onManual, onClose)}
+      {renderStep(flow, paste, image, windowSource, onManual, onClose)}
     </div>
   );
 }
@@ -61,6 +73,7 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
 function renderStep(
   flow: ImportFlowApi,
   paste: ReturnType<typeof usePasteSource>,
+  image: ReturnType<typeof useImageSource>,
   windowSource: ReturnType<typeof useWindowSource>,
   onManual: (() => void) | undefined,
   onClose: () => void,
@@ -84,6 +97,7 @@ function renderStep(
           channel={flow.channel}
           pasteSource={flow.pasteSource}
           paste={paste}
+          image={image}
           windowSource={windowSource}
           onPickPasteSource={flow.pickPasteSource}
           onUsePaste={() => flow.pickPasteSource('page')}

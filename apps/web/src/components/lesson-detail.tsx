@@ -1,4 +1,4 @@
-import { CalendarClock, MapPin, PencilLine, Trash2, User, X } from 'lucide-react';
+import { CalendarClock, MapPin, PencilLine, Plus, Trash2, User, X } from 'lucide-react';
 import { deleteCourse, deleteEvent, deleteSchedule, WEEKDAY_LABELS, type EventRow, type Storage } from '@dawn-tick/core';
 import type { CourseDetail, LessonCell } from '../data.ts';
 import { Button } from './ui/button.tsx';
@@ -8,7 +8,9 @@ import { errorMessage } from '../lib/errors.ts';
 import { logWarn } from '../log.ts';
 import { adjustmentSummary } from '../screens/timetable/lesson-adjustment.ts';
 import { formatPeriodRange } from '../lib/format.ts';
+import type { CourseEventItem } from '../lib/course-events.ts';
 import { ReminderForm } from './reminder-form.tsx';
+import { CourseMuteField } from './course-mute-field.tsx';
 import { toast } from './ui/toaster.tsx';
 import { lessonCopy } from '../copy/timetable-lesson.ts';
 
@@ -27,6 +29,13 @@ export interface LessonDetailProps {
   adjustment?: EventRow | null;
   /** 「修改调整」：带着原记录打开调课弹窗；缺省时只能删除 */
   onEditAdjust?: (event: EventRow) => void;
+  /** 上课自动静音的课程开关；没有开启这项功能时不给 */
+  mute?: { excluded: readonly string[]; onChange: (excluded: string[]) => Promise<void> } | undefined;
+  /** 这门课未完成的作业与考试，按时间升序 */
+  events?: readonly CourseEventItem[];
+  onOpenEvent?: (event: EventRow) => void;
+  /** 新建关联到这门课的作业或考试；缺省时不显示新增按钮 */
+  onAddEvent?: (kind: 'homework' | 'exam') => void;
 }
 
 export function LessonDetail({
@@ -40,6 +49,10 @@ export function LessonDetail({
   onAdjust,
   adjustment = null,
   onEditAdjust,
+  mute,
+  events = [],
+  onOpenEvent,
+  onAddEvent,
 }: LessonDetailProps) {
   async function removeAdjustment(event: EventRow): Promise<void> {
     const ok = await confirmAction({
@@ -84,7 +97,7 @@ export function LessonDetail({
       title: lessonCopy.deleteCourseTitle,
       description: DELETE(name, [
         `${lessonCopy.schedulesPart} ${COUNT('schedule', detail.schedules.length)}`,
-        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminder === undefined ? 0 : 1)}`,
+        `${lessonCopy.remindersPart} ${COUNT('reminder', detail.reminders.length)}`,
       ]),
       confirmLabel: lessonCopy.deleteCourseConfirm,
     });
@@ -197,7 +210,52 @@ export function LessonDetail({
       </section>
 
       {detail.course !== undefined && (
+        <section className="flex flex-col gap-2" aria-label={lessonCopy.eventsTitle} data-role="lesson-events">
+          <span className="text-sm font-medium text-ink">{lessonCopy.eventsTitle}</span>
+          {events.length === 0 && <span className="text-xs text-muted">{lessonCopy.eventsEmpty}</span>}
+          {events.map((item) => (
+            <button
+              key={`${item.event.id}-${item.event.on_date ?? ''}`}
+              type="button"
+              className="flex min-h-tap items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong"
+              data-role="lesson-event"
+              aria-label={lessonCopy.editEventAria(item.event.title)}
+              onClick={() => onOpenEvent?.(item.event)}
+            >
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-sm text-ink">
+                  <span className="text-muted">{lessonCopy.eventKind[item.kind]}</span> {item.event.title}
+                </span>
+                <span className="tabular text-xs text-muted">
+                  {item.when ?? lessonCopy.eventUndated}
+                  {item.overdue && ` · ${lessonCopy.eventOverdue}`}
+                </span>
+              </span>
+              {item.countdown !== null && (
+                <span className="tabular shrink-0 text-xs font-semibold text-danger-strong">{item.countdown}</span>
+              )}
+            </button>
+          ))}
+          {onAddEvent !== undefined && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => onAddEvent('homework')}>
+                <Plus className="size-4" aria-hidden />
+                {lessonCopy.addHomeworkButton}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => onAddEvent('exam')}>
+                <Plus className="size-4" aria-hidden />
+                {lessonCopy.addExamButton}
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {detail.course !== undefined && (
         <ReminderForm storage={storage} userId={userId} courseId={detail.course.id} onChanged={onChanged} />
+      )}
+      {detail.course !== undefined && mute !== undefined && (
+        <CourseMuteField courseId={detail.course.id} {...mute} />
       )}
 
       {(detail.course?.note ?? '') !== '' && (

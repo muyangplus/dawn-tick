@@ -15,6 +15,7 @@
 `tools/design/check-a11y.test.mjs` 检查 `tokens.ts` 与 `styles.css` 是否一致。
 
 - 主题切换时，`applyTheme` 把颜色写入根节点的 `--dt-*` 变量。Tailwind 类名使用对应的语义名，如 `surface`、`ink`、`primary`。
+- 字号用 `text-4xs` 至 `text-2xl`，不写 `text-[11px]` 这类固定值，否则字号设置对它不起作用。放大倍数在 `styles.css` 的 `--dt-font-scale` 与 `tokens.ts` 的 `FONT_SCALE`。
 - 阴影只用于悬浮卡片与弹窗。
 - 需要对齐的数字加 `.tabular`。
 
@@ -31,6 +32,7 @@
 
 - 文字与图标使用 `*-strong` 颜色。它们由原色调整明度得到，保证对比度达标。
 - 原色只用于填充、色条和大面积色块。
+- 导航与列表的当前项使用 `.dt-selected`：`selected` 底色、左侧指示条和加粗，不只靠颜色区分。
 - `on-primary` 自动在黑与白之间选择。
 - 课程色有 12 种，按课程创建顺序分配，用完后循环。课程块同时显示文字和左侧色条，颜色不作为唯一区分。
 

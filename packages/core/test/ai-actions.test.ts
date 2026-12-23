@@ -534,6 +534,50 @@ test('create_semester：不设为当前学期时原当前学期不变', async ()
   assert.deepEqual([created?.total_weeks, created?.is_active], [18, 0]);
 });
 
+test('create_semester：沿用已有学期的节次表', async () => {
+  const context = await seeded();
+  const slotsOf = async (semesterId: string): Promise<unknown[]> =>
+    (await alive<TimeSlotRow>(context.storage, 'time_slots'))
+      .filter((slot) => slot.semester_id === semesterId)
+      .sort((left, right) => left.period_no - right.period_no)
+      .map((slot) => [slot.period_no, slot.start_time, slot.end_time, slot.section, slot.label]);
+  const first = await row<TimeSlotRow>(context.storage, 'time_slots', 'ts-1');
+  await context.storage
+    .collection<TimeSlotRow>('time_slots')
+    .put({ ...first, start_time: '08:10', section: 'am', label: '早一' });
+  const source = await slotsOf(SEMESTER_ID);
+  assert.equal(source.length, 6);
+
+  const args = { name: '2027 春', startDate: '2027-02-22', slotsFrom: SEMESTER_ID };
+  const { preview } = await call(context, 'create_semester', args);
+  assert.equal(preview, '新建学期「2027 春」，2027-02-22 开学，共 20 周，沿用「2026-2027 第一学期」的节次，设为当前学期');
+  const created = (await alive<SemesterRow>(context.storage, 'semesters')).find((item) => item.name === '2027 春');
+  assert.ok(created !== undefined);
+  assert.deepEqual(await slotsOf(created.id), source);
+  assert.deepEqual(await slotsOf(SEMESTER_ID), source);
+
+  // 不设为当前学期时预览只写沿用；空字符串等同没填
+  assert.equal(
+    await previewOf(context, 'create_semester', { ...args, active: false }),
+    '新建学期「2027 春」，2027-02-22 开学，共 20 周，沿用「2026-2027 第一学期」的节次',
+  );
+  assert.equal(
+    await previewOf(context, 'create_semester', { ...args, slotsFrom: '', active: false }),
+    '新建学期「2027 春」，2027-02-22 开学，共 20 周',
+  );
+});
+
+test('create_semester：沿用的学期不存在、已删除或属于别人时拒绝', async () => {
+  const context = await seeded();
+  await addOtherUser(context.storage);
+  await context.storage
+    .collection<SemesterRow>('semesters')
+    .put(semesterRow({ id: 'sem-del', name: '已删学期', is_active: 0, deleted_at: NOW }));
+  for (const slotsFrom of ['sem-missing', 'sem-del', 'sem-u2']) {
+    await rejectsArg(context, 'create_semester', { name: 'x', startDate: '2027-02-22', slotsFrom }, `找不到学期 ${slotsFrom}`);
+  }
+});
+
 test('create_semester：参数校验', async () => {
   const context = await seeded();
   await rejectsArg(context, 'create_semester', { startDate: '2027-02-22' }, '缺少参数 name');
@@ -1162,6 +1206,48 @@ test('set_event_done：默认标为已完成，也可改回未完成', async () 
   await rejectsArg(context, 'set_event_done', { id: 'e-1', done: 'yes' }, '参数 done 应为 true 或 false');
 });
 
+/** 每周四 20:00 截止的作业，第 1-3 周，第 1 周已完成。 */
+async function weeklyFixture(): Promise<AiCoreContext> {
+  const context = await seeded();
+  const due = Date.UTC(2026, 8, 10, 12, 0);
+  await context.storage.collection<EventRow>('events').put(
+    eventRow('hw', 'homework', { title: '周报', on_date: '2026-09-10', start_at: due, due_at: due, weeks_mask: weeksToMask([1, 2, 3]), as_day_of_week: 4, done_mask: weeksToMask([1]) }),
+  );
+  return context;
+}
+
+test('list_events：给了日期时重复条目按周各列一次，不给时只列一条并带周次', async () => {
+  const context = await weeklyFixture();
+  const list = async (args: AiArgs) =>
+    ((await call(context, 'list_events', args)).result as { items: Array<Record<string, unknown>> }).items;
+  const [whole, ...rest] = await list({});
+  assert.equal(rest.length, 0);
+  assert.deepEqual([whole?.['id'], whole?.['date'], whole?.['done']], ['hw', '2026-09-10', false]);
+  assert.equal(whole?.['repeatWeeks'], describeWeeks(weeksToMask([1, 2, 3])));
+  assert.equal(whole?.['doneWeeks'], describeWeeks(weeksToMask([1])));
+
+  const pick = (items: Array<Record<string, unknown>>) => items.map((item) => [item['id'], item['date'], item['done']]);
+  assert.deepEqual(pick(await list({ from: '2026-09-07' })), [['hw', '2026-09-17', false], ['hw', '2026-09-24', false]]);
+  assert.deepEqual(pick(await list({ from: '2026-09-07', to: '2026-09-20', includeDone: true })), [['hw', '2026-09-10', true], ['hw', '2026-09-17', false]]);
+  assert.deepEqual(await list({ from: '2026-09-28' }), []);
+});
+
+test('set_event_done：重复条目必须给有安排的日期，只标这一次', async () => {
+  const context = await weeklyFixture();
+  await rejectsArg(context, 'set_event_done', { id: 'hw' }, '「周报」每周重复，要给出 date');
+  await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-09-18' }, '「周报」在 2026-09-18 没有安排');
+  await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-10-01' }, '「周报」在 2026-10-01 没有安排');
+  const { preview } = await call(context, 'set_event_done', { id: 'hw', date: '2026-09-17' });
+  assert.equal(preview, '「周报」2026-09-17 这一次标为已完成');
+  const state = async () => {
+    const saved = await row<EventRow>(context.storage, 'events', 'hw');
+    return [saved.done, saved.done_mask];
+  };
+  assert.deepEqual(await state(), [0, weeksToMask([1, 2])]);
+  await call(context, 'set_event_done', { id: 'hw', date: '2026-09-10', done: false });
+  assert.deepEqual(await state(), [0, weeksToMask([2])]);
+});
+
 // ---- 提醒 ----
 
 test('set_reminder：同一对象再设覆盖原提醒', async () => {
@@ -1183,7 +1269,7 @@ test('set_reminder：同一对象再设覆盖原提醒', async () => {
   const rows = await alive<ReminderRow>(context.storage, 'reminders');
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.id, created[0]?.id);
-  assert.deepEqual([rows[0]?.advance_minutes, rows[0]?.enabled], [10, 0]);
+  assert.deepEqual([rows[0]?.advance_minutes, rows[0]?.enabled], [30, 0], '没给提前量，沿用 30 分钟');
 });
 
 test('set_reminder：时段与日程对象的名称', async () => {
@@ -1211,6 +1297,52 @@ test('set_reminder：参数校验', async () => {
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: 10081 }, '参数 advanceMinutes 不能大于 10080');
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: -1 }, '参数 advanceMinutes 不能小于 0');
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', enabled: 1 }, '参数 enabled 应为 true 或 false');
+});
+
+test('set_reminder：advances 设多次，优先于 advanceMinutes，再设整体覆盖', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  const advances = async () =>
+    (await alive<ReminderRow>(context.storage, 'reminders')).map((item) => item.advance_minutes).sort((a, b) => a - b);
+  const { preview } = await call(context, 'set_reminder', { ...target, advances: [1440, 30, 30], advanceMinutes: 5 });
+  assert.equal(preview, '给「高等数学」设提醒，提前 30、1440 分钟');
+  assert.deepEqual(await advances(), [30, 1440]);
+  await call(context, 'set_reminder', { ...target, advances: [0, 60, 1440] });
+  assert.deepEqual(await advances(), [0, 60, 1440]);
+  await call(context, 'set_reminder', { ...target, advanceMinutes: 15 });
+  assert.deepEqual(await advances(), [15]);
+});
+
+test('set_reminder：没给提前量时沿用已有各次，空数组删除', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  const rules = async () =>
+    (await alive<ReminderRow>(context.storage, 'reminders'))
+      .map((item) => [item.advance_minutes, item.enabled])
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+  await call(context, 'set_reminder', { ...target, advances: [1440, 30] });
+  await call(context, 'set_reminder', { ...target, enabled: false });
+  assert.deepEqual(await rules(), [[30, 0], [1440, 0]]);
+  const on = await call(context, 'set_reminder', { ...target, enabled: true });
+  assert.equal(on.preview, '给「高等数学」设提醒，提前 30、1440 分钟');
+  assert.deepEqual(await rules(), [[30, 1], [1440, 1]]);
+
+  const removed = await call(context, 'set_reminder', { ...target, advances: [], advanceMinutes: 5 });
+  assert.equal(removed.preview, '删除「高等数学」的提醒');
+  assert.equal(removed.result, '已删除「高等数学」的提醒');
+  assert.deepEqual(await rules(), []);
+  await call(context, 'set_reminder', target);
+  assert.deepEqual(await rules(), [[10, 1]], '删除后再设回到默认 10 分钟');
+});
+
+test('set_reminder：advances 的个数与范围校验', async () => {
+  const context = await seeded();
+  const target = { targetType: 'course', targetId: 'c-1' };
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [1, 2, 3, 4, 5, 6] }, '参数 advances 最多 5 个');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [10081] }, '参数 advances 里的值应为 0-10080 的整数');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: [-1] }, '参数 advances 里的值应为 0-10080 的整数');
+  await rejectsArg(context, 'set_reminder', { ...target, advances: 30 }, '参数 advances 应为整数数组');
+  assert.equal((await alive<ReminderRow>(context.storage, 'reminders')).length, 0);
 });
 
 test('delete_reminder：只删本人的提醒', async () => {

@@ -97,6 +97,8 @@ function appData(overrides: Partial<AppData> = {}, cells: readonly LessonCell[] 
     lessonsByDate: new Map(),
     holidayLabels: new Map(),
     workdayDates: [],
+    makeupDays: new Map(),
+    undecidedWorkdays: [],
     semester: SEMESTER,
     semesters: [SEMESTER],
     slots: PERIODS,
@@ -111,6 +113,8 @@ function appData(overrides: Partial<AppData> = {}, cells: readonly LessonCell[] 
     todos: [],
     labs: [],
     countdowns: [],
+    steps: new Map(),
+    repeats: new Map(),
     reschedules: [],
     ...overrides,
   };
@@ -202,6 +206,26 @@ test('7 天但隐藏周末：跨到下一周的 7 个工作日，标题写第 7�
   assert.equal(result.columns[5]?.date, '2026-10-26');
   assert.equal(result.columns[6]?.date, '2026-10-27');
   assert.equal(result.subtitle, '第 7–8 周 · 10/19–27');
+});
+
+test('隐藏周末时补课日另占一列，工作日列数不变', () => {
+  const makeup = lesson({ date: '2026-10-24', dayOfWeek: 6 });
+  const data = appData({ makeupDays: new Map([['2026-10-24', 1]]) }, [makeup]);
+  const result = model({ viewDays: 5, hideWeekends: true }, [], data);
+  assert.deepEqual(
+    result.columns.map((column) => [column.date, column.weekdayLabel]),
+    [
+      ['2026-10-19', '周一'],
+      ['2026-10-20', '周二'],
+      ['2026-10-21', '周三'],
+      ['2026-10-22', '周四'],
+      ['2026-10-23', '周五'],
+      ['2026-10-24', '周六'],
+    ],
+  );
+  assert.equal(result.subtitle, '第 7 周 · 10/19–24');
+  assert.deepEqual(result.cards.map((card) => card.name), ['高等数学']);
+  assert.equal(result.empty, false);
 });
 
 test('无课空态：保留节次网格并给出空态文案', () => {

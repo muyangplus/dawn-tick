@@ -49,11 +49,14 @@ export const NATIVE_COMMANDS = [
   'reveal_path',
   'run_installer',
   'stage_update',
+  'check_staged_update',
+  'clear_staged_updates',
   'save_file',
   'windows_install_kind',
   'prepare_portable_update',
   'exit_for_update',
   'tray_status',
+  'set_tray_update',
   'open_external_url',
   'open_log_dir',
   'lan_sync_start',
@@ -70,6 +73,7 @@ export const NATIVE_COMMANDS = [
   'mcp_stdio_start',
   'mcp_stdio_send',
   'mcp_stdio_stop',
+  'set_global_shortcuts',
 ] as const;
 
 /** 已注册的 Tauri 命令名。 */
@@ -80,6 +84,9 @@ export type NativeCommand = (typeof NATIVE_COMMANDS)[number];
  * 事件负载：`{ id: string, action: 'snooze' | 'done' | 'mute' }`。
  */
 export const REMINDER_ACTION_EVENT = 'reminder-action';
+
+/** 全局快捷键的动作事件名，与 Rust `global_shortcut::QUICK_ACTION_EVENT` 逐字一致；负载是动作名。 */
+export const QUICK_ACTION_EVENT = 'quick-action';
 
 /** 悬浮窗尺寸来源：默认 / 记住的 / 按内容 / 手动拉伸。 */
 export type WidgetSizeSource = 'default' | 'remembered' | 'content' | 'manual';

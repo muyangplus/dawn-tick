@@ -15,12 +15,17 @@ import {
   type Storage,
   type StoreName,
 } from '@dawn-tick/core';
+import { GlobalShortcutSettings } from '../src/components/global-shortcut-settings.tsx';
+import { lazyScreen } from '../src/components/lazy-screen.tsx';
 import { toast } from '../src/components/ui/toaster.tsx';
+import { appShellCopy } from '../src/copy/app-shell.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
 import { importPasteCopy } from '../src/copy/import-paste.ts';
 import { lanSyncPanelCopy } from '../src/copy/sync-lan-panel.ts';
+import { globalShortcutsCopy } from '../src/copy/settings-global-shortcuts.ts';
 import { storageCopy } from '../src/copy/backup-storage.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
+import { applyGlobalShortcuts } from '../src/lib/global-shortcuts.ts';
 import { useTextDraft } from '../src/lib/use-text-draft.ts';
 import { createPairing, handleLanRequest, hashToken, type LanServerContext, type TrustedToken } from '../src/lan-sync.ts';
 import { clearPendingRestart, pendingRestartSources } from '../src/pending-restart.ts';
@@ -476,6 +481,178 @@ async function storageChoiceCase(check: Check): Promise<void> {
   }
 }
 
+/** 按需加载的界面：占位、预载与失败重试。 */
+async function lazyScreenCases(check: Check): Promise<void> {
+  function Body({ label }: { label: string }) {
+    return <p>{`内容：${label}`}</p>;
+  }
+  /** 占位渲染过几次：只看最终界面看不出闪过占位 */
+  let placeholders = 0;
+  function Placeholder() {
+    placeholders += 1;
+    return <p>加载中</p>;
+  }
+
+  let loads = 0;
+  const load = async (): Promise<typeof Body> => {
+    loads += 1;
+    return Body;
+  };
+  const First = lazyScreen(load, { fallback: <Placeholder /> });
+  const first = mount(<First label="首次" />);
+  const shown = await waitFor(() => first.container.textContent === '内容：首次');
+  check('按需加载：首次打开先占位，取回后显示内容', shown && placeholders > 0, first.container.textContent ?? '');
+  first.root.unmount();
+
+  const Preloaded = lazyScreen(load, { fallback: <Placeholder /> });
+  await Preloaded.preload();
+  placeholders = 0;
+  loads = 0;
+  const ready = mount(<Preloaded label="已预载" />);
+  await waitFor(() => ready.container.textContent !== '');
+  check(
+    '按需加载：已预载时首次渲染就是内容，不再加载',
+    ready.container.textContent === '内容：已预载' && placeholders === 0 && loads === 0,
+    `占位=${placeholders} 加载=${loads}`,
+  );
+  ready.root.unmount();
+
+  let attempts = 0;
+  const Flaky = lazyScreen(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('旧文件已不在');
+    return Body;
+  });
+  const flaky = mount(<Flaky label="重试" />);
+  const failed = await waitFor(() => flaky.container.querySelector('[data-role="lazy-screen-error"]') !== null);
+  check(
+    '按需加载：失败时显示错误与重试',
+    failed && (flaky.container.textContent ?? '').includes(appShellCopy.lazyScreen.failed) && attempts === 1,
+    `次数=${attempts} ${flaky.container.textContent ?? ''}`,
+  );
+  clickByText(flaky.container, appShellCopy.lazyScreen.retryButton);
+  const retried = await waitFor(() => flaky.container.textContent === '内容：重试');
+  check('按需加载：重试成功后显示内容', retried && attempts === 2, `次数=${attempts}`);
+  flaky.root.unmount();
+}
+
+/** 全局快捷键：录制按键、报错与取消。 */
+async function globalShortcutCases(check: Check): Promise<void> {
+  const copy = globalShortcutsCopy;
+  /** 每次下发给原生层的按键 */
+  const sent: string[] = [];
+  const uninstall = installTauri((command, args) => {
+    if (command !== 'set_global_shortcuts') return undefined;
+    const bindings = args['bindings'] as Array<{ action: string; keys: string }>;
+    sent.push(bindings.map((item) => item.keys).join());
+    // 「快速加待办」的按键总被占用
+    return bindings.filter((item) => item.action === 'todo').map((item) => ({ action: item.action, error: '占用' }));
+  });
+  const initial = { ...(await readSettings(new MemoryStorage())), globalShortcuts: true };
+  const patches: Array<Partial<AppSettings>> = [];
+  function Host() {
+    const [settings, setSettings] = useState(initial);
+    return (
+      <GlobalShortcutSettings
+        supported
+        settings={settings}
+        onPatch={async (patch) => {
+          patches.push(patch);
+          const next = { ...settings, ...patch };
+          setSettings(next);
+          await applyGlobalShortcuts(next);
+        }}
+      />
+    );
+  }
+  const leaked: string[] = [];
+  const onWindowKey = (event: KeyboardEvent): void => void leaked.push(event.code);
+  window.addEventListener('keydown', onWindowKey);
+  await applyGlobalShortcuts(initial);
+  const view = mount(<Host />);
+  try {
+    await flush(4);
+    const field = (label: string): HTMLButtonElement | null =>
+      view.container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}："]`);
+    const recording = (): HTMLButtonElement | null =>
+      view.container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    const alerts = (): string =>
+      [...view.container.querySelectorAll('[role="alert"]')].map((item) => item.textContent ?? '').join('|');
+    const start = async (label: string): Promise<void> => {
+      const button = field(label);
+      button?.focus();
+      button?.click();
+      await flush(3);
+    };
+    const press = async (code: string, held: KeyboardEventInit = {}): Promise<void> => {
+      recording()?.dispatchEvent(new window.KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...held }));
+      await flush(3);
+    };
+    const both = { ctrlKey: true, altKey: true };
+
+    const occupied = alerts();
+    await start(copy.actions.show);
+    check(
+      '全局快捷键：没注册上的项有提示；点按键进入录制并暂停已注册的',
+      occupied === copy.occupied && recording()?.textContent === copy.recording && sent.at(-1) === '',
+      `提示=${occupied} 按键=${recording()?.textContent ?? '(无)'} 下发=${sent.join(' / ')}`,
+    );
+
+    await press('ControlLeft', { ctrlKey: true });
+    const holding = `${alerts()}${recording() === null}`;
+    await press('KeyJ', { ctrlKey: true });
+    const single = alerts();
+    await press('KeyN', both);
+    const duplicate = alerts();
+    await press('Space', both);
+    const unsupported = alerts();
+    check(
+      '全局快捷键：单个修饰键、与另一项相同、不支持的键都报错，不保存并继续录制',
+      holding === 'false' &&
+        single.includes('至少同时按住') &&
+        duplicate === copy.duplicate(copy.actions.todo) &&
+        unsupported === copy.unsupportedKey &&
+        recording() !== null &&
+        patches.length === 0,
+      `只按修饰键=${holding} 单=${single} 同=${duplicate} 不支持=${unsupported} 保存=${JSON.stringify(patches)}`,
+    );
+
+    await press('KeyJ', both);
+    check(
+      '全局快捷键：按下 Ctrl+Alt+J 即保存，结束录制并按新按键注册',
+      JSON.stringify(patches) === '[{"globalShortcutShow":"Ctrl+Alt+J"}]' &&
+        recording() === null &&
+        field(copy.actions.show)?.getAttribute('aria-label') === copy.recordAria(copy.actions.show, 'Ctrl+Alt+J') &&
+        sent.at(-1) === 'Ctrl+Alt+J,Ctrl+Alt+N',
+      `保存=${JSON.stringify(patches)} 下发=${sent.join(' / ')}`,
+    );
+
+    await start(copy.actions.show);
+    const paused = sent.at(-1);
+    await press('Escape', { key: 'Escape' });
+    check(
+      '全局快捷键：Esc 取消录制、不保存并恢复注册，录制中的按键不传到 window',
+      paused === '' && recording() === null && patches.length === 1 && sent.at(-1) === 'Ctrl+Alt+J,Ctrl+Alt+N' && leaked.length === 0,
+      `保存=${patches.length} 下发=${sent.join(' / ')} 传出=${leaked.join() || '(无)'}`,
+    );
+
+    view.container.querySelector<HTMLElement>(`button[aria-label="${copy.clearAria(copy.actions.show)}"]`)?.click();
+    await flush(3);
+    check(
+      '全局快捷键：清除后显示未设置，只注册剩下的一项',
+      field(copy.actions.show)?.textContent === copy.unset && patches.at(-1)?.globalShortcutShow === '' && sent.at(-1) === 'Ctrl+Alt+N',
+      `按键=${field(copy.actions.show)?.textContent ?? '(无)'} 下发=${sent.at(-1) ?? '(无)'}`,
+    );
+  } finally {
+    view.root.unmount();
+    view.container.remove();
+    window.removeEventListener('keydown', onWindowKey);
+    await flush(2);
+    await applyGlobalShortcuts({ ...initial, globalShortcuts: false });
+    uninstall();
+  }
+}
+
 export async function runRegressions(check: Check): Promise<void> {
   await textDraftCases(check);
   await webdavAddressCase(check);
@@ -483,4 +660,6 @@ export async function runRegressions(check: Check): Promise<void> {
   await formRetryCases(check);
   await importWeeksCases(check);
   await storageChoiceCase(check);
+  await lazyScreenCases(check);
+  await globalShortcutCases(check);
 }

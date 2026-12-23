@@ -5,7 +5,9 @@ import { useAction } from '../../lib/action.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { CourseManager } from '../course-manager.tsx';
+import { FreeTimeDialog } from './free-time-dialog.tsx';
 import { DeleteSemesterDialog, EditSemesterDialog, NewSemesterForm } from './semester-dialogs.tsx';
+import { freeTimeCopy } from '../../copy/free-time.ts';
 import { semestersCopy } from '../../copy/settings-semesters.ts';
 
 export interface SemestersCardProps {
@@ -21,7 +23,7 @@ export interface SemestersCardProps {
 }
 
 /**
- * 学期设置卡：学期列表（切换 / 编辑 / 删除）、新建学期与课程管理。
+ * 学期设置卡：学期列表（切换 / 编辑 / 删除）、新建学期、课程管理与空闲时间对比。
  *
  * 表单、编辑与删除确认都拆到 `semester-dialogs.tsx`；卡内只留列表与课程管理，
  * 学期增删改后统一 `onChanged` 让上层重读数据。
@@ -38,6 +40,7 @@ export function SemestersCard({
   onChanged,
 }: SemestersCardProps) {
   const { busy, run } = useAction();
+  const [freeTimeOpen, setFreeTimeOpen] = useState(false);
   const [editing, setEditing] = useState<SemesterRow | null>(null);
   const [removing, setRemoving] = useState<SemesterRow | null>(null);
 
@@ -104,7 +107,14 @@ export function SemestersCard({
           ))}
         </ul>
       )}
-      <NewSemesterForm storage={storage} userId={userId} settings={settings} onChanged={onChanged} />
+      <NewSemesterForm
+        storage={storage}
+        userId={userId}
+        settings={settings}
+        semesters={semesters}
+        activeSemesterId={activeSemesterId}
+        onChanged={onChanged}
+      />
       {activeSemesterId !== null && (
         <CourseManager
           storage={storage}
@@ -115,6 +125,20 @@ export function SemestersCard({
           totalWeeks={totalWeeks}
           onChanged={onChanged}
         />
+      )}
+      {activeSemesterId !== null && (
+        <>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            data-role="free-time-open"
+            onClick={() => setFreeTimeOpen(true)}
+          >
+            {freeTimeCopy.open}
+          </Button>
+          <FreeTimeDialog open={freeTimeOpen} onOpenChange={setFreeTimeOpen} storage={storage} semesterId={activeSemesterId} />
+        </>
       )}
 
       {editing !== null && (

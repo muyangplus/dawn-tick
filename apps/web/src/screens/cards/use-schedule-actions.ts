@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import {
+  WEEKDAY_LABELS,
   addDays,
   dateRange,
   deleteEvent,
+  setEventDone,
   updateEvent,
   type EventRow,
   type Storage,
@@ -25,13 +27,15 @@ export interface ScheduleActions {
   setHoliday(date: string): Promise<boolean>;
   /** 把某天设为非假日（记一条 workday，扣掉内置假日） */
   setWorkday(date: string): Promise<boolean>;
+  /** 调休上班日按星期几的课表补课；null 表示不补课 */
+  setMakeup(date: string, dayOfWeek: number | null): Promise<boolean>;
   /** 把一段连续日期设为假日：超出 60 天或日期为空时提示并返回 false */
   setHolidayRange(from: string, to: string): Promise<boolean>;
   /** 把某天的课全部停掉 */
   cancelDayLessons(date: string): Promise<boolean>;
   /** 把某天的课顺延到次日同节次 */
   moveDayLessons(date: string): Promise<boolean>;
-  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用） */
+  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用）；重复条目只改 event 所在那一周 */
   setDone(event: EventRow, done: boolean): Promise<void>;
   /** 软删除一条调课/调休记录 */
   deleteAdjust(event: EventRow): Promise<void>;
@@ -103,6 +107,26 @@ export function useScheduleActions(input: {
         }).then((result) => result.ok);
       },
 
+      async setMakeup(date, asDayOfWeek) {
+        if (semesterId === null) return false;
+        const weekday = asDayOfWeek === null ? '' : (WEEKDAY_LABELS[asDayOfWeek - 1] ?? '');
+        return run({
+          scope: 'timetable',
+          label: scheduleCopy.settingMakeup,
+          ok: asDayOfWeek === null ? scheduleCopy.makeupSkipped : scheduleCopy.makeupSet(date, weekday),
+          fail: { what: scheduleCopy.makeupFailed, next: scheduleCopy.retry },
+          task: async () => {
+            await writeDayKind(
+              storage,
+              asDayOfWeek === null
+                ? { semesterId, dates: [date], type: 'workday', title: scheduleCopy.makeupSkipTitle }
+                : { semesterId, dates: [date], type: 'makeup', title: scheduleCopy.makeupTitle(weekday), asDayOfWeek },
+            );
+            onChanged();
+          },
+        }).then((result) => result.ok);
+      },
+
       async setHolidayRange(from, to) {
         if (semesterId === null) return false;
         const first = from <= to ? from : to;
@@ -165,7 +189,7 @@ export function useScheduleActions(input: {
 
       async setDone(event, done) {
         await write(done ? scheduleCopy.markDone : scheduleCopy.unmarkDone, async () => {
-          await updateEvent(storage, event.id, { done: done ? 1 : 0 });
+          await setEventDone(storage, event.id, done, event.on_date);
           logInfo('timetable', '条目完成状态已更新', { id: event.id, done });
         });
       },

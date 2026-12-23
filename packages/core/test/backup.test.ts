@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import {
   BACKUP_FORMAT,
   BACKUP_META_KEYS,
+  BACKUP_VERSION,
   exportBackup,
   importBackup,
   parseBackup,
   summarizeBackup,
   type ImportBackupOptions,
 } from '../src/backup.ts';
-import { createSemester } from '../src/mutations.ts';
+import { createSemester, setEventDone } from '../src/mutations.ts';
+import { isDoneOn } from '../src/event-repeats.ts';
+import type { EventRow } from '../src/types.ts';
 import { EXPORT_EXCLUDED_KEYS, LAN_EXCLUDED_KEYS, SETTING_META_KEYS, readSettings, writeSettings } from '../src/settings.ts';
 import { activeSemester, weekView } from '../src/repository.ts';
 import { START_DATE, USER_ID, createStorage, eventRow, semesterRow, timeSlotRow, userRow, weekRange } from './kit/index.ts';
@@ -223,6 +226,7 @@ test('设置清单覆盖全部设置键', async () => {
   const { storage } = await seedStorage();
   await writeSettings(storage, {
     autoCheckUpdate: false,
+    autoDownloadUpdate: false,
     todoSort: 'type',
     devFeatures: false,
     logEnabled: false,
@@ -231,6 +235,7 @@ test('设置清单覆盖全部设置键', async () => {
   });
   const payload = await exportBackup(storage, { modules: ['settings'] });
   assert.equal(payload.meta['auto_check_update'], '0');
+  assert.equal(payload.meta['auto_download_update'], '0');
   assert.equal(payload.meta['todo_sort'], 'type');
   assert.equal(payload.meta['dev_features'], '0');
   assert.equal(payload.meta['log_enabled'], '0');
@@ -242,6 +247,7 @@ test('设置清单覆盖全部设置键', async () => {
   await importBackup(target, payload, { modules: ['settings'], mode: 'overwrite' });
   const settings = await import('../src/settings.ts').then((module) => module.readSettings(target));
   assert.equal(settings.todoSort, 'type');
+  assert.equal(settings.autoDownloadUpdate, false);
   assert.equal(settings.devFeatures, false);
 });
 
@@ -249,7 +255,14 @@ test('备份键清单由设置键清单派生', () => {
   assert.ok(BACKUP_META_KEYS.includes('week_starts_today'), '缺 week_starts_today');
   assert.ok(BACKUP_META_KEYS.includes('hide_weekends'), '缺 hide_weekends');
   assert.equal(BACKUP_META_KEYS.includes('webdav_password'), false, '密码不应进备份');
-  for (const key of ['wal_mode', 'auto_start', 'start_hidden']) {
+  for (const key of [
+    'wal_mode',
+    'auto_start',
+    'start_hidden',
+    'global_shortcuts',
+    'global_shortcut_show',
+    'global_shortcut_todo',
+  ]) {
     assert.equal(BACKUP_META_KEYS.includes(key), false, `${key} 是本机设置，不进备份`);
   }
   for (const key of SETTING_META_KEYS) {
@@ -589,4 +602,46 @@ test('旧备份里跨零点的节次仍可导入', async () => {
   });
   assert.deepEqual(result.warnings, []);
   assert.equal((await storage.collection('time_slots').getAll()).length, 1);
+});
+
+test('v1 备份没有 done_mask：重复实验照常导入，勾完的仍算全部完成，之后可按周改', async () => {
+  const row = (id: string, done: number): Record<string, unknown> => {
+    const { done_mask: _omitted, ...rest } = eventRow(id, 'lab', { on_date: '2026-09-10', period_start: 3, weeks_mask: 0b111, as_day_of_week: 4, done });
+    return rest;
+  };
+  const payload = parseBackup(JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: 1,
+    exportedAt: 1,
+    stores: { users: [userRow()], semesters: [semesterRow()], events: [row('all', 1), row('none', 0)] },
+    meta: {},
+  }));
+  const storage = validatedStorage(createStorage());
+  const result = await importBackup(storage, payload);
+  assert.deepEqual([result.imported, result.warnings], [4, []]);
+  const doneWeeks = async (id: string): Promise<boolean[]> => {
+    const event = await storage.collection<EventRow>('events').get(id);
+    assert.ok(event !== undefined);
+    return ['2026-09-10', '2026-09-17', '2026-09-24'].map((date) => isDoneOn(event, date, semesterRow()));
+  };
+  assert.deepEqual(await doneWeeks('all'), [true, true, true]);
+  assert.deepEqual(await doneWeeks('none'), [false, false, false]);
+  await setEventDone(storage, 'all', false, '2026-09-17');
+  await setEventDone(storage, 'none', true, '2026-09-17');
+  assert.deepEqual(await doneWeeks('all'), [true, false, true]);
+  assert.deepEqual(await doneWeeks('none'), [false, true, false]);
+});
+
+test('重复作业与按周完成随备份还原；比当前更新的版本拒绝', async () => {
+  const source = createStorage();
+  await source.collection('users').put(userRow());
+  await source.collection('semesters').put(semesterRow());
+  await source.collection('events').put(eventRow('hw', 'homework', { on_date: '2026-09-10', weeks_mask: 0b111, as_day_of_week: 4, done_mask: 0b010 }));
+  const payload = await exportBackup(source);
+  assert.equal(payload.version, 2);
+  const target = createStorage();
+  assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
+  const row = await target.collection<EventRow>('events').get('hw');
+  assert.deepEqual([row?.weeks_mask, row?.done, row?.done_mask], [0b111, 0, 0b010]);
+  assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: BACKUP_VERSION + 1 })), /高于当前支持/);
 });

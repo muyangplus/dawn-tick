@@ -5,7 +5,7 @@ import { listTimeSlots, type Storage, type TimeSlotRow } from '@dawn-tick/core';
 import { Button } from '../components/ui/button.tsx';
 import { SettingsSection } from '../components/settings-section.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../components/ui/dialog.tsx';
-import { SchoolPicker } from '../components/school-picker.tsx';
+import { SchoolPicker } from '../components/school-picker-lazy.tsx';
 import { toast } from '../components/ui/toaster.tsx';
 import { useAction } from '../lib/action.ts';
 import { logInfo } from '../log.ts';

@@ -8,17 +8,16 @@ export const todoFormCopy = {
     exam: '考试',
     lab: '实验',
   },
-  /** 提前提醒下拉，键与 `ADVANCE_OPTIONS` 的 id 对应 */
+  /** 提前提醒的可选项，可以选几个 */
   advance: {
-    none: '不提醒',
-    same: '当天提醒',
+    same: '准时',
     half: '提前 30 分钟',
     day: '提前 1 天',
     three: '提前 3 天',
     week: '提前 1 周',
   },
 
-  /** 不在下拉选项里的提前量（助手或导入写入的） */
+  /** 不在固定选项里的提前量（助手或导入写入的） */
   advanceCustom: (minutes: number) =>
     minutes % 1440 === 0
       ? `提前 ${minutes / 1440} 天`
@@ -36,7 +35,8 @@ export const todoFormCopy = {
   added: (kind: string, title: string) => `已添加${kind}「${title}」`,
   saveFailed: (reason: string) => fail('保存', reason, '请重试'),
   deleteTitle: '删除待办',
-  deleteDescription: (title: string) => DELETE(title, ['关联提醒']),
+  deleteDescription: (title: string, repeating: boolean) =>
+    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
   deleting: '正在删除…',
   deleted: (title: string) => `已删除「${title}」`,
@@ -69,7 +69,9 @@ export const todoFormCopy = {
   examTimeLabel: '开考时间',
   startTimeLabel: '开始时间',
   endTimeLabel: '结束时间',
-  advanceLabel: '提前提醒',
+  advanceLabel: '提前提醒（可多选）',
+  advanceLoading: '读取中…',
+  advanceHint: (count: number) => (count === 0 ? '不提醒' : `共提醒 ${count} 次`),
   advanceAriaExam: '考试提前提醒',
   advanceAria: '待办提前提醒',
   customTimeLabel: '自定义时间',
@@ -77,9 +79,9 @@ export const todoFormCopy = {
 
   repeatLabel: '每周重复',
   repeatDescription: '关闭时只在这一天',
-  repeatAria: '实验每周重复',
+  repeatAria: { lab: '实验每周重复', homework: '作业每周重复' },
   weekdayLabel: '星期',
-  weekdayAria: '实验星期',
+  weekdayAria: { lab: '实验星期', homework: '作业星期' },
   repeatNote: '按「星期」与所选周次重复',
   repeatHelp: '「首次日期」只决定第一次上课的日期',
   periodStartLabel: '起始节',
@@ -100,6 +102,14 @@ export const todoFormCopy = {
   manualDoneLabel: '需要手动确认完成',
   manualDoneDescription: '过期后仍留在待办列表',
   noteLabel: '备注',
+
+  stepsLabel: '步骤',
+  stepsProgress: (done: number, total: number) => `已完成 ${done} / ${total}`,
+  stepTitleAria: (index: number) => `第 ${index} 步`,
+  stepDoneAria: (index: number) => `完成第 ${index} 步`,
+  stepRemoveAria: (index: number) => `删除第 ${index} 步`,
+  stepPlaceholder: '例如：查资料',
+  stepAddButton: '加一步',
 
   deleteItemAria: (title: string) => `删除条目 ${title}`,
   deleteButton: '删除这条',

@@ -24,6 +24,7 @@ import {
   pickBetaCandidate,
 } from './lib/update-release.ts';
 import { updateTaskCopy } from './copy/update-task.ts';
+import type { ReleaseHistoryItem } from './lib/update-notes.ts';
 
 /** 发布解析（版本比较、资产挑选、beta 候选）在 `lib/update-release.ts`，这里转出保持调用路径不变。 */
 export {
@@ -86,6 +87,8 @@ export interface UpdateManifest {
   releasedAt?: number;
   commit?: string;
   notes?: string;
+  /** 往期版本说明，新的在前；旧清单没有 */
+  history?: ReleaseHistoryItem[];
   /**
    * 各平台产物。`windows` 是当前安装方式的首选产物（有安装包时优先安装包），
    * `windowsPortable` 单独保留便携 zip：便携版自动更新要用 zip 覆盖 exe，不能被安装包挤掉。

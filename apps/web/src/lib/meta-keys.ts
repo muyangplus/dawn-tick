@@ -41,6 +41,12 @@ export const PRESET_CONTENT_META_KEY = 'presets_content_v1';
 /** 更新运营：用户点了「忽略此版本」后记住的版本号（只忽略这一个版本）。 */
 export const IGNORED_UPDATE_VERSION_META_KEY = 'ignored_update_version';
 
+/** 已下载并通过校验、等待安装的更新；只存本机。 */
+export const STAGED_UPDATE_META_KEY = 'staged_update_v1';
+
+/** 更新重启前所在的页面：重新打开后回到那里。 */
+export const UPDATE_RESUME_META_KEY = 'update_resume_v1';
+
 /** 新版本内容：上次运行时的应用版本，升级后据此弹一次说明。 */
 export const LAST_RUN_VERSION_META_KEY = 'last_run_version';
 
@@ -66,6 +72,12 @@ export const AI_KEY_ORIGIN_META_KEY = 'ai_api_key_origin';
 
 /** AI 助手接入的外部服务（MCP）：令牌与环境变量加密在内，只存本机，不进备份与同步。 */
 export const MCP_SERVERS_META_KEY = 'mcp_servers_v1';
+
+/** 写入手机系统日历（安卓）的开关与上次结果。只对本机有效，不进备份与同步。 */
+export const SYSTEM_CALENDAR_META_KEY = 'system_calendar_v1';
+
+/** 空闲时间对比：同学的课表分享文件。只存本机，不进备份与同步。 */
+export const FREE_TIME_PEERS_META_KEY = 'free_time_peers_v1';
 
 /** 库内 JSON 快照：正文键为 `backup:<createdAt>`，列表索引见下。 */
 export const SNAPSHOT_META_PREFIX = 'backup:';
@@ -98,6 +110,8 @@ export const APP_META_KEYS: readonly string[] = [
     PRESET_SNAPSHOT_META_KEY,
     PRESET_CONTENT_META_KEY,
     IGNORED_UPDATE_VERSION_META_KEY,
+    STAGED_UPDATE_META_KEY,
+    UPDATE_RESUME_META_KEY,
     WIDGET_SNAPSHOT_META_KEY,
     WEBDAV_LAST_UPLOAD_META_KEY,
     WEBDAV_LAST_SYNC_META_KEY,
@@ -108,6 +122,8 @@ export const APP_META_KEYS: readonly string[] = [
     ASSISTANT_CHAT_INDEX_META_KEY,
     AI_KEY_ORIGIN_META_KEY,
     MCP_SERVERS_META_KEY,
+    SYSTEM_CALENDAR_META_KEY,
+    FREE_TIME_PEERS_META_KEY,
   ]),
 ];
 

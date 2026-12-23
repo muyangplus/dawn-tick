@@ -17,7 +17,7 @@ export interface EmptyStateProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
 }
 
 const SIZE_CLASS: Record<EmptyStateSize, { wrap: string; icon: string; title: string; description: string }> = {
-  sm: { wrap: 'gap-1 py-4', icon: 'size-6', title: 'text-xs', description: 'text-[11px]' },
+  sm: { wrap: 'gap-1 py-4', icon: 'size-6', title: 'text-xs', description: 'text-2xs' },
   md: { wrap: 'gap-2 py-12', icon: 'size-8', title: 'text-sm', description: 'text-xs' },
   lg: { wrap: 'gap-3 py-16', icon: 'size-10', title: 'text-base', description: 'text-sm' },
 };

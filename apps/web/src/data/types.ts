@@ -74,6 +74,10 @@ export interface AppData {
   holidayLabels: Map<string, string>;
   /** 调休上班日（内置 + 手工） */
   workdayDates: string[];
+  /** 补课日 → 按星期几的课表上课 */
+  makeupDays: Map<string, number>;
+  /** 内置表里的调休上班日，用户还没决定补不补课，升序 */
+  undecidedWorkdays: string[];
   semester: SemesterRow | null;
   semesters: SemesterRow[];
   slots: TimeSlotRow[];
@@ -94,11 +98,15 @@ export interface AppData {
   labs: EventRow[];
   /** 开启倒计时的条目：倒计时卡片按时间排序展示 */
   countdowns: EventRow[];
+  /** 条目 id → 它的步骤，按添加先后 */
+  steps: Map<string, EventRow[]>;
+  /** 每周重复的条目 id → 库里的原行；todos 与 countdowns 里是逐周展开的行 */
+  repeats: Map<string, EventRow>;
   reschedules: EventRow[];
 }
 
 export interface CourseDetail {
   course: CourseRow | undefined;
   schedules: CourseScheduleRow[];
-  reminder: ReminderRow | undefined;
+  reminders: ReminderRow[];
 }

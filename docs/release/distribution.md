@@ -29,6 +29,8 @@ GitHub Release 与产物仓库使用同一份清单，由 `tools/release/version
 
 `version.signed.json` 的 `payload` 是 `version.json` 原始字节的 Base64，`signature` 是对这些字节的 ECDSA P-256 签名，由 `tools/release/sign-manifest.mjs` 生成。公钥内置在 `apps/web/src/config/update-public-keys.json`，密钥配置见[发布流程](process.md)。
 
+`history` 是往期已发布版本的说明，取自 `CHANGELOG.md`，最多 8 个，新的在前，不含本次版本。客户端用它列出跨过的各个版本；旧客户端忽略这个字段，条目不合格时只丢弃该条。它与其他字段一起签名。
+
 ## 产物仓库
 
 `muyangplus/dawn-tick-assets` 为每个渠道保留一条分支（`dev`、`beta`、`release`），每条分支只有一个提交，内容是该渠道的最新产物。
@@ -56,12 +58,23 @@ node tools/release/publish-assets.mjs --dry-run
 1. 应用按当前渠道读取产物仓库对应分支的 `version.json`。
 2. 可选 GitHub 或 Gitee 作为下载源。应用会测速；Gitee 不可用或未同步时改用 GitHub。
 3. GitHub 的产物仓库不可用时，改从 GitHub Release 读取。
-4. 有新版本时显示版本、渠道与发布说明。
+4. 自动检查发现新版本时在入口显示圆点；手动检查或点开后显示版本、渠道与更新内容。
 5. 下载完成并通过 SHA-256 校验后才安装。
+
+检查时间为启动 1 分钟后，之后每天一次；检查或下载失败、安卓等待 Wi-Fi 时 6 小时后重试。同一版本每次运行只提示一次。
+
+开启「自动下载更新」时，Windows 安装版直接在后台下载；安卓先确认默认网络是 Wi-Fi 或有线，读不到网络状态时不下载。便携版与网页版只提示。
+
+下载好的安装包记在 `app_meta` 的 `staged_update_v1`，重启后按 SHA-256 复核。以下情况删除安装包与记录：
+
+- 当前版本已不低于它；
+- 复核不通过；
+- 用户忽略了这个版本，或关闭了接收测试版；
+- 下载它的那个源直连查询时给出了更低的版本。镜像和另一个源可能停在旧清单，不作数。
 
 | 平台 | 安装方式 |
 |---|---|
-| Windows 安装版 | 运行新的安装包 |
+| Windows 安装版 | 以 `/P /UPDATE /R` 运行 NSIS 安装包并退出：只显示进度条，装完重新打开 |
 | Windows 便携版 | 退出后替换程序；失败时自动打开原版本 |
 | Android | 按设备 ABI 选择安装包，交给系统安装器 |
 
@@ -69,10 +82,18 @@ node tools/release/publish-assets.mjs --dry-run
 
 ## GitHub 镜像加速
 
-「设置 → 设备与同步 → 更新」可填写镜像地址，只作用于 GitHub 源，默认留空并直连。网页版不提供此项。
+「设备与同步 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。网页版不提供此项。
+
+内置列表是 `packages/core/src/github-mirror.ts` 的 `GITHUB_MIRRORS`。收录前在国内网络直连实测，以下几项都要通过：
+
+- 能取到产物仓库的 `version.signed.json`，内容与原文一致。
+- 能下载产物仓库与 GitHub Release 的安装包，SHA-256 一致。
+- 支持分片下载，或在不支持时返回完整文件。
+
+设置里保存的是地址，移除内置项后，已选它的用户按自定义地址继续使用。
 
 - 镜像需要支持 `<镜像地址>/https://raw.githubusercontent.com/…` 这种写法。
-- 地址只接受 `https`，不能带用户名、密码、查询串或片段。
+- 自定义地址只接受 `https`，不能带用户名、密码、查询串或片段。
 - 更新清单与安装包经过镜像。GitHub API、`SHA256SUMS.txt` 与预设始终直连。
 
 镜像由第三方运营，应用不信任它返回的内容：
@@ -89,6 +110,8 @@ node tools/release/publish-assets.mjs --dry-run
 
 预设由 `dawn-tick-presets` 仓库独立发布，不跟随应用版本。
 
+- 预设包含学校作息、教务系统配置与年度放假安排。放假安排按年份替换内置数据，没有收录的年份沿用内置数据。
+- 开启「自动检查版本更新」时，启动 1 分钟后检查预设，之后每天一次，失败时 6 小时后重试；有新版直接下载，不弹提示。也可以手动点「检查预设更新」。
 - 应用从 `raw.githubusercontent.com` 读取，失败时改用 GitHub API。
 - 校验哈希后保存到本机，下次启动生效。校验失败时继续使用当前预设。
 - 应用内置一份预设供离线使用，更新方法见[预设同步](../../tools/presets/README.md)。

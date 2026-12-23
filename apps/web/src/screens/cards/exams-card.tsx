@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatDayCountdown } from '../../lib/format.ts';
 import { useNowTick } from '../../lib/use-now.ts';
-import { isCountdownVisible } from '../../lib/countdown-visibility.ts';
+import { countdownRows } from '../../lib/repeats.ts';
 import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { countdownCopy } from '../../copy/home-countdown.ts';
 
@@ -27,7 +27,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
   const now = useNowTick(15_000);
   const { data, onAddExam, onOpenEvent, semesterCountdown, holidayCountdown } = ctx;
   // 结束后、勾选完成次日起不再显示；随节拍刷新，不等数据重载
-  const rows = data.countdowns.filter((row) => isCountdownVisible(row, now, data.timeZone));
+  const rows = countdownRows(data.countdowns, now, data.timeZone);
   const daysUntil = (date: string): number =>
     Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${data.today}T00:00:00Z`)) / 86_400_000);
   const semesterStart = data.semester?.start_date ?? null;
@@ -90,7 +90,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
                   <span className="flex min-w-0 flex-col">
                     <span className="flex min-w-0 items-center gap-2">
                       <span
-                        className="shrink-0 rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                        className="shrink-0 rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-3xs leading-none text-muted"
                         data-role="countdown-type"
                       >
                         {COUNTDOWN_TYPE_LABEL[row.type] ?? countdownCopy.typeFallback}

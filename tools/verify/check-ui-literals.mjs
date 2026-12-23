@@ -41,7 +41,7 @@ export const LOG_CALLS = new Set(['logTrace', 'logDebug', 'logInfo', 'logWarn', 
  */
 export const ALLOW = [
   {
-    file: 'screens/school-picker-model.ts',
+    file: 'screens/school-directory-model.ts',
     name: 'PREFERRED_SCHOOL_TAGS',
     reason: '与预设学校目录里的标签值逐字匹配，改字会让常用标签筛不到学校',
   },

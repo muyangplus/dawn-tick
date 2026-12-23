@@ -306,3 +306,153 @@ test('提前 7 天的提醒按时触发', async () => {
   const [item] = await labReminders(weeklyLab({ weeks_mask: weeksToMask([5]) }), { advance_minutes: 10080 });
   assert.equal(item === undefined ? null : formatDateTime(item.triggerAt, 'Asia/Shanghai'), '2026-10-01 14:00');
 });
+
+test('课程设了多次提醒，每次都触发', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const items = computeReminders(
+    await buildInput(storage, [
+      reminder({ id: 'r-10', target_id: 'c-1', advance_minutes: 10 }),
+      reminder({ id: 'r-30', target_id: 'c-1', advance_minutes: 30 }),
+      reminder({ id: 'r-off', target_id: 'c-1', advance_minutes: 20, enabled: 0 }),
+      reminder({ id: 'r-deleted', target_id: 'c-1', advance_minutes: 25, deleted_at: NOW }),
+    ]),
+  ).filter((item) => item.startsAt === MONDAY_0800);
+  assert.deepEqual(
+    items.map((item) => [item.reminderId, item.triggerAt]),
+    [
+      ['r-30', MONDAY_0800 - 30 * 60_000],
+      ['r-10', MONDAY_0800 - 10 * 60_000],
+    ],
+  );
+});
+
+test('排课级有启用的提醒时不看课程级，全部关闭时回到课程级', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const course = [
+    reminder({ id: 'r-c10', target_id: 'c-1', advance_minutes: 10 }),
+    reminder({ id: 'r-c20', target_id: 'c-1', advance_minutes: 20 }),
+  ];
+  const own = (enabled: number) => [
+    reminder({ id: 'r-s15', target_type: 'schedule', target_id: 's-1', advance_minutes: 15, enabled }),
+    reminder({ id: 'r-s40', target_type: 'schedule', target_id: 's-1', advance_minutes: 40, enabled: 0 }),
+  ];
+  const monday = async (rules: ReminderRow[]) =>
+    computeReminders(await buildInput(storage, rules))
+      .filter((item) => item.startsAt === MONDAY_0800)
+      .map((item) => [item.reminderId, item.source]);
+  assert.deepEqual(await monday([...course, ...own(1)]), [['r-s15', 'schedule']]);
+  assert.deepEqual(await monday([...course, ...own(0)]), [['r-c20', 'course'], ['r-c10', 'course']]);
+});
+
+test('提前量相同的多条提醒只响一次', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const items = computeReminders(
+    await buildInput(storage, [
+      reminder({ id: 'r-a', target_id: 'c-1', advance_minutes: 10 }),
+      reminder({ id: 'r-b', target_id: 'c-1', advance_minutes: 10 }),
+    ]),
+  );
+  assert.equal(items.filter((item) => item.startsAt === MONDAY_0800).length, 1);
+});
+
+/** 2026-09-23 周三 09:00（Asia/Shanghai）的考试。 */
+const EXAM = eventRow('e-exam', 'exam', { title: '期末', start_at: Date.UTC(2026, 8, 23, 1, 0, 0), location: '教三-201' });
+const examRule = (advance: number, overrides: Partial<ReminderRow> = {}) =>
+  reminder({ id: `r-${advance}`, target_type: 'event', target_id: EXAM.id, advance_minutes: advance, ...overrides });
+
+test('触发日早于开始日的提醒写明日期和时间', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const rules = [examRule(30), examRule(9 * 60), examRule(9 * 60 + 1), examRule(1440)];
+  const items = computeReminders(await buildInput(storage, rules, [EXAM]));
+  assert.deepEqual(
+    items.map((item) => [formatDateTime(item.triggerAt, 'Asia/Shanghai'), item.detail]),
+    [
+      ['2026-09-22 09:00', '9月23日 09:00 · 教三-201'],
+      ['2026-09-22 23:59', '9月23日 09:00 · 教三-201'],
+      ['2026-09-23 00:00', '教三-201'],
+      ['2026-09-23 08:30', '教三-201'],
+    ],
+  );
+});
+
+test('触发日与开始日按所给时区比较', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  // 纽约为 9 月 22 日 21:00，提前 10 小时仍是同一天；上海已跨日
+  const input = await buildInput(storage, [examRule(600)], [EXAM]);
+  const detail = (timeZone: string) =>
+    computeReminders({ ...input, occurrences: [], timeZone }).map((item) => item.detail);
+  assert.deepEqual(detail('America/New_York'), ['教三-201']);
+  assert.deepEqual(detail('Asia/Shanghai'), ['9月23日 09:00 · 教三-201']);
+});
+
+test('课程提前一天的提醒也写明日期和时间', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const input = await buildInput(storage, [
+    reminder({ id: 'r-10', target_id: 'c-1', advance_minutes: 10 }),
+    reminder({ id: 'r-day', target_id: 'c-1', advance_minutes: 1440 }),
+  ]);
+  const items = computeReminders({ ...input, now: MONDAY_0800 - 2 * 24 * 60 * 60_000 }).filter(
+    (item) => item.startsAt === MONDAY_0800,
+  );
+  assert.deepEqual(items.map((item) => item.detail), ['9月21日 08:00 · 教三-201 · 第 1 节', '教三-201 · 第 1 节']);
+});
+
+test('放假跳过按每条提醒各自的设置判断', async () => {
+  const storage = createStorage();
+  await seedStorage(storage);
+  const input = await buildInput(storage, [examRule(30, { skip_holidays: 1 }), examRule(60, { skip_holidays: 0 })], [EXAM]);
+  const ids = (dayKinds: ReminderInput['dayKinds'] & {}) =>
+    computeReminders({ ...input, occurrences: [], dayKinds }).map((item) => item.reminderId);
+  assert.deepEqual(ids([{ on_date: '2026-09-23', type: 'holiday', as_day_of_week: null, source: 'manual' }]), ['r-60']);
+  assert.deepEqual(ids([]), ['r-60', 'r-30']);
+});
+
+/** 每周四 20:00 截止的作业，第 3、4、5 周。 */
+function weeklyHomework(overrides: Partial<EventRow> = {}): EventRow {
+  const due = Date.UTC(2026, 8, 24, 12, 0, 0);
+  return eventRow('hw-1', 'homework', {
+    on_date: '2026-09-24',
+    start_at: due,
+    due_at: due,
+    weeks_mask: weeksToMask([3, 4, 5]),
+    as_day_of_week: 4,
+    ...overrides,
+  });
+}
+
+test('重复作业逐周提醒，完成的那一周不提醒', async () => {
+  const times = async (overrides: Partial<EventRow> = {}): Promise<string[]> =>
+    (await labReminders(weeklyHomework(overrides))).map((item) => formatDateTime(item.triggerAt, 'Asia/Shanghai'));
+  assert.deepEqual(await times(), ['2026-09-24 19:30', '2026-10-01 19:30', '2026-10-08 19:30']);
+  assert.deepEqual(await times({ start_at: null }), ['2026-09-24 19:30', '2026-10-01 19:30', '2026-10-08 19:30'], '只有截止时刻');
+  assert.deepEqual(await times({ done_mask: weeksToMask([4]) }), ['2026-09-24 19:30', '2026-10-08 19:30']);
+  assert.deepEqual(await times({ done: 1 }), [], '全部完成');
+});
+
+test('重复实验完成的那一周不提醒', async () => {
+  const items = await labReminders(weeklyLab({ done_mask: weeksToMask([3, 5]) }));
+  assert.deepEqual(items.map((item) => formatDate(item.startsAt, 'Asia/Shanghai')), ['2026-10-01']);
+});
+
+test('重复作业只跳过放假的那一周；不给学期时只提醒第一次', async () => {
+  const event = weeklyHomework();
+  const storage = createStorage();
+  await seedStorage(storage);
+  const base = { ...(await buildInput(storage, [reminder({ id: 'r-hw', target_type: 'event', target_id: event.id })], [event])), occurrences: [], horizonMs: 60 * 24 * 60 * 60 * 1000 };
+  const dates = (input: ReminderInput): string[] => computeReminders(input).map((item) => formatDate(item.startsAt, 'Asia/Shanghai'));
+  const dayKinds: ReminderInput['dayKinds'] = [{ on_date: '2026-10-01', type: 'holiday', as_day_of_week: null, source: 'builtin' }];
+  assert.deepEqual(dates({ ...base, dayKinds, semester: semesterRow() }), ['2026-09-24', '2026-10-08']);
+  assert.deepEqual(dates({ ...base, dayKinds: [] }), ['2026-09-24']);
+});
+
+test('只剩一周的重复实验：首次日期不在这一周时，完成后也不再提醒', async () => {
+  // 表单里实验的「首次日期」与周次分开填，on_date 可以落在没选的周
+  const items = await labReminders(weeklyLab({ on_date: '2026-09-10', as_day_of_week: 4, weeks_mask: weeksToMask([3]), done: 1 }));
+  assert.deepEqual(items, []);
+});

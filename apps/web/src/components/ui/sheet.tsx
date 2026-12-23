@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
 import { BackScopeContext, useBackScope } from '../../lib/use-back.ts';
 import { Dialog, DialogContent } from './dialog.tsx';
+import { onToaster } from './toaster.tsx';
 
 export interface SheetProps {
   open: boolean;
@@ -37,6 +38,9 @@ export function Sheet({
         <Drawer.Overlay className="dt-overlay fixed inset-0 z-40 bg-overlay" />
         <Drawer.Content
           {...contentAttrs}
+          onInteractOutside={(event) => {
+            if (onToaster(event.detail.originalEvent.target)) event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             if (backScope.handle()) event.preventDefault();
           }}

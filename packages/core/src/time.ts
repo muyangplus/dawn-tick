@@ -64,8 +64,31 @@ export function partsInZone(epochMs: number, timeZone: string): ZonedParts {
   };
 }
 
+/** 1973 年起各时区的偏移只在 UTC 整分钟处变化（个别在 00:01，不能按更大的格子），按分钟缓存；更早的不缓存。 */
+const OFFSET_BUCKET_MS = 60_000;
+const OFFSET_CACHE_FROM_MS = Date.UTC(1973, 0, 1);
+/** 单个时区的缓存上限：一学期课次约几百条，超出时整体清空 */
+const OFFSET_CACHE_LIMIT = 20_000;
+const offsetCache = new Map<string, Map<number, number>>();
+
 /** 该时刻在 timeZone 的墙钟时间与 UTC 墙钟时间之差，毫秒。 */
 export function zoneOffsetMs(epochMs: number, timeZone: string): number {
+  if (!(epochMs >= OFFSET_CACHE_FROM_MS)) return computeOffsetMs(epochMs, timeZone);
+  let buckets = offsetCache.get(timeZone);
+  if (buckets === undefined) {
+    buckets = new Map();
+    offsetCache.set(timeZone, buckets);
+  }
+  const bucket = Math.floor(epochMs / OFFSET_BUCKET_MS);
+  const cached = buckets.get(bucket);
+  if (cached !== undefined) return cached;
+  const offset = computeOffsetMs(epochMs, timeZone);
+  if (buckets.size >= OFFSET_CACHE_LIMIT) buckets.clear();
+  buckets.set(bucket, offset);
+  return offset;
+}
+
+function computeOffsetMs(epochMs: number, timeZone: string): number {
   const p = partsInZone(epochMs, timeZone);
   const wallAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   return wallAsUtc - Math.floor(epochMs / 1000) * 1000;
@@ -159,19 +182,24 @@ export function isWeekend(date: string): boolean {
   return dayOfWeek(date) >= 6;
 }
 
-/** 下一个工作日：周末顺延到周一，工作日原样返回。 */
-export function nextWorkday(date: string): string {
+/** 按日期判断是否在集合里；Set 与 Map 都可直接传入。 */
+export interface DateLookup {
+  has(date: string): boolean;
+}
+
+/** 下一个工作日：周末顺延到周一，工作日原样返回；`keep` 里的周末（补课日）不跳过。 */
+export function nextWorkday(date: string, keep?: DateLookup): string {
   let cursor = date;
-  for (let step = 0; step < 7 && isWeekend(cursor); step += 1) {
+  for (let step = 0; step < 7 && isWeekend(cursor) && keep?.has(cursor) !== true; step += 1) {
     cursor = addDays(cursor, 1);
   }
   return cursor;
 }
 
-/** 上一个工作日：周末回退到周五，工作日原样返回。 */
-export function previousWorkday(date: string): string {
+/** 上一个工作日：周末回退到周五，工作日原样返回；`keep` 同上。 */
+export function previousWorkday(date: string, keep?: DateLookup): string {
   let cursor = date;
-  for (let step = 0; step < 7 && isWeekend(cursor); step += 1) {
+  for (let step = 0; step < 7 && isWeekend(cursor) && keep?.has(cursor) !== true; step += 1) {
     cursor = addDays(cursor, -1);
   }
   return cursor;

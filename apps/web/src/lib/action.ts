@@ -29,6 +29,8 @@ export interface ActionSpec<T> {
   confirm?: () => boolean | Promise<boolean>;
   /** 只读操作：Esc / 返回键可取消，task 收到的 signal 随之中止。写数据的操作不要开 */
   cancellable?: boolean;
+  /** 超时时限，默认见 `BUSY_TIMEOUT_MS` */
+  timeoutMs?: number;
   task: (signal: AbortSignal) => Promise<T>;
 }
 
@@ -71,7 +73,11 @@ export function useAction(): ActionApi {
             started = true;
             return await spec.task(signal);
           },
-          { log: false, ...(spec.cancellable === true ? { cancellable: true } : {}) },
+          {
+            log: false,
+            ...(spec.cancellable === true ? { cancellable: true } : {}),
+            ...(spec.timeoutMs === undefined ? {} : { timeoutMs: spec.timeoutMs }),
+          },
         );
         if (!started) return { ok: false, value: undefined, error: null };
         if (spec.ok !== undefined) toast.success(spec.ok);

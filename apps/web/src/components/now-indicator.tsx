@@ -16,7 +16,7 @@ export function NowIndicator({ ratio, className, label }: NowIndicatorProps) {
     >
       <span className="size-2 rounded-full bg-danger" />
       <span className="h-px flex-1 bg-danger" />
-      {label !== undefined && <span className="px-1 text-[10px] text-danger-strong">{label}</span>}
+      {label !== undefined && <span className="px-1 text-3xs text-danger-strong">{label}</span>}
     </div>
   );
 }

@@ -136,6 +136,9 @@ pub(crate) mod tray {
     pub const SHOW_MINI: &str = "显示悬浮窗";
     pub const HIDE_MINI: &str = "隐藏悬浮窗";
     pub const QUIT: &str = "退出";
+    pub fn update_to(version: &str) -> String {
+        format!("更新到 {version}")
+    }
     pub const REMINDERS: &str = "提醒";
     pub const NO_PENDING: &str = "暂无待提醒";
     /// 设置页「托盘状态」括号里的说明。

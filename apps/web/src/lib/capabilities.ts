@@ -53,6 +53,11 @@ export function isAutoStartSupported(): boolean {
   return isDesktopApp();
 }
 
+/** 是否支持系统级全局快捷键（仅 Windows 端）。 */
+export function canUseGlobalShortcuts(): boolean {
+  return isDesktopApp();
+}
+
 /** 快照是否落在原生文件系统（桌面端 VACUUM INTO），否则存 app_meta JSON。 */
 export function usesNativeSnapshots(): boolean {
   return isDesktopApp();
@@ -71,6 +76,16 @@ export function supportsNativeHttp(): boolean {
 /** 能否启动本机的 MCP 程序（仅 Windows 端）。 */
 export function canRunLocalMcp(): boolean {
   return isDesktopApp();
+}
+
+/** 每晚预告明天安排：安卓由系统闹钟送达，Windows 要晓刻在后台运行。 */
+export function supportsNightlyPreview(): boolean {
+  return isAndroidApp() || isDesktopApp();
+}
+
+/** 上课自动静音与进度通知（仅 Android 应用内）。 */
+export function hasClassMode(): boolean {
+  return isAndroidApp();
 }
 
 /** 应用关闭后仍能送达的提醒：仅 Android 的原生通知调度。 */

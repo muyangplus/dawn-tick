@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { BellRing, Trash2 } from 'lucide-react';
-import { deleteReminder, listRemindersFor, REMINDER_ADVANCE_MAX, setReminder, type Storage } from '@dawn-tick/core';
+import { listRemindersFor, REMINDER_ADVANCE_MAX, REMINDER_LIMIT, setReminders, type Storage } from '@dawn-tick/core';
 import { Button } from './ui/button.tsx';
 import { confirmAction } from './ui/confirm-dialog.tsx';
 import { SwitchField } from './ui/controls.tsx';
 import { Input, Label } from './ui/input.tsx';
 import { useAction } from '../lib/action.ts';
-import { cn } from '../lib/cn.ts';
+import { toggleAdvance } from '../screens/todo-form-model.ts';
 import { courseReminderCopy } from '../copy/home-reminder.ts';
 
-const PRESETS = [5, 10, 15, 20, 30];
+const PRESETS: readonly number[] = [5, 10, 15, 20, 30];
+const DEFAULT_ADVANCE = 20;
 
 export interface ReminderFormProps {
   storage: Storage;
@@ -19,11 +20,13 @@ export interface ReminderFormProps {
 }
 
 export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderFormProps) {
-  const [reminderId, setReminderId] = useState<string | null>(null);
+  /** 本课程已保存过单独提醒 */
+  const [saved, setSaved] = useState(false);
   /** 默认使用全局配置；只有关掉才显示并保存本课程单独设置 */
   const [useGlobal, setUseGlobal] = useState(true);
-  const [advance, setAdvance] = useState(20);
-  const [custom, setCustom] = useState(false);
+  /** 各次提醒的提前分钟，由近到远 */
+  const [advances, setAdvances] = useState<number[]>([DEFAULT_ADVANCE]);
+  const [custom, setCustom] = useState('');
   const [skipHolidays, setSkipHolidays] = useState(true);
   const [snooze, setSnooze] = useState(false);
   const { busy, run } = useAction();
@@ -34,20 +37,18 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
       const rows = await listRemindersFor(storage, 'course', courseId);
       if (cancelled) return;
       const reminder = rows[0];
+      setCustom('');
       if (reminder === undefined) {
-        setReminderId(null);
+        setSaved(false);
         setUseGlobal(true);
-        setAdvance(20);
-        setCustom(false);
+        setAdvances([DEFAULT_ADVANCE]);
         setSkipHolidays(true);
         setSnooze(false);
         return;
       }
-      const minutes = Number(reminder['advance_minutes'] ?? 20);
-      setReminderId(String(reminder['id']));
+      setSaved(true);
       setUseGlobal(false);
-      setAdvance(minutes);
-      setCustom(!PRESETS.includes(minutes));
+      setAdvances([...new Set(rows.map((row) => Number(row['advance_minutes'])))].sort((left, right) => left - right));
       setSkipHolidays(reminder['skip_holidays'] === 1);
       setSnooze(reminder['snooze_minutes'] !== null && reminder['snooze_minutes'] !== undefined);
     })();
@@ -56,23 +57,35 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     };
   }, [storage, courseId]);
 
+  const customMinutes = Number(custom);
+  const full = advances.length >= REMINDER_LIMIT;
+  const canAdd =
+    !full &&
+    Number.isInteger(customMinutes) &&
+    customMinutes >= 1 &&
+    customMinutes <= REMINDER_ADVANCE_MAX &&
+    !advances.includes(customMinutes);
+  /** 填了分钟数没点「添加」就保存，也算进去 */
+  const effective = canAdd ? toggleAdvance(advances, customMinutes) : advances;
+
   async function save(): Promise<void> {
     await run({
       scope: 'reminder',
       label: courseReminderCopy.saving,
-      ok: courseReminderCopy.saved(advance),
+      ok: courseReminderCopy.saved(effective),
       fail: { what: courseReminderCopy.saveFailed, next: courseReminderCopy.retryNext },
       task: async () => {
-        await setReminder(storage, {
+        await setReminders(storage, {
           userId,
           targetType: 'course',
           targetId: courseId,
-          advanceMinutes: advance,
+          advances: effective,
           skipHolidays,
           snoozeMinutes: snooze ? 5 : null,
         });
-        const rows = await listRemindersFor(storage, 'course', courseId);
-        setReminderId(rows[0] === undefined ? null : String(rows[0]['id']));
+        setSaved(true);
+        setAdvances(effective);
+        setCustom('');
         onChanged();
       },
     });
@@ -80,7 +93,7 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
 
   /** 删除单独提醒；取消确认或删除失败返回 false。 */
   async function remove(): Promise<boolean> {
-    if (reminderId === null) return true;
+    if (!saved) return true;
     const result = await run({
       scope: 'reminder',
       label: courseReminderCopy.deleting,
@@ -93,8 +106,8 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
           confirmLabel: courseReminderCopy.deleteConfirmButton,
         }),
       task: async () => {
-        await deleteReminder(storage, reminderId);
-        setReminderId(null);
+        await setReminders(storage, { userId, targetType: 'course', targetId: courseId, advances: [] });
+        setSaved(false);
         onChanged();
       },
     });
@@ -106,6 +119,8 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
     setUseGlobal(checked);
     if (checked && !(await remove())) setUseGlobal(false);
   }
+
+  const choices = [...new Set([...PRESETS, ...advances])].sort((left, right) => left - right);
 
   return (
     <section className="flex flex-col gap-3" data-role="reminder-section" aria-labelledby="reminder-section-title">
@@ -122,45 +137,53 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
       />
       {!useGlobal && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            {PRESETS.map((minutes) => (
-              <Button
-                key={minutes}
-                size="sm"
-                variant={!custom && advance === minutes ? 'primary' : 'secondary'}
-                aria-pressed={!custom && advance === minutes}
-                onClick={() => {
-                  setCustom(false);
-                  setAdvance(minutes);
-                }}
-              >
-                {courseReminderCopy.presetButton(minutes)}
-              </Button>
-            ))}
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={courseReminderCopy.advancesAria}
+            data-role="course-advances"
+          >
+            {choices.map((minutes) => {
+              const on = advances.includes(minutes);
+              return (
+                <Button
+                  key={minutes}
+                  size="sm"
+                  variant={on ? 'primary' : 'secondary'}
+                  aria-pressed={on}
+                  disabled={!on && full}
+                  onClick={() => setAdvances(toggleAdvance(advances, minutes))}
+                >
+                  {courseReminderCopy.presetButton(minutes)}
+                </Button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-muted">{courseReminderCopy.advancesHint(advances.length, REMINDER_LIMIT)}</span>
+
+          <div className="flex items-center gap-2">
+            <Label htmlFor="advance-minutes">{courseReminderCopy.advanceLabel}</Label>
+            <Input
+              id="advance-minutes"
+              type="number"
+              min={1}
+              max={REMINDER_ADVANCE_MAX}
+              className="w-24"
+              value={custom}
+              onChange={(event) => setCustom(event.target.value)}
+            />
             <Button
               size="sm"
-              variant={custom ? 'primary' : 'secondary'}
-              aria-pressed={custom}
-              onClick={() => setCustom(true)}
+              variant="secondary"
+              disabled={!canAdd}
+              onClick={() => {
+                setAdvances(toggleAdvance(advances, customMinutes));
+                setCustom('');
+              }}
             >
-              {courseReminderCopy.customButton}
+              {courseReminderCopy.addButton}
             </Button>
           </div>
-
-          {custom && (
-            <div className="flex items-center gap-2">
-              <Label htmlFor="advance-minutes">{courseReminderCopy.advanceLabel}</Label>
-              <Input
-                id="advance-minutes"
-                type="number"
-                min={1}
-                max={REMINDER_ADVANCE_MAX}
-                className={cn('w-24')}
-                value={advance}
-                onChange={(event) => setAdvance(Number(event.target.value))}
-              />
-            </div>
-          )}
 
           <label className="flex min-h-tap items-center gap-2 text-sm text-ink">
             <input
@@ -182,10 +205,10 @@ export function ReminderForm({ storage, userId, courseId, onChanged }: ReminderF
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" loading={busy} onClick={() => void save()}>
+            <Button variant="primary" loading={busy} disabled={effective.length === 0} onClick={() => void save()}>
               {courseReminderCopy.saveButton}
             </Button>
-            {reminderId !== null && (
+            {saved && (
               <Button variant="ghost" loading={busy} onClick={() => void remove()}>
                 <Trash2 className="size-4" aria-hidden />
                 {courseReminderCopy.deleteButton}
