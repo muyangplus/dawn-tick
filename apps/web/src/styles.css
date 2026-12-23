@@ -839,7 +839,9 @@
   }
 
   .dt-switch-thumb {
-    transition: transform var(--dt-motion-fast) var(--dt-motion-ease);
+    transition:
+      background-color var(--dt-motion-fast) ease-out,
+      transform var(--dt-motion-fast) var(--dt-motion-ease);
   }
 
   .dt-check-icon {
