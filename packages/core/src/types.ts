@@ -2,6 +2,9 @@ export type EventType = 'exam' | 'todo' | 'temp' | 'homework' | 'lab' | 'resched
 export type EventAction = 'move' | 'cancel' | 'room_change' | 'add';
 /** 条目性质标签：课程 / 实验；为空时按类型推断。 */
 export type EventNature = 'course' | 'lab';
+export type RepeatFreq = 'day' | 'week' | 'month';
+/** 优先级：1 高、2 中、3 低 */
+export type EventPriority = 1 | 2 | 3;
 export type HolidaySource = 'builtin' | 'manual' | 'from_school';
 export type ReminderTargetType = 'course' | 'schedule' | 'event';
 export type PeriodSection = 'am' | 'pm' | 'night';
@@ -78,7 +81,7 @@ export interface EventRow extends SyncColumns {
   all_day: number;
   location: string | null;
   note: string | null;
-  /** 重复条目为 1 表示全部周次已完成，按周的完成看 done_mask */
+  /** 重复条目为 1 表示每一次都已完成；单次的完成看 done_mask（按周次）或 done_dates（按日期） */
   done: number;
   /** 开启倒计时：为 1 时该条在倒计时卡片里显示剩余天数 */
   countdown: number;
@@ -86,6 +89,7 @@ export interface EventRow extends SyncColumns {
   manual_done: number;
   /** 条目性质标签覆盖；为空时按类型推断 */
   nature: EventNature | null;
+  /** 1 高、2 中、3 低 */
   priority: number | null;
   due_at: number | null;
   subject: string | null;
@@ -97,6 +101,12 @@ export interface EventRow extends SyncColumns {
   weeks_mask: number | null;
   /** 重复条目已完成的周次位图；旧数据可能没有这一列 */
   done_mask?: number;
+  /** 日程的重复方式：从 on_date 起到 repeat_until 当天；为空表示不重复。旧数据可能没有这几列 */
+  repeat_freq?: RepeatFreq | null;
+  repeat_until?: string | null;
+  /** 已完成、跳过的日期：YYYY-MM-DD 升序，逗号分隔 */
+  done_dates?: string;
+  skip_dates?: string;
   /** 自定义时间（HH:MM）：非空时该条按真实时间展示，不按节次 */
   start_time: string | null;
   end_time: string | null;

@@ -175,6 +175,13 @@ test('update_settings 接受布尔、枚举与整数范围内的值', async () =
   assert.equal(action('update_settings').risk, 'write');
 });
 
+test('update_settings 的 todoSort 接受按优先级', async () => {
+  const host = fakeHost();
+  assert.deepEqual(await parse('update_settings', { todoSort: 'priority' }, host), { todoSort: 'priority' });
+  assert.ok((await previewOf('update_settings', { todoSort: 'priority' }, host)).includes('start → priority'));
+  await assert.rejects(parse('update_settings', { todoSort: 'title' }, host), argError(/start \/ type \/ priority/));
+});
+
 test('update_settings 的 receiveBeta 接受 true / false / null', async () => {
   assert.deepEqual(await parse('update_settings', { receiveBeta: true }, fakeHost()), { receiveBeta: true });
   assert.deepEqual(await parse('update_settings', { receiveBeta: false }, fakeHost()), { receiveBeta: false });
@@ -509,16 +516,31 @@ test('webdav_upload 是写入，run 调 webdavUpload', async () => {
   assert.deepEqual(host.calls, [['webdavUpload']]);
 });
 
-test('webdav_download 是高危，mode 默认 all', async () => {
+test('webdav_download 是高危，mode 默认 merge', async () => {
   assert.equal(action('webdav_download').risk, 'danger');
   const host = fakeHost({ webdav: true });
-  assert.equal(await parse('webdav_download', {}, host), 'all');
-  assert.equal(await parse('webdav_download', { mode: 'settings' }, host), 'settings');
+  assert.equal(await parse('webdav_download', {}, host), 'merge');
+  for (const mode of ['merge', 'all', 'settings']) {
+    assert.equal(await parse('webdav_download', { mode }, host), mode);
+  }
   await assert.rejects(parse('webdav_download', { mode: 'partial' }, host), AiArgError);
   await invoke('webdav_download', {}, host);
+  await invoke('webdav_download', { mode: 'all' }, host);
   await invoke('webdav_download', { mode: 'settings' }, host);
-  assert.deepEqual(host.calls, [['webdavDownload', 'all'], ['webdavDownload', 'settings']]);
-  assert.notEqual(await previewOf('webdav_download', {}, host), await previewOf('webdav_download', { mode: 'settings' }, host));
+  assert.deepEqual(host.calls, [['webdavDownload', 'merge'], ['webdavDownload', 'all'], ['webdavDownload', 'settings']]);
+});
+
+test('webdav_download 三种 mode 的预览各不相同，默认按合并预览', async () => {
+  const host = fakeHost({ webdav: true });
+  const merge = await previewOf('webdav_download', { mode: 'merge' }, host);
+  const all = await previewOf('webdav_download', { mode: 'all' }, host);
+  const settings = await previewOf('webdav_download', { mode: 'settings' }, host);
+  assert.equal(new Set([merge, all, settings]).size, 3);
+  assert.equal(await previewOf('webdav_download', {}, host), merge);
+  assert.match(merge, /合并.*远端已删除的也会删除.*不改设置/);
+  assert.match(all, /覆盖本机全部数据/);
+  assert.match(settings, /只应用设置/);
+  assert.equal(host.calls.length, 0, '预览不下载');
 });
 
 const DEVICES: AssistantLanDevice[] = [

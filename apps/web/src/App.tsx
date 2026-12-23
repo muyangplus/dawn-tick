@@ -722,6 +722,7 @@ export function App() {
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}
         slots={data.slots}
         editing={actions.editingEvent}
+        editingDate={actions.editingDate}
         planData={data}
         editingSteps={data.steps.get(actions.editingEvent?.id ?? '') ?? []}
         sharedText={actions.todoFormText}

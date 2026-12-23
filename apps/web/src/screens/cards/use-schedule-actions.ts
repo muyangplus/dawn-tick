@@ -14,7 +14,9 @@ import { toast } from '../../components/ui/toaster.tsx';
 import { useAction } from '../../lib/action.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { failureText } from '../../lib/fail.ts';
-import { toastDeleted } from '../../lib/undo-delete.ts';
+import { skipOccurrence } from '../../lib/skip-occurrence.ts';
+import { toastDeleted, toastUndoable } from '../../lib/undo-delete.ts';
+import { eventDeleteCopy } from '../../copy/event-delete.ts';
 import { scheduleCopy } from '../../copy/home-schedule.ts';
 import { writeDayKind } from './day-kind.ts';
 import { cancelLessons, moveLessons } from './day-lessons.ts';
@@ -36,12 +38,14 @@ export interface ScheduleActions {
   cancelDayLessons(date: string): Promise<boolean>;
   /** 把某天的课顺延到次日同节次 */
   moveDayLessons(date: string): Promise<boolean>;
-  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用）；重复条目只改 event 所在那一周 */
+  /** 勾选 / 取消勾选一条日程（时间线与倒计时卡片共用）；重复条目只改 event 所在那一次 */
   setDone(event: EventRow, done: boolean): Promise<void>;
   /** 软删除一条调课/调休记录 */
   deleteAdjust(event: EventRow): Promise<void>;
   /** 删除一条待办/作业/考试/实验 */
   removeEvent(event: EventRow): Promise<void>;
+  /** 按日期重复的日程只跳过 event 所在的这一次 */
+  skipEvent(event: EventRow): Promise<void>;
 }
 
 /**
@@ -208,6 +212,16 @@ export function useScheduleActions(input: {
 
       async removeEvent(event) {
         await removeRow(scheduleCopy.deleteEvent, scheduleCopy.eventDeleted(event.title), event);
+      },
+
+      async skipEvent(event) {
+        const date = event.on_date;
+        if (date === null) return;
+        let restore: (() => Promise<number>) | null = null;
+        await write(eventDeleteCopy.skipWhat, async () => {
+          restore = await skipOccurrence(storage, event, date);
+        });
+        if (restore !== null) toastUndoable(eventDeleteCopy.skipped(event.title, date), restore, onChanged);
       },
     };
   }, [data, onChanged, run, semesterId, storage]);

@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStorage, REMINDER_LIMIT, createEvent, createSemester, ensureUser, groupSteps, setReminder, setReminders, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
+import { MemoryStorage, REMINDER_LIMIT, REPEAT_MAX_DAYS, addDays, createEvent, createSemester, ensureUser, groupSteps, setReminder, setReminders, weeksToMask, type EventRow, type ReminderRow } from '@dawn-tick/core';
 import {
   addStepsOrUndo,
   advanceChoices,
   blankTodoForm,
   clampWeeks,
   createEventWithReminder,
+  defaultRepeatUntil,
   eventTypeFor,
   kindDefaults,
   newStep,
   repeatPatch,
+  repeatRuleOf,
   repeatsWeekly,
+  repeatUntilProblem,
   showsSteps,
   todoFormForCreate,
   todoFormFromEvent,
@@ -366,4 +369,52 @@ test('分享文字：首行超过 60 字时截断标题，备注留全文；表�
   assert.equal(fields.title, `${'a'.repeat(59)}📚`);
   assert.doesNotMatch(fields.title, /\p{Surrogate}/u);
   assert.equal(fields.note, long);
+});
+
+test('按日期重复的默认截止：学期最后一天，学期已结束或没有学期时取 90 天后', () => {
+  const semester = { start_date: '2026-09-07', total_weeks: 6 };
+  assert.equal(defaultRepeatUntil('2026-09-24', semester), '2026-10-18');
+  assert.equal(defaultRepeatUntil('2026-09-24', { ...semester, start_date: '2026-09-09' }), '2026-10-18', '学期从周三开始');
+  assert.equal(defaultRepeatUntil('2026-10-18', semester), '2026-10-18', '学期最后一天');
+  assert.equal(defaultRepeatUntil('2026-10-19', semester), '2027-01-17');
+  assert.equal(defaultRepeatUntil('2026-10-19', null), '2027-01-17');
+});
+
+test('按日期重复只对日程生效：换成其他类型时两列都为空', () => {
+  const form = { repeatFreq: 'week', repeatUntil: '2026-10-18' } as const;
+  assert.deepEqual(repeatRuleOf({ kind: 'todo', ...form }), form);
+  for (const kind of ['homework', 'exam', 'lab'] as const) {
+    assert.deepEqual(repeatRuleOf({ kind, ...form }), { repeatFreq: null, repeatUntil: null });
+  }
+  assert.deepEqual(repeatRuleOf({ kind: 'todo', repeatFreq: null, repeatUntil: '2026-10-18' }), { repeatFreq: null, repeatUntil: null });
+});
+
+test('重复的截止日期：没填、早于首次、超过两年时给出问题，不重复时不检查', () => {
+  const problem = (repeatUntil: string, dueDate = '2026-09-24') =>
+    repeatUntilProblem({ kind: 'todo', repeatFreq: 'day', repeatUntil, dueDate });
+  assert.equal(problem(''), 'missing');
+  assert.equal(problem('2026-10-18', ''), 'missing');
+  assert.equal(problem('2026-09-23'), 'early');
+  assert.equal(problem('2026-09-24'), null, '同一天');
+  assert.equal(problem(addDays('2026-09-24', REPEAT_MAX_DAYS)), null);
+  assert.equal(problem(addDays('2026-09-24', REPEAT_MAX_DAYS + 1)), 'late');
+  assert.equal(repeatUntilProblem({ kind: 'todo', repeatFreq: null, repeatUntil: '', dueDate: '2026-09-24' }), null);
+  assert.equal(repeatUntilProblem({ kind: 'exam', repeatFreq: 'day', repeatUntil: '', dueDate: '2026-09-24' }), null);
+});
+
+test('编辑回填：重复方式、截止与优先级；没有这几列的旧数据为空', () => {
+  const context = { timeZone: 'Asia/Shanghai', totalWeeks: 16, now: 0 };
+  const of = (overrides: Partial<EventRow>) => {
+    const form = todoFormFromEvent(eventRowOf({ type: 'temp', on_date: '2026-09-24', ...overrides }), context);
+    return [form.kind, form.dueDate, form.repeatFreq, form.repeatUntil, form.priority];
+  };
+  assert.deepEqual(of({ repeat_freq: 'month', repeat_until: '2026-12-24', priority: 1 }), ['todo', '2026-09-24', 'month', '2026-12-24', 1]);
+  assert.deepEqual(of({}), ['todo', '2026-09-24', null, '', null]);
+  assert.equal(of({ priority: 9 })[4], null, '不认识的优先级按未标');
+});
+
+test('再次新建不沿用上次的重复与优先级', () => {
+  const draft = { ...blankTodoForm('todo', '2026-09-10', 16), title: '晨跑', repeatFreq: 'day' as const, repeatUntil: '2026-09-20', priority: 1 as const };
+  const form = todoFormOnCreate(draft, { kind: 'todo', today: '2026-09-10', defaultDate: '2026-09-10', afterEdit: false, totalWeeks: 16 });
+  assert.deepEqual([form.title, form.repeatFreq, form.repeatUntil, form.priority], ['晨跑', null, '', null]);
 });

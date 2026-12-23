@@ -707,7 +707,7 @@ export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; d
     {
       id: schema.string('日程 id'),
       done: schema.boolean('true 已完成，false 未完成，默认 true'),
-      date: schema.date('每周重复的条目必填：要标记哪一天的那一次'),
+      date: schema.date('重复的条目必填：要标记哪一天的那一次'),
     },
     ['id'],
   ),
@@ -717,7 +717,7 @@ export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; d
     const done = optBool(args, 'done') ?? true;
     if (!isRepeating(row)) return { row, done, date: null };
     const date = optDate(args, 'date');
-    if (date === undefined) throw new AiArgError(`「${row.title}」每周重复，要给出 date`);
+    if (date === undefined) throw new AiArgError(`「${row.title}」会重复，要给出 date`);
     const semester = row.semester_id === null ? undefined : await loadSemester(context.storage, row.semester_id);
     if (!expandEventDates(row, semester).includes(date)) throw new AiArgError(`「${row.title}」在 ${date} 没有安排`);
     return { row, done, date };

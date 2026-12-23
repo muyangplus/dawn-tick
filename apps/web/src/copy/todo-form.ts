@@ -77,6 +77,19 @@ export const todoFormCopy = {
   customTimeLabel: '自定义时间',
   customTimeDescription: '按真实起止时间显示',
 
+  priorityLabel: '优先级',
+  priorityNone: '不标',
+  priority: { 1: '高', 2: '中', 3: '低' },
+  priorityAria: (name: string) => `优先级：${name}`,
+
+  dateRepeatLabel: '重复',
+  dateRepeat: { none: '不重复', day: '每天', week: '每周', month: '每月' },
+  dateRepeatAria: '日程重复',
+  dateRepeatFirst: '首次日期',
+  repeatUntilLabel: '重复到',
+  repeatUntilProblem: { missing: '请选择日期', early: '不能早于首次日期', late: '最长两年' },
+  repeatCount: (count: number) => `共 ${count} 次，每次单独勾选`,
+
   repeatLabel: '每周重复',
   repeatDescription: '关闭时只在这一天',
   repeatAria: { lab: '实验每周重复', homework: '作业每周重复' },

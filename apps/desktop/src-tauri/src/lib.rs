@@ -78,6 +78,9 @@ pub const SCHEMA_REMINDER_ADVANCE_SQL: &str =
 /// 008：作业每周重复与按周完成（事件表重建）。
 pub const SCHEMA_WEEKLY_DONE_SQL: &str =
     include_str!("../../../../packages/core/src/schema/008_weekly_done.sql");
+/// 009：日程按天、周、月重复，优先级放宽到各类条目（事件表重建）。
+pub const SCHEMA_EVENT_REPEAT_SQL: &str =
+    include_str!("../../../../packages/core/src/schema/009_event_repeat.sql");
 
 pub const DATABASE_URL: &str = "sqlite:dawn-tick.db";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -324,6 +327,12 @@ pub fn run() {
                             version: 8,
                             description: "weekly_done",
                             sql: SCHEMA_WEEKLY_DONE_SQL,
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                        tauri_plugin_sql::Migration {
+                            version: 9,
+                            description: "event_repeat",
+                            sql: SCHEMA_EVENT_REPEAT_SQL,
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
                     ],
