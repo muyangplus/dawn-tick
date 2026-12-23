@@ -48,7 +48,7 @@ function unchanged(exam: ImportedExam, row: EventRow, timeZone: string): boolean
 
 /**
  * 识别结果与已有考试对照：同一天、同一门课的考试认作同一场，重复导入只补时刻、考场与座位号。
- * 一场已有的考试只对应一条识别结果。
+ * 一场已有的考试只对应一条识别结果；同一天有两场时先按开始时刻配对。
  */
 export function planExams(
   exams: readonly ImportedExam[],
@@ -60,19 +60,27 @@ export function planExams(
     (row) => row.type === 'exam' && row.deleted_at === null && row.semester_id === context.semesterId,
   );
   const used = new Set<string>();
-  return exams.map((exam) => {
+  const items = exams.map((exam) => {
     const key = nameKey(exam.courseName);
-    const course = courses.find((item) => nameKey(item.name) === key) ?? null;
-    const existing =
-      rows.find(
-        (row) =>
-          !used.has(row.id) &&
-          row.on_date === exam.date &&
-          (nameKey(row.title) === key || (course !== null && row.subject === course.id)),
-      ) ?? null;
-    if (existing === null) return { exam, course, existing, status: 'new' };
-    used.add(existing.id);
-    return { exam, course, existing, status: unchanged(exam, existing, context.timeZone) ? 'same' : 'update' };
+    return { exam, key, course: courses.find((item) => nameKey(item.name) === key) ?? null };
+  });
+  const claim = ({ exam, key, course }: (typeof items)[number], sameStart: boolean): EventRow | null => {
+    const row = rows.find(
+      (item) =>
+        !used.has(item.id) &&
+        item.on_date === exam.date &&
+        (nameKey(item.title) === key || (course !== null && item.subject === course.id)) &&
+        (!sameStart || (item.start_at !== null && formatTime(item.start_at, context.timeZone) === exam.startTime)),
+    );
+    if (row !== undefined) used.add(row.id);
+    return row ?? null;
+  };
+  const exact = items.map((item) => claim(item, true));
+  return items.map((item, index) => {
+    const { exam, course } = item;
+    const existing = exact[index] ?? claim(item, false);
+    const status = existing === null ? 'new' : unchanged(exam, existing, context.timeZone) ? 'same' : 'update';
+    return { exam, course, existing, status };
   });
 }
 
@@ -107,6 +115,7 @@ export async function writeExams(
           : { start_at: times.startAt, end_at: times.endAt, start_time: times.startTime, end_time: times.endTime }),
         ...(exam.location === null ? {} : { location: exam.location }),
         ...(exam.seatNo === null ? {} : { seat_no: exam.seatNo }),
+        ...(existing.subject !== null || course === null ? {} : { subject: course.id }),
       });
       updated += 1;
       continue;
