@@ -1,4 +1,5 @@
 import {
+  addDays,
   createEvent,
   dayOfWeek,
   deleteEvent,
@@ -7,13 +8,17 @@ import {
   maskToWeeks,
   MAX_WEEKS,
   REMINDER_LIMIT,
+  REPEAT_MAX_DAYS,
   setReminders,
   saveEventSteps,
   uuidv7,
+  weekStart,
   weekOfDate,
   plusMinutesText,
   type EventRow,
   type QuickAddResult,
+  type EventPriority,
+  type RepeatFreq,
   type ReminderRow,
   type SemesterRow,
   type StepInput,
@@ -157,6 +162,37 @@ export function repeatPatch(
   return { labRepeat: true, labWeekday, labWeeks: allWeeks(semester.total_weeks).filter((week) => week >= first) };
 }
 
+/** 按日期重复的默认截止：学期最后一天；学期已结束时从首次起算 90 天。 */
+export function defaultRepeatUntil(
+  date: string,
+  semester: Pick<SemesterRow, 'start_date' | 'total_weeks'> | null,
+): string {
+  const last = semester === null ? '' : addDays(weekStart(semester.start_date), semester.total_weeks * 7 - 1);
+  return last >= date ? last : addDays(date, 90);
+}
+
+/** 日程按日期重复的设置，写库用；其他类型与不重复时两列都为空。 */
+export function repeatRuleOf(
+  form: Pick<TodoFormState, 'kind' | 'repeatFreq' | 'repeatUntil'>,
+): { repeatFreq: RepeatFreq | null; repeatUntil: string | null } {
+  const on = form.kind === 'todo' && form.repeatFreq !== null;
+  return { repeatFreq: on ? form.repeatFreq : null, repeatUntil: on ? form.repeatUntil : null };
+}
+
+/** 重复的截止日期有没有问题：没填、早于首次，或超过两年。 */
+export function repeatUntilProblem(
+  form: Pick<TodoFormState, 'kind' | 'repeatFreq' | 'repeatUntil' | 'dueDate'>,
+): keyof typeof todoFormCopy.repeatUntilProblem | null {
+  if (repeatRuleOf(form).repeatFreq === null) return null;
+  if (form.dueDate === '' || form.repeatUntil === '') return 'missing';
+  if (form.repeatUntil < form.dueDate) return 'early';
+  return form.repeatUntil > addDays(form.dueDate, REPEAT_MAX_DAYS) ? 'late' : null;
+}
+
+function priorityOf(value: number | null | undefined): EventPriority | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
 /** 待办表单的全部输入。 */
 export interface TodoFormState {
   kind: EventFormKind;
@@ -174,8 +210,12 @@ export interface TodoFormState {
   seatNo: string;
   note: string;
   steps: StepInput[];
+  priority: EventPriority | null;
   countdown: boolean;
   manualDone: boolean;
+  /** 日程按日期重复的方式，null 不重复；换成其他类型时不生效 */
+  repeatFreq: RepeatFreq | null;
+  repeatUntil: string;
   // 实验与作业：只这一次 / 每周重复
   labRepeat: boolean;
   labWeekday: number;
@@ -224,6 +264,9 @@ export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: nu
     seatNo: '',
     note: '',
     steps: [],
+    priority: null,
+    repeatFreq: null,
+    repeatUntil: '',
     labRepeat: false,
     labWeekday: 1,
     labPeriodStart: '1',
@@ -240,6 +283,9 @@ export function blankTodoForm(kind: EventFormKind, today: string, totalWeeks: nu
 export function todoFormForCreate(kind: EventFormKind): Partial<TodoFormState> {
   return {
     ...kindDefaults(kind),
+    priority: null,
+    repeatFreq: null,
+    repeatUntil: '',
     dueTime: '09:00',
     advances: [...DEFAULT_ADVANCES],
     advanceLoading: false,
@@ -357,6 +403,9 @@ export function todoFormFromEvent(
     customTime: row.start_time !== null && row.end_time !== null,
     startTime: row.start_time ?? '19:00',
     endTime: row.end_time ?? '21:00',
+    priority: priorityOf(row.priority),
+    repeatFreq: row.repeat_freq ?? null,
+    repeatUntil: row.repeat_until ?? '',
     labWeekday: row.as_day_of_week ?? 1,
     labRepeat: row.weeks_mask !== null,
     labWeeks:

@@ -1,7 +1,7 @@
 import type { ExpandDayKind, ExpandTimeSlot, Occurrence } from './expand.ts';
 import { applyQuietHours, type QuietHours } from './quiet-hours.ts';
 import { expandEventDates } from './event-dates.ts';
-import { expandRepeats, isDoneOn, isRepeating } from './event-repeats.ts';
+import { expandRepeats, isDateRepeat, isDoneOn, isRepeating, repeatDateAt } from './event-repeats.ts';
 import { DEFAULT_TIME_ZONE, dateWallClockToEpoch, formatDate, formatTime } from './time.ts';
 import type { EventRow, ReminderRow, ReminderTargetType, SemesterRow } from './types.ts';
 
@@ -101,7 +101,7 @@ function toOccurrence(
 
 /**
  * 条目的各次开始时刻。实验按「自定义时间 → 起始节次 → 存下的开始时刻」取钟点，再按周次逐次展开；
- * 重复的作业逐周展开；其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
+ * 重复的作业逐周展开，重复的日程逐日期展开；其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
  */
 export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semester' | 'timeSlots'>, timeZone: string): number[] {
   const single = event.start_at ?? event.due_at;
@@ -114,7 +114,7 @@ export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semest
       return expandEventDates(event, input.semester).map((date) => dateWallClockToEpoch(date, clock, timeZone));
     }
   }
-  if (isRepeating(event) && input.semester !== undefined) {
+  if (isDateRepeat(event) || (isRepeating(event) && input.semester !== undefined)) {
     return expandRepeats([event], input.semester, timeZone).flatMap((row) => row.start_at ?? row.due_at ?? []);
   }
   return single === null ? [] : [single];
@@ -174,7 +174,8 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
     const detail = event.location ?? EVENT_DETAIL[event.type] ?? '日程';
     const anchors = eventAnchors(event, input, timeZone);
     for (const anchor of anchors) {
-      const date = !isRepeating(event) && event.on_date !== null ? event.on_date : formatDate(anchor, timeZone);
+      const date =
+        !isRepeating(event) && event.on_date !== null ? event.on_date : repeatDateAt(event, anchor, input.semester, timeZone);
       if (isRepeating(event) && isDoneOn(event, date, input.semester)) continue;
       place(
         rules.filter((rule) => rule.skip_holidays !== 1 || !holidays.has(date)),

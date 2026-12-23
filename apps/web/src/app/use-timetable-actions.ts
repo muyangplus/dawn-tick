@@ -41,6 +41,7 @@ export interface TimetableActions {
   todoFormOpen: boolean;
   setTodoFormOpen: (open: boolean) => void;
   editingEvent: EventRow | null;
+  editingDate: string | null;
   eventFormKind: EventFormKind;
   /** 从课程详情新建条目时预选的课程 */
   eventFormCourseId: string | null;
@@ -103,6 +104,8 @@ export function useTimetableActions(input: {
   const [todoFormOpen, setTodoFormOpenState] = useState(false);
   /** 非空表示正在编辑这一条日程：单击时间线里的日程即可进入 */
   const [editingEvent, setEditingEvent] = useState<EventRow | null>(null);
+  /** 从哪一天的那一次打开的编辑 */
+  const [editingDate, setEditingDate] = useState<string | null>(null);
   const [eventFormKind, setEventFormKind] = useState<EventFormKind>('todo');
   const [eventFormCourseId, setEventFormCourseId] = useState<string | null>(null);
   const [settingsImportSignal, setSettingsImportSignal] = useState(0);
@@ -277,8 +280,9 @@ export function useTimetableActions(input: {
   const openEvent = useCallback(
     (event: EventRow): void => {
       if (!guardWrite('编辑日程')) return;
-      // 逐周展开的行只是其中一次，编辑的是整条
+      // 展开后的行只是其中一次，编辑的是整条；记下是哪一次，删除时可以只跳过它
       setEditingEvent(data?.repeats.get(event.id) ?? event);
+      setEditingDate(event.on_date);
       setTodoFormOpenState(true);
     },
     [guardWrite, data],
@@ -417,6 +421,7 @@ export function useTimetableActions(input: {
     todoFormOpen,
     setTodoFormOpen,
     editingEvent,
+    editingDate,
     eventFormKind,
     eventFormCourseId,
     todoFormText,

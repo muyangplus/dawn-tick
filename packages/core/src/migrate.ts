@@ -67,6 +67,7 @@ async function tableSql(db: SqlDriver, table: string): Promise<string> {
 export async function probeSchemaVersion(db: SqlDriver): Promise<string> {
   if (!(await hasTable(db, 'users'))) return '';
   const events = await columnsOf(db, 'events');
+  if (events.has('repeat_freq')) return '009_event_repeat';
   if (events.has('done_mask')) return '008_weekly_done';
   const reminders = await tableSql(db, 'reminders');
   if (/advance_minutes\s+BETWEEN\s+0\s+AND\s+10080/i.test(reminders)) return '007_reminder_advance';

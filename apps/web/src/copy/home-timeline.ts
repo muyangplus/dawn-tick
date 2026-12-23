@@ -12,6 +12,8 @@ export const timelineCopy = {
     exam: '考试',
     lab: '实验',
   },
+  priority: { 1: '高优先', 2: '中优先', 3: '低优先' },
+  repeat: { day: '每天', week: '每周', month: '每月' },
   undated: '未排期',
   dateLabel: (month: number, day: number, weekday: string) => `${month} 月 ${day} 日 ${weekday}`,
   makeup: '调休',
@@ -59,11 +61,11 @@ export const timelineCopy = {
   batchDeleteTitle: (count: number) => `删除 ${COUNT('todo', count)}`,
   batchDeleteDescription: (count: number, repeating: number) =>
     `将删除选中的 ${COUNT('todo', count)}及关联提醒，${
-      repeating > 0 ? `其中 ${COUNT('todo', repeating)}每周重复，各周一起删除，` : ''
+      repeating > 0 ? `其中 ${COUNT('todo', repeating)}会重复，每一次都删除，` : ''
     }删除后 8 秒内可撤销`,
   moveTitle: (count: number) => `改期 ${COUNT('todo', count)}`,
   moveDescription: '钟点不变',
-  moveSkipped: (count: number) => `每周重复的 ${COUNT('todo', count)}不改期`,
+  moveSkipped: (count: number) => `重复的 ${COUNT('todo', count)}不改期`,
   moveDate: '改到',
   moveSubmit: '改到这天',
   postponeDay: '推迟 1 天',

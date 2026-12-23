@@ -51,14 +51,17 @@ export async function setEventsDone(
     if (row === undefined) continue;
     const key = row.semester_id ?? '';
     if (!semesters.has(key)) semesters.set(key, await semesterOfEvent(storage, row));
-    changed.set(row.id, { ...row, ...eventDoneColumns(row, done, pick.date, semesters.get(key)) });
+    const columns = eventDoneColumns(row, done, pick.date, semesters.get(key));
+    if (!Object.entries(columns).every(([name, value]) => row[name as keyof EventRow] === value)) {
+      changed.set(row.id, { ...row, ...columns });
+    }
   }
   return writeEvents(context(storage, options), changed);
 }
 
 /**
  * 一起改期，钟点不变，返回改动的行数。
- * 每周重复的条目按周次排，不改；推迟时跳过没有日期的条目。
+ * 重复的条目不改；推迟时跳过没有日期的条目。
  */
 export async function moveEvents(
   storage: Storage,

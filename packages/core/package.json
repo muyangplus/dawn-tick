@@ -15,7 +15,8 @@
     "./schema/005_due_at_any.sql": "./src/schema/005_due_at_any.sql",
     "./schema/006_schema_version.sql": "./src/schema/006_schema_version.sql",
     "./schema/007_reminder_advance.sql": "./src/schema/007_reminder_advance.sql",
-    "./schema/008_weekly_done.sql": "./src/schema/008_weekly_done.sql"
+    "./schema/008_weekly_done.sql": "./src/schema/008_weekly_done.sql",
+    "./schema/009_event_repeat.sql": "./src/schema/009_event_repeat.sql"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

@@ -4,6 +4,7 @@ import { ValidationError, validatedStorage } from '../src/validation.ts';
 import type { SqlDriver, SqlValue } from '../src/db.ts';
 import type { StoreName } from '../src/storage.ts';
 import type { Storage } from '../src/storage.ts';
+import type { EventRow } from '../src/types.ts';
 import {
   NOW,
   SEMESTER_ID,
@@ -45,7 +46,18 @@ const badCases: BadCase[] = [
   { name: '声音开关非 0/1', store: 'reminders', row: { id: 'r-snd', user_id: USER_ID, target_type: 'course', target_id: 'c-1', advance_minutes: 10, enabled: 1, skip_holidays: 1, sound: 2, vibrate: 1, dnd: 0, snooze_minutes: null, ...sync() }, rule: 'sound', sqlite: false },
   { name: '放假缺日期', store: 'events', row: asRow(eventRow('x-holiday', 'holiday')), rule: 'on_date', sqlite: true },
   { name: '调休缺星期', store: 'events', row: asRow(eventRow('x-makeup', 'makeup', { on_date: '2026-10-11' })), rule: 'as_day_of_week', sqlite: true },
-  { name: '临时日程带优先级', store: 'events', row: asRow(eventRow('x-prio', 'temp', { priority: 1 })), rule: 'priority', sqlite: true },
+  { name: '放假带优先级', store: 'events', row: asRow(eventRow('x-prio', 'holiday', { on_date: '2026-10-01', priority: 1 })), rule: 'priority', sqlite: true },
+  { name: '调课带优先级', store: 'events', row: asRow(eventRow('x-prio-move', 'reschedule', { ref_schedule_id: 's-1', action: 'cancel', priority: 1 })), rule: 'priority', sqlite: true },
+  { name: '日程优先级越界', store: 'events', row: asRow(eventRow('x-prio0', 'temp', { priority: 0 })), rule: 'priority', sqlite: true },
+  { name: '重复方式非法', store: 'events', row: repeatRow({ repeat_freq: 'year' as never }), rule: 'repeat_freq', sqlite: true },
+  { name: '作业按日期重复', store: 'events', row: repeatRow({ type: 'homework' }), rule: 'repeat_freq', sqlite: true },
+  { name: '重复缺首次日期', store: 'events', row: repeatRow({ on_date: null }), rule: 'on_date', sqlite: true },
+  { name: '重复缺截止日期', store: 'events', row: repeatRow({ repeat_until: null }), rule: 'repeat_until', sqlite: true },
+  { name: '不重复却有截止日期', store: 'events', row: repeatRow({ repeat_freq: null }), rule: 'repeat_until', sqlite: true },
+  { name: '截止早于首次', store: 'events', row: repeatRow({ repeat_until: '2026-09-09' }), rule: 'repeat_until', sqlite: true },
+  { name: '截止日期格式错误', store: 'events', row: repeatRow({ repeat_until: '2026/09/30' }), rule: 'repeat_until', sqlite: false },
+  { name: '完成日期格式错误', store: 'events', row: repeatRow({ done_dates: '2026-09-10,9-11' }), rule: 'done_dates', sqlite: false },
+  { name: '跳过日期格式错误', store: 'events', row: repeatRow({ skip_dates: '2026-09-10,' }), rule: 'skip_dates', sqlite: false },
   { name: '调课缺关联排课', store: 'events', row: asRow(eventRow('x-resch', 'reschedule', { action: 'cancel' })), rule: 'ref_schedule_id', sqlite: true },
   { name: '改期缺新日期', store: 'events', row: asRow(eventRow('x-move', 'reschedule', { ref_schedule_id: 's-1', action: 'move' })), rule: 'new_date', sqlite: true },
   { name: '调课新节次倒置', store: 'events', row: asRow(eventRow('x-newrange', 'reschedule', { ref_schedule_id: 's-1', action: 'move', new_date: '2026-09-22', new_period_start: 5, new_period_end: 3 })), rule: 'new_period_end', sqlite: true },
@@ -57,6 +69,11 @@ const badCases: BadCase[] = [
   { name: '颜色格式错误', store: 'courses', row: asRow(courseRow('c-bad', '坏色', { color: 'red' })), rule: 'color', sqlite: false },
   { name: '日期格式错误', store: 'semesters', row: asRow(semesterRow({ start_date: '2026/09/07' })), rule: 'start_date', sqlite: false },
 ];
+
+/** 每天重复的日程，只改要验证的列。 */
+function repeatRow(overrides: Partial<EventRow>): Row {
+  return asRow(eventRow('x-repeat', 'temp', { on_date: '2026-09-10', repeat_freq: 'day', repeat_until: '2026-09-30', ...overrides }));
+}
 
 function sync(): Row {
   return { created_at: NOW, updated_at: NOW, deleted_at: null, rev: 0, dirty: 0 };
@@ -138,6 +155,25 @@ test('合法数据通过校验', async () => {
   );
   await storage.collection('events').put(eventRow('e-exam-due', 'exam', { due_at: NOW }));
   assert.equal((await storage.collection('events').getAll()).length, 5);
+});
+
+test('优先级与按日期重复：允许的写法，校验与 SQLite 都通过', async () => {
+  const rows = [
+    eventRow('p-todo', 'todo', { priority: 1 }),
+    eventRow('p-temp', 'temp', { priority: 2 }),
+    eventRow('p-hw', 'homework', { priority: 3 }),
+    eventRow('p-exam', 'exam', { priority: 1 }),
+    eventRow('p-lab', 'lab', { priority: 1, on_date: '2026-09-10', period_start: 1 }),
+    repeatRow({ id: 'd-temp', done_dates: '2026-09-10,2026-09-11', skip_dates: '2026-09-12' }),
+    repeatRow({ id: 'd-todo', type: 'todo', subject: 'c-1', repeat_freq: 'week' }),
+    repeatRow({ id: 'd-once', repeat_freq: 'month', repeat_until: '2026-09-10' }),
+  ].map(asRow);
+  const storage = storageWithBase();
+  await putBase(storage);
+  await storage.collection('events').putMany(rows);
+  assert.equal((await storage.collection('events').getAll()).length, rows.length);
+  const db = await sqliteFixture();
+  for (const row of rows) await insertSql(db, 'events', clean(row));
 });
 
 test('非法数据在写入前被拒', async () => {

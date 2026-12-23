@@ -8,6 +8,7 @@ import {
   LAB_COLOR,
   periodAtClock,
   plusMinutesText,
+  ruleDates,
   weekOfDate,
   type CourseRow,
   type CourseScheduleRow,
@@ -226,7 +227,7 @@ export function buildGrid(input: GridInput): GridResult {
     grid.set(key, list);
   }
 
-  // 实验按周次位图铺网格，无位图只落 on_date 那周。
+  // 实验按周次位图铺网格，无位图只落 on_date 那周；按日期重复的日程逐日期铺。
   // 实验默认显示，日程/作业/考试看「显示在课表上」开关。
   const labs = semesterEvents
     .filter((row) => row.show_in_timetable === 1 && row.on_date !== null)
@@ -250,12 +251,14 @@ export function buildGrid(input: GridInput): GridResult {
     if (periodStart === null) continue;
     const periodEnd = Math.max(periodStart, entry.period_end ?? periodAtClock(slots, clockEnd) ?? periodStart);
     const weekday = entry.as_day_of_week ?? dayOfWeek(entryDate);
+    const byRule = ruleDates(entry);
     // 条目所在周次；有位图时按位图在各周的同一天再铺一次
     const entryWeeks = weeksOf(entry.weeks_mask, semester.total_weeks, weekOfDate(entryDate, semester.start_date));
     for (let index = 0; index < windowDates.length; index += 1) {
       const date = windowDates[index] as string;
-      if (dayOfWeek(date) !== weekday) continue;
-      if (!entryWeeks.includes(weekOfDay[index] as number)) continue;
+      if (byRule !== null) {
+        if (!byRule.includes(date)) continue;
+      } else if (dayOfWeek(date) !== weekday || !entryWeeks.includes(weekOfDay[index] as number)) continue;
       const key = `${date}:${periodStart}`;
       const list = grid.get(key) ?? [];
       if (list.some((cell) => cell.eventId === entry.id)) continue;
@@ -266,7 +269,7 @@ export function buildGrid(input: GridInput): GridResult {
         teacher: null,
         room: entry.location,
         color: entry.type === 'lab' ? (entry.nature === 'course' ? DEFAULT_COURSE_COLOR : LAB_COLOR) : EXAM_COLOR,
-        dayOfWeek: weekday,
+        dayOfWeek: byRule === null ? weekday : dayOfWeek(date),
         date,
         periodStart,
         periodEnd,

@@ -181,6 +181,10 @@ export function createAssistantHost(deps: AssistantHostDeps): AssistantHost {
       if (mode === 'settings') {
         return webdavCopy.appliedSettings(outcome?.settings?.imported ?? 0, outcome?.presets === true, false);
       }
+      if (mode === 'merge') {
+        deps.onDataChanged();
+        return webdavCopy.merged(outcome?.merged?.imported ?? 0, false);
+      }
       // 整库恢复要重启才完全生效
       registerPendingRestart('webdav-restore');
       deps.onDataChanged();

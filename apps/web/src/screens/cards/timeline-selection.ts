@@ -4,7 +4,7 @@ import type { TimelineItem } from './timeline.ts';
 
 export type TimelineSelection = ReadonlyMap<string, EventRow>;
 
-/** 重复条目每周各算一项 */
+/** 重复条目每一次各算一项 */
 export function pickKey(event: EventRow): string {
   return isRepeating(event) ? `${event.id}@${event.on_date ?? ''}` : event.id;
 }
@@ -33,9 +33,9 @@ export function toggleAll(selection: TimelineSelection, events: readonly EventRo
 
 export interface SelectionSummary {
   picks: EventPick[];
-  /** 去重后的条目 id：同一条选了几周只算一次 */
+  /** 去重后的条目 id：同一条选了几次只算一条 */
   ids: string[];
-  /** 其中每周重复的条目数 */
+  /** 其中会重复的条目数 */
   repeating: number;
   /** 选中的都已完成 */
   allDone: boolean;

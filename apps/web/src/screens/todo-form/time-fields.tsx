@@ -2,7 +2,7 @@ import { plusMinutesText, REMINDER_LIMIT } from '@dawn-tick/core';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
-import { advanceChoices, repeatsWeekly, toggleAdvance } from '../todo-form-model.ts';
+import { advanceChoices, repeatRuleOf, repeatsWeekly, toggleAdvance } from '../todo-form-model.ts';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
@@ -11,16 +11,18 @@ export function TodoTimeFields({ form, update }: TodoSectionProps) {
   const { kind: current, dueDate, dueTime, advances, customTime, startTime, endTime } = form;
   const isExam = current === 'exam';
   const isLab = current === 'lab';
+  const dateLabel =
+    repeatRuleOf(form).repeatFreq === null ? todoFormCopy.dateLabel[current] : todoFormCopy.dateRepeatFirst;
   const full = advances.length >= REMINDER_LIMIT;
   return (
     <>
       <div className="flex flex-wrap gap-3">
         {!(current === 'homework' && repeatsWeekly(form)) && (
-          <Field label={todoFormCopy.dateLabel[current]}>
+          <Field label={dateLabel}>
             <Input
               type="date"
               value={dueDate}
-              aria-label={todoFormCopy.dateLabel[current]}
+              aria-label={dateLabel}
               onChange={(event) => update({ dueDate: event.target.value })}
             />
           </Field>
