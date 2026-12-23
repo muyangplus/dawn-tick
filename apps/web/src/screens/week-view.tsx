@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { dayOfWeek as nextDayOfWeek, WEEKDAY_LABELS, weekOfDate, type FontSizeMode } from '@dawn-tick/core';
 import { lessonShown, type AppData, type LessonCell } from '../data.ts';
 import { FONT_SCALE } from '../design/tokens.ts';
@@ -6,9 +6,8 @@ import { NowIndicator } from '../components/now-indicator.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatMonthDayRange } from '../lib/dates.ts';
 import { firstClash, periodAt } from './timetable/drag-session.ts';
-import { gridMetrics, minuteToY } from '../lib/grid-metrics.ts';
+import { gridMetrics } from '../lib/grid-metrics.ts';
 import { isHolidayRunStart, lessonsOf, occupied } from './timetable/week-grid-helpers.ts';
-import { localMinuteOfDay } from '../lib/timeline.ts';
 import { weekEmptyKind } from '../lib/week-empty.ts';
 import { useRowHeight } from './timetable/use-row-height.ts';
 import { useLessonDrag } from './timetable/use-lesson-drag.ts';
@@ -77,16 +76,10 @@ export function WeekView({
   overlay = null,
   background = null,
 }: WeekViewProps) {
-  const [nowTick, setNowTick] = useState(() => Date.now());
   const touchStart = useRef<TouchPoint | null>(null);
   const columns = useRef(new Map<string, HTMLElement>());
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowHeight = useRowHeight(sectionRef, data, FONT_SCALE[fontSize]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
 
   const slots = useMemo(
     () => data.slots.map((slot) => ({ periodNo: slot.period_no, startTime: slot.start_time, endTime: slot.end_time })),
@@ -135,9 +128,6 @@ export function WeekView({
     [slots, shownLessons, overlaid, rowHeight],
   );
   const gridHeight = metrics.padTop + periodCount * rowHeight + metrics.padBottom;
-  const nowMinute = localMinuteOfDay(nowTick, data.timeZone);
-  const ratio =
-    gridHeight === 0 ? null : minuteToY(nowMinute, slots, rowHeight, metrics) / gridHeight;
 
   function targetCellOf(clientX: number, clientY: number): { date: string; period: number } | null {
     for (const [date, element] of columns.current) {
@@ -219,7 +209,7 @@ export function WeekView({
       )}
 
       {/* 不横向滚动：列宽按容器等分，窄屏压缩节次轴与卡片间距；节次轴始终显示起止时间 */}
-      <div className="rounded-lg border border-line bg-surface [--dt-axis:2.75rem] tablet:[--dt-axis:3.5rem]">
+      <div className="dt-surface overflow-hidden rounded-lg [--dt-axis:2.75rem] tablet:[--dt-axis:3.5rem]">
         <div>
           <WeekHeaderRow data={data} />
 
@@ -231,7 +221,7 @@ export function WeekView({
             }}
           >
             {background !== null && (
-              <TimetableBackdrop background={background} className="inset-y-0 left-[var(--dt-axis)] right-0 rounded-br-lg" />
+              <TimetableBackdrop background={background} className="inset-y-0 left-[var(--dt-axis)] right-0" />
             )}
             <PeriodAxis slots={slots} metrics={metrics} rowHeight={rowHeight} />
 
@@ -267,7 +257,7 @@ export function WeekView({
                     else columns.current.set(columnDate, element);
                   }}
                   className={cn(
-                    'relative border-r border-line last:border-r-0',
+                    'relative',
                     isDropColumn && 'bg-primary/10 ring-1 ring-inset ring-primary-strong',
                   )}
                   style={
@@ -312,7 +302,7 @@ export function WeekView({
                   {Array.from({ length: periodCount }, (_, rowIndex) => (
                     <div
                       key={`line-${columnDate}-${rowIndex}`}
-                      className="absolute inset-x-0 border-b border-line"
+                      className="absolute inset-x-0 border-b border-line/60"
                       style={{ top: `${metrics.padTop + rowIndex * rowHeight}px`, height: `${rowHeight}px` }}
                     />
                   ))}
@@ -385,13 +375,19 @@ export function WeekView({
                       }}
                     />
                   ))}
+
+                  {isToday && (
+                    <NowIndicator
+                      slots={slots}
+                      metrics={metrics}
+                      rowHeight={rowHeight}
+                      gridHeight={gridHeight}
+                      timeZone={data.timeZone}
+                    />
+                  )}
                 </div>
               );
             })}
-
-            {ratio !== null && data.windowDates.includes(data.today) && (
-              <NowIndicator ratio={ratio} className="left-[var(--dt-axis)]" />
-            )}
           </div>
         </div>
       </div>

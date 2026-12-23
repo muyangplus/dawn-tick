@@ -143,7 +143,7 @@ function ScheduleTimeline({
         <>
           {completed.length > 0 && (
             <section
-              className="flex flex-col gap-1 rounded-lg border border-line/70 bg-surface-muted/50 p-2"
+              className="flex flex-col gap-1 rounded-lg bg-surface-muted/50 p-2"
               data-role="timeline-completed"
               data-count={completed.length}
               aria-label={timelineCopy.completedGroup(completed.length)}
@@ -387,8 +387,8 @@ function TimelineRow({
     <li
       ref={rowRef}
       className={cn(
-        'flex min-h-tap items-stretch gap-3 rounded-lg border border-line bg-surface px-3 py-3',
-        item.completed && 'border-line/60 bg-surface-muted/40',
+        'dt-surface flex min-h-tap items-stretch gap-3 rounded-lg px-3 py-3',
+        item.completed && 'bg-surface-muted/40 shadow-none',
         picked && 'border-primary-strong bg-primary/10',
         focused && 'border-primary-strong ring-2 ring-primary-strong ring-offset-2 ring-offset-page',
       )}

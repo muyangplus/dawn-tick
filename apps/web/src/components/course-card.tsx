@@ -136,8 +136,8 @@ export function CourseCard({
       aria-label={ariaLabel}
       className={cn(
         base,
-        'min-h-tap text-left transition-transform',
-        'hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong',
+        'dt-press min-h-tap text-left',
+        'hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong',
         toneClass,
         className,
       )}

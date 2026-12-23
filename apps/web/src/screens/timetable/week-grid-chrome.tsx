@@ -28,7 +28,11 @@ export function WeekHeaderRow({ data }: { data: AppData }) {
             <span className="flex flex-col items-center gap-0.5">
               <span className="truncate">{label}</span>
               <span className="tabular text-4xs text-muted tablet:text-3xs">{formatMonthDayRange(date)}</span>
-              {isToday && <span className="text-4xs text-muted tablet:text-3xs">{weekCopy.todayMark}</span>}
+              {isToday && (
+                <span className="rounded-full bg-primary px-1.5 text-4xs font-semibold text-on-primary tablet:text-3xs">
+                  {weekCopy.todayMark}
+                </span>
+              )}
               {isHoliday && <span className="text-4xs text-muted tablet:text-3xs">{weekCopy.holidayMark}</span>}
             </span>
           </div>
@@ -47,11 +51,11 @@ interface GridAxisProps {
 /** 左侧节次轴：每节显示节号与起止时间。 */
 export function PeriodAxis({ slots, metrics, rowHeight }: GridAxisProps) {
   return (
-    <div aria-hidden data-role="period-axis" className="relative border-r border-line">
+    <div aria-hidden data-role="period-axis" className="relative">
       {slots.map((slot, index) => (
         <div
           key={slot.periodNo}
-          className="absolute inset-x-0 flex flex-col items-center justify-center gap-0.5 border-b border-line text-4xs text-muted tablet:text-2xs"
+          className="absolute inset-x-0 flex flex-col items-center justify-center gap-0.5 border-b border-line/60 text-4xs text-muted tablet:text-2xs"
           style={{ top: `${metrics.padTop + index * rowHeight}px`, height: `${rowHeight}px` }}
         >
           <span className="tabular font-semibold text-ink">{slot.periodNo}</span>
