@@ -182,6 +182,8 @@ export function TodoForm({
         totalWeeks,
         courseId: presetCourseId,
       };
+      // 手动改过的草稿日期一直保留；没改过的才换成这次的默认日期
+      const replaced = context.afterEdit || form.dueDate === defaultDate.current;
       const carried = lastPreset.current;
       lastPreset.current = presetCourseId;
       setForm((previous) => ({
@@ -194,7 +196,7 @@ export function TodoForm({
       setAiOpen(sharedText !== null && featureVisible('ai'));
       // 分享来的内容不当草稿留给下一次新建
       afterEdit.current = sharedText !== null;
-      defaultDate.current = today;
+      if (replaced) defaultDate.current = today;
       return;
     }
     afterEdit.current = true;
@@ -354,7 +356,7 @@ export function TodoForm({
       await addStepsOrUndo(storage, { id: createdId, userId, semesterId }, form.steps);
       logInfo('todo', '已添加待办', { id: createdId, kind: current });
       toast.success(todoFormCopy.added(KIND_LABEL[current], title.trim()));
-      update({ title: '', note: '', location: '', seatNo: '', steps: [] });
+      update({ title: '', note: '', location: '', seatNo: '', steps: [], dueDate: defaultDate.current });
       onCreated();
       onOpenChange(false);
     } catch (cause: unknown) {
