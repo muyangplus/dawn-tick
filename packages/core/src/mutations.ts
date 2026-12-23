@@ -4,3 +4,4 @@ export { restoreRemoved } from './mutations/restore.ts';
 export * from './mutations/semesters.ts';
 export * from './mutations/courses.ts';
 export * from './mutations/events.ts';
+export * from './mutations/event-batch.ts';

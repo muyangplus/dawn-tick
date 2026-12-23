@@ -4,7 +4,12 @@ import {
   addDays,
   dateRange,
   deleteEvent,
+  deleteEvents,
+  moveEvents,
   setEventDone,
+  setEventsDone,
+  type EventMove,
+  type EventPick,
   type EventRow,
   type RemovedRow,
   type Storage,
@@ -46,6 +51,12 @@ export interface ScheduleActions {
   removeEvent(event: EventRow): Promise<void>;
   /** 按日期重复的日程只跳过 event 所在的这一次 */
   skipEvent(event: EventRow): Promise<void>;
+  /** 一起勾选或取消完成 */
+  setManyDone(picks: readonly EventPick[], done: boolean): Promise<boolean>;
+  /** 一起改期；重复的条目不动 */
+  moveMany(ids: readonly string[], move: EventMove): Promise<boolean>;
+  /** 一起删除 */
+  removeMany(ids: readonly string[]): Promise<boolean>;
 }
 
 /**
@@ -222,6 +233,54 @@ export function useScheduleActions(input: {
           restore = await skipOccurrence(storage, event, date);
         });
         if (restore !== null) toastUndoable(eventDeleteCopy.skipped(event.title, date), restore, onChanged);
+      },
+
+      async setManyDone(picks, done) {
+        const what = done ? scheduleCopy.markDone : scheduleCopy.unmarkDone;
+        const result = await run({
+          scope: 'timetable',
+          label: scheduleCopy.batchSaving,
+          ok: done ? scheduleCopy.batchDone(picks.length) : scheduleCopy.batchUndone(picks.length),
+          fail: { what: scheduleCopy.writeFailed(what), next: scheduleCopy.retry },
+          task: async () => {
+            await setEventsDone(storage, picks, done);
+            onChanged();
+          },
+        });
+        return result.ok;
+      },
+
+      async moveMany(ids, move) {
+        const result = await run({
+          scope: 'timetable',
+          label: scheduleCopy.batchSaving,
+          fail: { what: scheduleCopy.batchMoveFailed, next: scheduleCopy.retry },
+          task: async () => {
+            const count = await moveEvents(storage, ids, move, data.timeZone);
+            if (count > 0) onChanged();
+            return count;
+          },
+        });
+        if (!result.ok) return false;
+        const count = result.value ?? 0;
+        if (count === 0) toast.info(scheduleCopy.batchMoveNone);
+        else toast.success('date' in move ? scheduleCopy.batchMovedTo(count, move.date) : scheduleCopy.batchPostponed(count, move.days));
+        return true;
+      },
+
+      async removeMany(ids) {
+        const removed: RemovedRow[] = [];
+        const result = await run({
+          scope: 'timetable',
+          label: scheduleCopy.batchDeleting,
+          fail: { what: scheduleCopy.writeFailed(scheduleCopy.deleteEvent), next: scheduleCopy.retry },
+          task: async () => {
+            await deleteEvents(storage, ids, { removed });
+            onChanged();
+          },
+        });
+        if (result.ok) toastDeleted(scheduleCopy.batchDeleted(ids.length), { storage, removed, onRestored: onChanged });
+        return result.ok;
       },
     };
   }, [data, onChanged, run, semesterId, storage]);
