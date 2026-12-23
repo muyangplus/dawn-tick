@@ -1,11 +1,13 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, CircleCheck, ListChecks, MapPin } from 'lucide-react';
-import { addDays, isRepeating, type EventRow } from '@dawn-tick/core';
+import { addDays, isDateRepeat, isRepeating, type EventRow } from '@dawn-tick/core';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
 import { ScheduleFocusContext } from '../../components/schedule-focus.ts';
 import { Button } from '../../components/ui/button.tsx';
-import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
+import { chooseAction, confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { timelineCopy } from '../../copy/home-timeline.ts';
+import { PriorityTag } from './priority-tag.tsx';
+import { eventDeleteCopy } from '../../copy/event-delete.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { cn } from '../../lib/cn.ts';
 import { useNowTick } from '../../lib/use-now.ts';
@@ -79,6 +81,17 @@ function ScheduleTimeline({
 
   /** 长按时间线行删除待办/作业/考试/实验：与详情页同一确认口径。 */
   async function deleteTimelineEvent(event: EventRow): Promise<void> {
+    if (isDateRepeat(event) && event.on_date !== null) {
+      const choice = await chooseAction({
+        title: timelineCopy.deleteEventTitle,
+        description: eventDeleteCopy.allDescription(event.title),
+        confirmLabel: eventDeleteCopy.allButton,
+        alternativeLabel: eventDeleteCopy.skipButton(event.on_date),
+      });
+      if (choice === 'alternative') await actions.skipEvent(event);
+      else if (choice === 'confirm') await actions.removeEvent(event);
+      return;
+    }
     const ok = await confirmAction({
       title: timelineCopy.deleteEventTitle,
       description: timelineCopy.deleteEventDescription(event.title, isRepeating(event)),
@@ -301,6 +314,7 @@ function TimelineRow({
           <span className={cn('truncate text-base font-medium', item.completed ? 'text-muted line-through' : 'text-ink')}>
             {item.title}
           </span>
+          <PriorityTag value={item.priority} dimmed={item.completed} dataRole="timeline-priority" />
           {item.running && (
             <span
               className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-2xs leading-none text-on-primary"

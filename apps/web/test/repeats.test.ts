@@ -62,3 +62,41 @@ test('顶部待办数：重复条目每周算一次，只计到本周', () => {
   assert.equal(countTodos({ todos, semester, week: 6 }), 4);
   assert.equal(countTodos({ todos, semester, week: 3 }), 1);
 });
+
+/** 每天 08:00 的日程，2026-10-10 到 10-16；现在是 10-13 10:30。 */
+function daily(overrides: Partial<EventRow> = {}): EventRow[] {
+  const row = eventRowOf({
+    id: 'run',
+    type: 'temp',
+    on_date: '2026-10-10',
+    start_at: dateWallClockToEpoch('2026-10-10', '08:00', TIME_ZONE),
+    repeat_freq: 'day',
+    repeat_until: '2026-10-16',
+    updated_at: FIXED_NOW,
+    ...overrides,
+  });
+  return expandRepeats([row], null, TIME_ZONE);
+}
+
+test('按日期重复：过期的不列，只留最近一次未到期且未完成、未跳过的', () => {
+  assert.deepEqual(dates(currentRepeats(daily(), FIXED_NOW)), ['2026-10-14']);
+  assert.deepEqual(dates(currentRepeats(daily({ done_dates: '2026-10-14', skip_dates: '2026-10-15' }), FIXED_NOW)), ['2026-10-16']);
+  assert.deepEqual(currentRepeats(daily({ repeat_until: '2026-10-13' }), FIXED_NOW), []);
+  assert.deepEqual(currentRepeats(daily({ done: 1 }), FIXED_NOW), []);
+});
+
+test('按日期重复且要手动确认：过期的只留最近一次未完成，各条互不影响', () => {
+  assert.deepEqual(dates(currentRepeats(daily({ manual_done: 1 }), FIXED_NOW)), ['2026-10-13', '2026-10-14']);
+  assert.deepEqual(dates(currentRepeats(daily({ manual_done: 1, done_dates: '2026-10-12,2026-10-13' }), FIXED_NOW)), ['2026-10-11', '2026-10-14']);
+  const both = [...daily({ manual_done: 1, done_dates: '2026-10-13' }), ...daily({ id: 'read', manual_done: 1 })];
+  assert.deepEqual(currentRepeats(both, FIXED_NOW).map((row) => [row.id, row.on_date]), [
+    ['run', '2026-10-12'], ['run', '2026-10-14'], ['read', '2026-10-13'], ['read', '2026-10-14'],
+  ]);
+});
+
+test('顶部待办数：按日期重复的日程整条算一次，不看学期与周次', () => {
+  const todos = [...daily(), ...weekly([4]), ...daily({ id: 'read' })];
+  assert.equal(countTodos({ todos, semester, week: 6 }), 5);
+  assert.equal(countTodos({ todos, semester, week: 3 }), 2);
+  assert.equal(countTodos({ todos: daily(), semester: null, week: 1 }), 1);
+});

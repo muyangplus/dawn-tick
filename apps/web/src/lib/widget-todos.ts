@@ -1,7 +1,9 @@
 import {
   hasWeek,
+  isDateRepeat,
   isRepeating,
   loadSemester,
+  ruleDates,
   setEventDone,
   weekOfDate,
   type EventRow,
@@ -18,9 +20,10 @@ import { PLUGIN_NAMES, loadPlugin, type WidgetRefreshPlugin, type WidgetTodoMark
  * 写完才让原生侧清掉，中途退出下次会重来（重复写入结果相同）。
  */
 
-/** 勾选还对得上条目：没删除，重复条目的日期落在重复周次内。 */
+/** 勾选还对得上条目：没删除，重复条目的日期仍在重复日期或重复周次内。 */
 async function isValid(storage: Storage, row: EventRow | undefined, date: string): Promise<boolean> {
   if (row === undefined || row.deleted_at !== null) return false;
+  if (isDateRepeat(row)) return (ruleDates(row) ?? []).includes(date);
   if (!isRepeating(row) || row.semester_id === null) return true;
   if (date === '') return false;
   const semester = await loadSemester(storage, row.semester_id);

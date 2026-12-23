@@ -398,3 +398,42 @@ test('时间线：重复的作业与实验每周各自完成，行上带的是�
   const late = buildTimeline(data, '2026-10-13', NOW_NOON).find((item) => item.event?.id === 'hw');
   assert.equal(late?.endText, '20:00');
 });
+
+/** 2026-10-13 当天的几条，优先级与时间先后不一致。 */
+function prioritized(): EventRow[] {
+  const at = (hour: number): number => dateWallClockToEpoch('2026-10-13', `${hour}:00`, 'Asia/Shanghai');
+  const row = (id: string, hour: number, priority: number | null, type: EventRow['type'] = 'temp'): EventRow =>
+    eventRowOf({ id, title: id, type, on_date: '2026-10-13', start_at: at(hour), priority });
+  return [row('未标', 13, null), row('低', 14, 3), row('高晚', 18, 1, 'homework'), row('中', 15, 2), row('高早', 16, 1)];
+}
+
+test('待办排序：按优先级时高、中、低、未标，同级按时间；其他排序不看优先级', () => {
+  const titles = (todoSort: AppData['todoSort']): string[] =>
+    buildTimeline(makeData({ lessonsByDate: new Map(), todos: prioritized(), todoSort }), '2026-10-13', NOW_NOON).map((item) => item.title);
+  assert.deepEqual(titles('priority'), ['高早', '高晚', '中', '低', '未标']);
+  assert.deepEqual(titles('start'), ['未标', '低', '中', '高早', '高晚']);
+});
+
+test('时间线：带出优先级，没标或不认识的为 null；实验也带', () => {
+  const lab = eventRowOf({ id: 'lab', type: 'lab', title: '实验', on_date: '2026-10-13', period_start: 1, priority: 2 });
+  const odd = eventRowOf({ id: 'odd', title: '异常', on_date: '2026-10-13', priority: 7 });
+  const items = buildTimeline(makeData({ lessonsByDate: new Map(), todos: [...prioritized(), odd], labs: [lab] }), '2026-10-13', NOW_NOON);
+  const of = (title: string) => items.find((item) => item.title === title)?.priority;
+  assert.deepEqual(['高早', '中', '低', '未标', '异常', '实验'].map(of), [1, 2, 3, null, null, 2]);
+});
+
+test('时间线：按日期重复的日程每次各列一条，写明重复方式，各自完成', () => {
+  const run = eventRowOf({
+    id: 'run', type: 'temp', title: '晨跑', on_date: '2026-10-12', start_at: dateWallClockToEpoch('2026-10-12', '20:00', 'Asia/Shanghai'),
+    repeat_freq: 'day', repeat_until: '2026-10-15', done_dates: '2026-10-12', skip_dates: '2026-10-14',
+  });
+  const data = makeData({ lessonsByDate: new Map(), todos: expandRepeats([run], null, 'Asia/Shanghai') });
+  const rows = (date: string) => buildTimeline(data, date, NOW_NOON).map((item) => [item.event?.on_date, item.startText, item.done]);
+  assert.deepEqual(rows('2026-10-12'), [['2026-10-12', '20:00', true]]);
+  assert.deepEqual(rows('2026-10-13'), [['2026-10-13', '20:00', false]]);
+  assert.deepEqual(rows('2026-10-14'), [], '跳过的不列');
+  assert.deepEqual(rows('2026-10-15'), [['2026-10-15', '20:00', false]]);
+  const detail = (freq: 'day' | 'week' | 'month' | null) =>
+    buildTimeline(makeData({ lessonsByDate: new Map(), todos: [{ ...run, repeat_freq: freq }] }), '2026-10-12', NOW_NOON)[0]?.detail;
+  assert.deepEqual([detail('day'), detail('week'), detail('month'), detail(null)], ['每天', '每周', '每月', '']);
+});

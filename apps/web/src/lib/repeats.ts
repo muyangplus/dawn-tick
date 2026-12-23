@@ -1,18 +1,25 @@
-import { isRepeating, weekOfDate, type EventRow } from '@dawn-tick/core';
+import { isDateRepeat, isRepeating, weekOfDate, type EventRow } from '@dawn-tick/core';
 import type { AppData } from '../data.ts';
 import { isCountdownVisible } from './countdown-visibility.ts';
 
 /**
- * 逐周展开后的条目里，每条重复条目只留该处理的几次：过期未完成的都留，未到期的只留最近一次未完成。
+ * 展开后的条目里，每条重复条目只留该处理的几次：过期未完成的都留，未到期的只留最近一次未完成。
+ * 按日期重复的日程过期后只留最近一次，且只在需要手动确认时留。
  * `rows` 按时间升序；不重复的条目原样保留。
  */
 export function currentRepeats(rows: readonly EventRow[], now: number): EventRow[] {
   const upcoming = new Set<string>();
+  /** 按日期重复的日程：最近一次过期未完成的时刻，更早的不再列，免得每天重复的占满列表 */
+  const lastMissed = new Map<string, number>();
+  for (const row of rows) {
+    const at = row.due_at ?? row.start_at;
+    if (isDateRepeat(row) && row.done !== 1 && row.manual_done === 1 && at !== null && at <= now) lastMissed.set(row.id, at);
+  }
   return rows.filter((row) => {
     if (!isRepeating(row)) return true;
     if (row.done === 1) return false;
     const at = row.due_at ?? row.start_at;
-    if (at !== null && at <= now) return true;
+    if (at !== null && at <= now) return !isDateRepeat(row) || lastMissed.get(row.id) === at;
     if (upcoming.has(row.id)) return false;
     upcoming.add(row.id);
     return true;
@@ -36,14 +43,18 @@ export function countdownRows(rows: readonly EventRow[], now: number, timeZone: 
   return visible.filter((row) => picked.has(row));
 }
 
-/** 顶部统计的待办数：重复条目每周算一次，只计到本周为止。 */
+/** 顶部统计的待办数：每周重复的每周算一次，只计到本周为止；按日期重复的日程整条算一次。 */
 export function countTodos(data: Pick<AppData, 'todos' | 'semester' | 'week'>): number {
   const { semester } = data;
-  return data.todos.filter(
-    (row) =>
+  const counted = new Set<string>();
+  const first = (id: string): boolean => !counted.has(id) && counted.add(id).size > 0;
+  return data.todos.filter((row) => {
+    if (isDateRepeat(row)) return first(row.id);
+    return (
       !isRepeating(row) ||
       semester === null ||
       row.on_date === null ||
-      weekOfDate(row.on_date, semester.start_date) <= data.week,
-  ).length;
+      weekOfDate(row.on_date, semester.start_date) <= data.week
+    );
+  }).length;
 }

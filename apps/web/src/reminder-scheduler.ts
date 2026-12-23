@@ -1,4 +1,4 @@
-import { formatDate, loadSemester, setEventDone, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
+import { formatDate, loadSemester, repeatDateAt, setEventDone, type EventRow, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
 import { isAndroidApp, isDesktopApp } from './lib/capabilities.ts';
 import { errorMessage } from './lib/errors.ts';
 import {
@@ -251,12 +251,15 @@ export class ReminderScheduler {
       return;
     }
     try {
-      // 和日程卡片上的「完成」同一套写入，重复条目只标这一周
+      // 和日程卡片上的「完成」同一套写入，重复条目只标这一次
       const { eventId, startsAt } = plan.write;
       const { storage, semesterId, timeZone } = this.options;
       // 周次按学期时区算，显示时区可能差一天
-      const zone = (await loadSemester(storage, semesterId))?.time_zone ?? timeZone;
-      const date = startsAt === null ? null : formatDate(startsAt, zone);
+      const semester = await loadSemester(storage, semesterId);
+      const zone = semester?.time_zone ?? timeZone;
+      const row = await storage.collection<EventRow>('events').get(eventId);
+      const date =
+        startsAt === null ? null : row === undefined ? formatDate(startsAt, zone) : repeatDateAt(row, startsAt, semester, zone);
       await setEventDone(storage, eventId, true, date);
     } catch (cause: unknown) {
       logError('reminder', '完成状态写回失败', {

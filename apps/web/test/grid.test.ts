@@ -94,3 +94,32 @@ test('补课日顶替的星期没有课时当天为空', () => {
     [],
   );
 });
+
+test('按日期重复的日程逐日期铺格：跳过的与截止之后的不铺，每周与每月只落在当天', () => {
+  const windowDates = ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18'];
+  const cellsOf = (overrides: Partial<EventRow>) => {
+    const event = eventRowOf({
+      id: 'run', type: 'temp', title: '晨跑', on_date: '2026-10-05', start_at: Date.UTC(2026, 9, 5, 2), show_in_timetable: 1,
+      repeat_freq: 'day', repeat_until: '2026-10-16', ...overrides,
+    });
+    const { grid } = buildGrid({
+      semester: semesterRow() as unknown as SemesterRow,
+      slots: SLOTS,
+      courses: [],
+      schedules: [],
+      events: [event],
+      windowDates,
+      weekOfDay: windowDates.map(() => 6),
+      holidays: { holidayDates: new Set(), makeupDays: new Map() },
+      timeZone: 'Asia/Shanghai',
+    });
+    return [...grid.entries()].flatMap(([key, cells]) => cells.map((cell) => [key, cell.dayOfWeek])).sort();
+  };
+  assert.deepEqual(cellsOf({ skip_dates: '2026-10-14' }), [
+    ['2026-10-12:3', 1], ['2026-10-13:3', 2], ['2026-10-15:3', 4], ['2026-10-16:3', 5],
+  ]);
+  assert.deepEqual(cellsOf({ repeat_freq: 'week' }), [['2026-10-12:3', 1]]);
+  assert.deepEqual(cellsOf({ repeat_freq: 'month', on_date: '2026-09-17', repeat_until: '2026-12-17' }), [['2026-10-17:3', 6]]);
+  assert.deepEqual(cellsOf({ on_date: '2026-10-14', repeat_until: '2026-10-15' }), [['2026-10-14:3', 3], ['2026-10-15:3', 4]], '首次之前不铺');
+  assert.deepEqual(cellsOf({ show_in_timetable: 0 }), []);
+});

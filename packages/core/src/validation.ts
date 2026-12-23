@@ -2,6 +2,9 @@ import { readMetaMany, type Collection, type Storage, type StoreName } from './s
 import { MAX_PERIODS } from './timetable.ts';
 
 const EVENT_TYPES = ['exam', 'todo', 'temp', 'homework', 'lab', 'reschedule', 'holiday', 'makeup', 'workday'] as const;
+/** 用户自己的条目，不含调课与假日记录 */
+const ENTRY_TYPES = ['exam', 'todo', 'temp', 'homework', 'lab'] as const;
+const REPEAT_FREQS = ['day', 'week', 'month'] as const;
 const EVENT_NATURES = ['course', 'lab'] as const;
 const ACTIONS = ['move', 'cancel', 'room_change', 'add'] as const;
 const SOURCES = ['builtin', 'manual', 'from_school'] as const;
@@ -54,6 +57,27 @@ function inRange(value: unknown, min: number, max: number): boolean {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+
+/** 按日期重复：只有日程能用，起止日期都要有；日期清单是逗号分隔的 YYYY-MM-DD。 */
+function checkRepeat(out: Violation[], store: StoreName, key: string | null, row: Row): void {
+  const freq = row['repeat_freq'] ?? null;
+  const until = row['repeat_until'] ?? null;
+  if (freq === null) {
+    if (until !== null) push(out, store, key, 'repeat_until', '不重复时不能设置');
+  } else {
+    const start = row['on_date'];
+    if (!REPEAT_FREQS.includes(freq as never)) push(out, store, key, 'repeat_freq', '必须是 day / week / month');
+    if (row['type'] !== 'todo' && row['type'] !== 'temp') push(out, store, key, 'repeat_freq', '仅日程可设置');
+    if (!isText(start) || !DATE_RE.test(start)) push(out, store, key, 'on_date', '重复的日程必须给出日期');
+    if (!isText(until) || !DATE_RE.test(until)) push(out, store, key, 'repeat_until', '必须是 YYYY-MM-DD');
+    else if (isText(start) && until < start) push(out, store, key, 'repeat_until', '不能早于首次日期');
+  }
+  for (const field of ['done_dates', 'skip_dates']) {
+    const value = row[field];
+    if (value === undefined || value === '') continue;
+    if (!isText(value) || !value.split(',').every((date) => DATE_RE.test(date))) push(out, store, key, field, '必须是逗号分隔的日期');
+  }
+}
 
 function push(out: Violation[], store: StoreName, key: string | null, rule: string, message: string): void {
   out.push({ store, key, rule, message });
@@ -188,7 +212,7 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
         push(out, store, key, 'parent_id', '不能指向自身');
       }
       if (row['priority'] !== null && row['priority'] !== undefined) {
-        if (type !== 'todo') push(out, store, key, 'priority', '仅待办可设置');
+        if (!ENTRY_TYPES.includes(type as never)) push(out, store, key, 'priority', '仅日程、作业、考试与实验可设置');
         else if (!inRange(row['priority'], 1, 3)) push(out, store, key, 'priority', '必须在 1..3');
       }
       // due_at（截止时刻）对所有类型开放：实验/考试/日程关联课程后也会带截止时间
@@ -231,6 +255,7 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
       if (row['done_mask'] !== undefined && (!isInt(row['done_mask']) || row['done_mask'] < 0)) {
         push(out, store, key, 'done_mask', '必须是非负整数');
       }
+      checkRepeat(out, store, key, row);
       if (type === 'lab' && (!isText(row['on_date']) || !DATE_RE.test(row['on_date']))) {
         push(out, store, key, 'on_date', '实验必须给出日期');
       }

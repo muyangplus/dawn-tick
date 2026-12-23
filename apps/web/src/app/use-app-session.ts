@@ -4,6 +4,7 @@ import { canSetSystemAlarm, supportsNightlyPreview } from '../lib/capabilities.t
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
+import { webdavCopy } from '../copy/sync-webdav.ts';
 import { downloadAndApply, type ApplyMode } from '../webdav.ts';
 import { defaultWindowStart, loadAppData, type AppData } from '../data.ts';
 import { STORAGE_READ_ONLY_MESSAGE, isFallbackStorage, readOnlyStorage } from '../db/fallback.ts';
@@ -346,6 +347,10 @@ export function useAppSession(): AppSession {
         return;
       }
       await reloadSettings();
+      if (applyMode === 'merge') {
+        toast.success(webdavCopy.merged(result.outcome?.merged?.imported ?? 0, true));
+        return;
+      }
       // 整库恢复要重启才完全生效：只登记，统一由主壳的待重启条提示
       registerPendingRestart('remote-restore');
       toast.success(appShellCopy.session.restored(result.outcome?.full?.imported ?? 0));
