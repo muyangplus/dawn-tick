@@ -3,6 +3,8 @@ import { importImageCopy } from '../copy/import-image.ts';
 /** 发给模型的图片长边上限：再大多数服务也会自行缩小，只增加上传量。 */
 export const IMAGE_MAX_SIDE = 2048;
 const JPEG_QUALITY = 0.88;
+/** 识图比识别文字慢，整学期的课表输出也长：放宽单次操作的时限。 */
+export const RECOGNIZE_TIMEOUT_MS = 180_000;
 
 export function isImageFile(file: { name: string; type: string }): boolean {
   return file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|heic|heif)$/i.test(file.name);
