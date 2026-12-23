@@ -25,6 +25,7 @@ import type {
   AssistantNavTarget,
   AssistantSnapshot,
 } from '../src/assistant/host.ts';
+import { SETTINGS_GROUP_IDS } from '../src/screens/settings-groups.ts';
 
 const NOW = Date.UTC(2026, 10, 21, 2, 0);
 
@@ -593,25 +594,34 @@ test('check_update 是查询，返回 host.checkUpdate()', async () => {
 
 // ---- 界面 ----
 
-test('open_page：settings / devices 带分组，其余页面只给 page', async () => {
+test('open_page：settings 可带任一分组，其余页面只给 page', async () => {
   assert.equal(action('open_page').risk, 'query');
-  assert.deepEqual(await parse('open_page', { page: 'settings', group: 'reminders' }, fakeHost()), { kind: 'settings', group: 'reminders' });
+  assert.equal(SETTINGS_GROUP_IDS.length, 15);
+  for (const group of SETTINGS_GROUP_IDS) {
+    assert.deepEqual(await parse('open_page', { page: 'settings', group }, fakeHost()), { kind: 'settings', group });
+  }
   assert.deepEqual(await parse('open_page', { page: 'settings' }, fakeHost()), { kind: 'settings', group: null });
-  assert.deepEqual(await parse('open_page', { page: 'devices', group: 'webdav' }, fakeHost()), { kind: 'devices', group: 'webdav' });
-  assert.deepEqual(await parse('open_page', { page: 'devices' }, fakeHost()), { kind: 'devices', group: null });
-  assert.deepEqual(await parse('open_page', { page: 'timetable' }, fakeHost()), { kind: 'page', page: 'timetable' });
-  assert.deepEqual(await parse('open_page', { page: 'help' }, fakeHost()), { kind: 'page', page: 'help' });
-  // devices 的分组不能用在 settings 上，反之亦然
-  await assert.rejects(parse('open_page', { page: 'settings', group: 'webdav' }, fakeHost()), AiArgError);
-  await assert.rejects(parse('open_page', { page: 'devices', group: 'reminders' }, fakeHost()), AiArgError);
+  for (const page of ['timetable', 'schedule', 'help']) {
+    assert.deepEqual(await parse('open_page', { page }, fakeHost()), { kind: 'page', page });
+  }
+  await assert.rejects(parse('open_page', { page: 'settings', group: 'devices' }, fakeHost()), AiArgError);
+  // 「设备与同步」页已并入设置
+  await assert.rejects(parse('open_page', { page: 'devices' }, fakeHost()), AiArgError);
+  await assert.rejects(parse('open_page', { page: 'devices', group: 'webdav' }, fakeHost()), AiArgError);
   await assert.rejects(parse('open_page', { page: 'profile' }, fakeHost()), AiArgError);
   await assert.rejects(parse('open_page', {}, fakeHost()), AiArgError);
 });
 
+test('open_page 的参数说明列出全部设置分组，不再有 devices', () => {
+  const described = JSON.stringify([action('open_page').description, action('open_page').parameters]);
+  for (const group of SETTINGS_GROUP_IDS) assert.ok(described.includes(group), group);
+  assert.ok(!described.includes('devices') && !described.includes('设备与同步'), described);
+});
+
 test('open_page 的 run 直接跳转', async () => {
   const host = fakeHost();
-  await invoke('open_page', { page: 'devices', group: 'lan' }, host);
-  assert.deepEqual(host.calls, [['navigate', { kind: 'devices', group: 'lan' }]]);
+  await invoke('open_page', { page: 'settings', group: 'lan' }, host);
+  assert.deepEqual(host.calls, [['navigate', { kind: 'settings', group: 'lan' }]]);
 });
 
 test('show_date：mode 默认 week，日期不合法时拒绝', async () => {

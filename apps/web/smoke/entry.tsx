@@ -169,7 +169,10 @@ import {
   hasLabel,
   installCanvas2dStub,
   mount,
+  activeSettingsGroup,
+  openAddAction,
   openImportFromAdd,
+  openSettingsPage,
   openSettingsGroup,
   PAGE_MIXED_DUPLICATE_SAMPLE,
   PAGE_NO_DUPLICATE_SAMPLE,
@@ -203,6 +206,7 @@ import { runAssistantCases } from './assistant.tsx';
 import { runCourseEventCases } from './course-events.tsx';
 import { runDailyRepeatCases } from './daily-repeat.tsx';
 import { runFreeTimeCases } from './free-time.tsx';
+import { runNavigationCases } from './navigation.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
@@ -834,34 +838,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const holidaySecondText = seeded.holidaySecond;
   const view = mount(<App />);
   await flush(20);
-  /** 切到「设备与同步」页：桌面侧栏与移动底栏共用同一个文字入口 */
-  const gotoDevices = async (): Promise<void> => {
-    clickByText(view.container, '设备与同步');
-    await flush(12);
-  };
-  /**
-   * 设备与同步页也是分组导航：点分组清单里的目标组，桌面切右侧内容、移动端进子页。
-   * 清单项在窄屏下只是 CSS 隐藏，仍可点回其它组；返回列表由 settings-nav-back 负责。
-   */
-  const openDeviceGroup = async (title: string, container: HTMLElement = view.container): Promise<boolean> => {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const item = [...container.querySelectorAll<HTMLElement>('[data-role="settings-nav-item"]')].find(
-        (node) => (node.textContent ?? '').includes(title),
-      );
-      if (item !== undefined) {
-        item.click();
-        await flush(12);
-        return true;
-      }
-      await flush(1);
-    }
-    return false;
-  };
-  /** 当前选中的设备分组 id（清单项的 aria-current=page） */
-  const activeDeviceGroup = (container: HTMLElement = view.container): string =>
-    container
-      .querySelector<HTMLElement>('[data-role="settings-nav-item"][aria-current="page"]')
-      ?.getAttribute('data-group') ?? '';
   /** 点当前分组里的「复制诊断信息」，返回写进剪贴板的内容；剪贴板用完还原 */
   const copyDiagnostics = async (): Promise<string> => {
     const original = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
@@ -878,8 +854,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     return copied;
   };
   const gotoSettings = async (): Promise<void> => {
-    clickByText(view.container, '设置');
-    await flush(12);
+    await openSettingsPage(view.container);
   };
   // 渠道提示：dev 构建首次进入会弹一次开发版提醒，按掉后再继续其余用例
   check(
@@ -897,14 +872,21 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(12);
   // AI 分组跟随 FEATURES.ai（三个渠道均可见）
   const settingsGroupTitles = [
-    '学期设置',
+    '学期与课程',
+    '作息与选校',
     '提醒设置',
     '外观与动效',
     '课表显示',
-    '作息与选校',
     '悬浮窗与小组件',
     '时间与日程',
+    '本地存储',
+    '备份与恢复',
+    'WebDAV 同步',
+    '局域网同步',
     ...(featureVisible('ai') ? ['AI'] : []),
+    '更新',
+    '诊断与维护',
+    '关于',
   ];
   await waitFor(() => settingsNavItems(view.container).length === settingsGroupTitles.length, 20);
   const listedGroupTitles = (): string[] =>
@@ -1836,25 +1818,17 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       (document.documentElement.dataset.motion ?? '') !== '',
     `class=${viewRoot?.className ?? '(无)'} motion=${document.documentElement.dataset.motion ?? '(无)'}`,
   );
-  // 日程页收敛为「顶部一行 + 时间线 + 侧栏卡片」：加日程/加考试/调课收进「＋」，其余收进「⋯」
+  // 日程页收敛为「顶部一行 + 时间线 + 侧栏卡片」：新增动作在悬浮「＋」，调课等收进「⋯」
   check(
     '日程页默认只剩顶部一行与时间线',
-    view.container.querySelector('summary[aria-label="添加"]') !== null &&
+    view.container.querySelector('button[aria-label="搜索"]') !== null &&
+      view.container.querySelector('summary[aria-label="添加"]') === null &&
       view.container.querySelector('summary[aria-label="更多操作"]') !== null &&
       view.container.querySelector('[aria-label="日程侧栏"]') !== null,
     '',
   );
-  // P1-01：日程「添加」菜单与桌面工具栏、移动 FAB 同源；「AI 助手」跟随 FEATURES.ai（三个渠道均可见）
-  const addMenuLabels = (): string[] =>
-    [...view.container.querySelectorAll('[role="menu"][aria-label="添加"] [role="menuitem"]')].map((item) =>
-      (item.textContent ?? '').trim(),
-    );
+  // P1-01：新增动作清单各处同源；「AI 助手」跟随 FEATURES.ai（三个渠道均可见）。桌面宽度的日程「添加」菜单在后面的桌面用例里核对
   const EXPECTED_ADD_ACTIONS = ['加课程', '加待办', '加考试', '导入课表', ...(featureVisible('ai') ? ['AI 助手'] : [])];
-  check(
-    featureVisible('ai') ? 'P1-01 日程「添加」菜单含四项新增动作与「AI 助手」' : 'P1-01 日程「添加」菜单含四项新增动作，无「AI 助手」',
-    addMenuLabels().join('/') === EXPECTED_ADD_ACTIONS.join('/'),
-    addMenuLabels().join(' / ') || '(无)',
-  );
   // 移动端 FAB → 底部 Sheet，与菜单同一份清单，且必须含「加考试」
   const mobileFab = view.container.querySelector<HTMLElement>('button[aria-label="添加"]');
   mobileFab?.click();
@@ -1936,8 +1910,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `${triggerText('课程')} / ${adjustFromDate instanceof window.HTMLInputElement ? adjustFromDate.value : '(无)'}`,
   );
   if (clickByText(document.body, '取消')) await flush(8);
-  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  await flush(8);
 
   // —— 日程时间线（重做后）：按结束时间自动完成、已完成分组、性质标签、地点与颜色条 ——
   const setViewDate = async (date: string): Promise<void> => {
@@ -2159,7 +2131,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(6);
   if (clickByText(view.container, '日程')) await flush(12);
 
-  if (clickMenu(view.container, '添加', '加待办')) await flush(12);
+  await openAddAction(view.container, '加待办');
   const examKindButton = document.querySelector<HTMLElement>('[aria-label="待办类型：考试"]');
   examKindButton?.click();
   await flush(8);
@@ -2173,7 +2145,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   if (clickByText(document.body, '取消')) await flush(6);
 
-  if (clickMenu(view.container, '添加', '加待办')) await flush(12);
+  await openAddAction(view.container, '加待办');
   check(
     '加待办可关联课程并带提醒',
     document.querySelector('[aria-label="关联课程"]') !== null &&
@@ -2473,49 +2445,48 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
 
   // —— 预设版本与更新：内置兜底 + 运行时下载缓存 + 失败回退（全程用注入的假 fetch，不联网） ——
-  // 预设版本在「诊断与维护」分组（设备与同步页）
-  await gotoDevices();
+  // 预设版本在「诊断与维护」分组
+  await gotoSettings();
   await flush(8);
-  // 分组导航：首次进入默认选第一组（本地存储）；切组只挂载当前组；重进页面回默认组
+  // 分组导航：首次进入默认选第一组（学期与课程）；切组只挂载当前组；重进页面回默认组
   check(
-    '设备页默认选中第一个分组（本地存储）',
-    activeDeviceGroup() === 'storage' && view.container.querySelectorAll('[data-role="settings-nav-item"]').length === 7,
-    `当前=${activeDeviceGroup() || '(无)'}`,
+    '设置页默认选中第一个分组（学期与课程）',
+    activeSettingsGroup(view.container) === 'semesters' && settingsNavItems(view.container).length === settingsGroupTitles.length,
+    `当前=${activeSettingsGroup(view.container) || '(无)'}`,
   );
-  const openedBackupGroup = await openDeviceGroup('备份与恢复');
+  const openedBackupGroup = await openSettingsGroup(view.container, '备份与恢复');
   check(
-    '设备页切到备份分组后只挂载当前组内容',
+    '设置页切到备份分组后只挂载当前组内容',
     openedBackupGroup &&
-      activeDeviceGroup() === 'backup' &&
+      activeSettingsGroup(view.container) === 'backup' &&
       view.container.querySelector('[data-role="backup-settings"]') !== null &&
       view.container.querySelector('[data-role="log-settings"]') === null,
-    `当前=${activeDeviceGroup() || '(无)'}；备份块=${
+    `当前=${activeSettingsGroup(view.container) || '(无)'}；备份块=${
       view.container.querySelector('[data-role="backup-settings"]') === null ? '无' : '有'
     }`,
   );
   await gotoSettings();
-  await gotoDevices();
   check(
-    '重进设备页回到默认分组（本地存储）',
-    activeDeviceGroup() === 'storage' &&
+    '重进设置页回到默认分组（学期与课程）',
+    activeSettingsGroup(view.container) === 'semesters' &&
       view.container.querySelector('[data-role="backup-settings"]') === null,
-    `当前=${activeDeviceGroup() || '(无)'}`,
+    `当前=${activeSettingsGroup(view.container) || '(无)'}`,
   );
-  await openDeviceGroup('本地存储');
-  await openDeviceGroup('诊断与维护');
+  await openSettingsGroup(view.container, '本地存储');
+  await openSettingsGroup(view.container, '诊断与维护');
   const presetVersionLine = (): string =>
     (view.container.querySelector('[data-role="preset-version"]')?.textContent ?? '').trim();
   const presetResultLine = (): string =>
     (view.container.querySelector('[data-role="preset-result"]')?.textContent ?? '').trim();
   const presetButton = view.container.querySelector('button[aria-label="检查预设更新"]');
   check(
-    '设备页显示当前预设版本（内置）',
+    '设置页显示当前预设版本（内置）',
     presetVersionLine().includes('预设版本：') &&
       presetVersionLine().includes(BUILTIN_PRESET_VERSION) &&
       presetVersionLine().includes('（内置）'),
     presetVersionLine(),
   );
-  check('设备页提供检查预设更新按钮', presetButton instanceof window.HTMLElement, presetVersionLine());
+  check('设置页提供检查预设更新按钮', presetButton instanceof window.HTMLElement, presetVersionLine());
 
   const realFetch = globalThis.fetch;
   /** ② 里下载到的版本号；块外（③④ 校验缓存与启动套用）还要用。 */
@@ -2710,8 +2681,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   // 导入是课程管理的子项：导航里没有「导入」，设置页的课程管理分组里能展开
   clickByText(view.container, '设置');
   await flush(12);
-  // 课程管理在「学期设置」分组里：先点进该组
-  await openSettingsGroup(view.container, '学期设置');
+  // 课程管理在「学期与课程」分组里：先点进该组
+  await openSettingsGroup(view.container, '学期与课程');
   check(
     '设置页顶部没有快捷动作行，也没有「＋」',
     settingsNav(view.container) !== null &&
@@ -2727,13 +2698,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   await openImportFromAdd(view.container);
   check(
-    '「＋」的导入课表直接打开导入向导',
-    document.querySelector('[role="dialog"] [aria-label="导入步骤"]') !== null && settingsNav(view.container) !== null,
+    '「＋」的导入课表直接打开导入向导，不离开课表页',
+    document.querySelector('[role="dialog"] [aria-label="导入步骤"]') !== null && settingsNav(view.container) === null && windowNav() !== null,
     '',
   );
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(8);
-  await openSettingsGroup(view.container, '学期设置');
+  await gotoSettings();
+  await openSettingsGroup(view.container, '学期与课程');
   const courseImport = view.container.querySelector('[data-role="course-import"]');
   const importSummary = view.container.querySelector('[aria-label="导入课表"]');
   if (importSummary instanceof window.HTMLElement) importSummary.click();
@@ -2746,17 +2718,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   check('已移除程序代登录入口', !importText.includes('正方教务') && !importText.includes('程序代登录'), '');
   check(
-    '导航项改为「设备与同步」，不再有「我的」占位',
-    [...view.container.querySelectorAll('button')].some(
-      (node) => (node.textContent ?? '').trim() === '设备与同步',
-    ) &&
-      ![...view.container.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === '我的'),
-    '',
+    '底栏只有课表、日程、设置三个入口，不再有「设备与同步」和「我的」',
+    [...view.container.querySelectorAll('[data-role="bottom-nav"] button')].map((node) => (node.textContent ?? '').trim()).join('/') ===
+      '课表/日程/设置' &&
+      ![...view.container.querySelectorAll('button')].some((node) => ['设备与同步', '我的'].includes((node.textContent ?? '').trim())),
+    [...view.container.querySelectorAll('[data-role="bottom-nav"] button')].map((node) => (node.textContent ?? '').trim()).join('/'),
   );
-  await gotoDevices();
+  await gotoSettings();
   const devicesText = view.container.textContent ?? '';
   check(
-    '设备与同步页承载七张配置卡片，一级页面无「建设中」',
+    '设置页承载存储、同步、更新等七组，一级页面无「建设中」',
     ['本地存储', '备份与恢复', 'WebDAV 同步', '局域网同步', '更新', '诊断与维护', '关于'].every((title) =>
       devicesText.includes(title),
     ) &&
@@ -2767,11 +2738,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   const devicesActions = view.container.querySelector<HTMLElement>('[data-role="devices-actions"]');
   check(
-    '设备与同步页顶部不再放快捷动作行',
+    '设置页分组清单上方不放快捷动作行',
     devicesActions === null,
     devicesActions?.textContent?.trim() ?? '(无)',
   );
-  const enteredStorage = await openDeviceGroup('本地存储');
+  const enteredStorage = await openSettingsGroup(view.container, '本地存储');
   const storageActions = view.container.querySelector<HTMLElement>('[data-role="storage-transfer-actions"]');
   check(
     '导出备份 / 导入备份 / ICS / 课表图片 PNG / 课表 PDF / 分享课表下沉到「本地存储」分组',
@@ -2786,7 +2757,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       storageActions.querySelector('[data-role="export-share"]') !== null,
     (storageActions?.textContent ?? '(无)').trim(),
   );
-  const enteredBackupGroup = await openDeviceGroup('备份与恢复');
+  const enteredBackupGroup = await openSettingsGroup(view.container, '备份与恢复');
   const backupGroupText = view.container.textContent ?? '';
   check(
     '「备份与恢复」分组保留快照列表与「新建快照」，不再重复导出/导入入口',
@@ -2798,7 +2769,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       !backupGroupText.includes('导出课表（ICS）'),
     backupGroupText.slice(0, 80),
   );
-  const enteredUpdateGroup = await openDeviceGroup('更新');
+  const enteredUpdateGroup = await openSettingsGroup(view.container, '更新');
   const updateButtons = [
     ...view.container.querySelectorAll<HTMLButtonElement>('button[aria-label="检查更新"]'),
   ];
@@ -2812,8 +2783,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `检查更新按钮 ${updateButtons.length} 个`,
   );
   await gotoSettings();
-  // 导入流程挂在「学期设置」分组的课程管理里：先点进该组
-  await openSettingsGroup(view.container, '学期设置');
+  // 导入流程挂在「学期与课程」分组的课程管理里：先点进该组
+  await openSettingsGroup(view.container, '学期与课程');
 
   // 渠道 ②：教务系统内嵌窗口承载选校与入口（Web 上明确给出「改用粘贴」的下一步）
   if (clickByTextStart(view.container, '教务系统内嵌窗口')) await flush(10);
@@ -3072,8 +3043,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
 
   clickByText(view.container, '设置');
   await flush(10);
-  // 课程管理在「学期设置」分组里：先点进该组
-  await openSettingsGroup(view.container, '学期设置');
+  // 课程管理在「学期与课程」分组里：先点进该组
+  await openSettingsGroup(view.container, '学期与课程');
 
   const startInputs = (root: HTMLElement): HTMLInputElement[] =>
     [...root.querySelectorAll('input[aria-label$="节开始时间"]')].filter(
@@ -3108,9 +3079,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       slotsPanelText.includes('作息') ? '有作息' : '缺作息'
     }`,
   );
-  // 更新渠道与开发者特性在「更新」卡，诊断入口在「备份与恢复」卡的导出导入区（设备与同步页）
-  await gotoDevices();
-  await openDeviceGroup('更新');
+  // 更新渠道与开发者特性在「更新」卡，诊断入口在「备份与恢复」卡的导出导入区
+  await gotoSettings();
+  await openSettingsGroup(view.container, '更新');
   check(
     '更新卡带自动检查更新开关',
     view.container.querySelector('[aria-label="自动检查版本更新"]') !== null &&
@@ -3186,8 +3157,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   });
   try {
     // 重新进分组触发自动探测（会话缓存已在上面清空）
-    await openDeviceGroup('本地存储');
-    await openDeviceGroup('更新');
+    await openSettingsGroup(view.container, '本地存储');
+    await openSettingsGroup(view.container, '更新');
     const sourceResultLine = (): string =>
       (view.container.querySelector('[data-role="download-source-result"]')?.textContent ?? '').trim();
     const sourceSelect = view.container.querySelector<HTMLElement>('[aria-label="下载源"]');
@@ -3352,28 +3323,28 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     devSwitch !== null && devSwitch.getAttribute('aria-checked') === 'false',
     devSwitch === null ? '(无开关)' : String(devSwitch.getAttribute('aria-checked')),
   );
-  await openDeviceGroup('备份与恢复');
+  await openSettingsGroup(view.container, '备份与恢复');
   check(
     '关着开发者特性时诊断入口隐藏',
     view.container.querySelector('[aria-label="打开日志文件所在目录"]') === null &&
       !(view.container.textContent ?? '').includes('导出日志'),
     '',
   );
-  await openDeviceGroup('更新');
+  await openSettingsGroup(view.container, '更新');
   const devSwitchOn = view.container.querySelector('[aria-label="开发者特性"]');
   if (devSwitchOn instanceof window.HTMLElement) devSwitchOn.click();
   await flush(12);
-  await openDeviceGroup('备份与恢复');
+  await openSettingsGroup(view.container, '备份与恢复');
   check(
     '打开开发者特性后诊断入口出现',
     (view.container.textContent ?? '').includes('导出日志'),
     (view.container.textContent ?? '').includes('导出日志') ? '' : '(未出现导出日志)',
   );
-  await openDeviceGroup('更新');
+  await openSettingsGroup(view.container, '更新');
   const devSwitchBack = view.container.querySelector('[aria-label="开发者特性"]');
   if (devSwitchBack instanceof window.HTMLElement) devSwitchBack.click();
   await flush(12);
-  await openDeviceGroup('备份与恢复');
+  await openSettingsGroup(view.container, '备份与恢复');
   check(
     '再关掉开发者特性后诊断入口恢复隐藏',
     view.container.querySelector('[aria-label="打开日志文件所在目录"]') === null &&
@@ -3432,8 +3403,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(6);
   // 应用诊断日志：开关 + 级别（dev 默认最详细）；日志区块在「诊断与维护」卡
-  await gotoDevices();
-  await openDeviceGroup('WebDAV 同步');
+  await gotoSettings();
+  await openSettingsGroup(view.container, 'WebDAV 同步');
   // I-08：WebDAV 地址旁的「?」与其它说明共用同一个浮层：限宽 + 断词，长 URL 不会横向溢出
   const davHelp = view.container.querySelector<HTMLElement>('[aria-label="说明：WebDAV 地址"]');
   davHelp?.click();
@@ -3450,7 +3421,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(6);
-  await openDeviceGroup('诊断与维护');
+  await openSettingsGroup(view.container, '诊断与维护');
   const logBlock = view.container.querySelector('[data-role="log-settings"]');
   const maintenanceInfo = await copyDiagnostics();
   check('诊断与维护可复制诊断信息', maintenanceInfo.startsWith(diagnosticsInfoCopy.heading), maintenanceInfo.slice(0, 40) || '(空)');
@@ -3514,7 +3485,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush(6);
   await gotoSettings();
-  await openSettingsGroup(view.container, '学期设置');
+  await openSettingsGroup(view.container, '学期与课程');
   check('课程管理提供复制课程', view.container.querySelector('[aria-label^="复制课程"]') !== null, '');
   // 周视图天数在「课表显示」分组里：先点进该组
   await openSettingsGroup(view.container, '课表显示');
@@ -3919,22 +3890,25 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       view.container.querySelector('.dt-collapse') === null,
     '',
   );
-  // 设备与同步页改成「分组导航 + 下钻」：不再有卡片布局入口与两列卡片网格
-  await gotoDevices();
+  // 存储与同步类的分组同样走「分组导航 + 下钻」：不再有卡片布局入口与两列卡片网格
+  await gotoSettings();
   const deviceLayoutEntries = [...view.container.querySelectorAll<HTMLElement>('button')].filter(
     (item) => (item.getAttribute('aria-label') ?? '').includes('卡片布局'),
   );
-  const deviceNav = view.container.querySelector<HTMLElement>('nav[aria-label="设备与同步分组"]');
-  const devicePanel = deviceNav?.parentElement?.querySelector('section') ?? null;
+  await openSettingsGroup(view.container, '本地存储');
+  const deviceNav = settingsNav(view.container);
+  const devicePanel = settingsPanel(view.container);
   check(
-    '设备与同步页不再有卡片布局入口',
+    '存储分组不再有卡片布局入口',
     deviceLayoutEntries.length === 0,
     `${deviceLayoutEntries.length} 处：${deviceLayoutEntries.map((item) => item.getAttribute('aria-label')).join(' / ') || '(无)'}`,
   );
   check(
-    '设备与同步页分组导航：七组清单 + Card 外壳内容',
+    '设置页分组导航：存储与同步类七组各出现一次 + Card 外壳内容',
     deviceNav !== null &&
-      deviceNav.querySelectorAll('[data-role="settings-nav-item"]').length === 7 &&
+      ['storage', 'backup', 'update', 'webdav', 'lan', 'maintenance', 'about'].every(
+        (id) => deviceNav.querySelectorAll(`[data-role="settings-nav-item"][data-group="${id}"]`).length === 1,
+      ) &&
       devicePanel !== null &&
       devicePanel.querySelector('.dt-card-motion') !== null,
     `清单=${deviceNav?.querySelectorAll('[data-role="settings-nav-item"]').length ?? 0} 组 / 内容=${
@@ -3942,7 +3916,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     }`,
   );
   // 诊断与维护卡：预设版本与仓库；更新卡：检查更新与发布页入口
-  await openDeviceGroup('诊断与维护');
+  await openSettingsGroup(view.container, '诊断与维护');
   const presetRepoLink = view.container.querySelector('[data-role="preset-repo-link"]');
   const presetRepoHref = presetRepoLink instanceof window.HTMLAnchorElement ? presetRepoLink.href : '';
   const presetRepoOpensOutside =
@@ -3956,7 +3930,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       presetRepoLink.parentElement?.querySelector('[data-role="preset-version"]') !== null,
     `${presetRepoHref} target=${presetRepoLink?.getAttribute('target') ?? '(无)'} rel=${presetRepoLink?.getAttribute('rel') ?? '(无)'}`,
   );
-  await openDeviceGroup('更新');
+  await openSettingsGroup(view.container, '更新');
   const releaseLink = view.container.querySelector('[data-role="release-page-link"]');
   check(
     '更新卡：检查更新与发布页入口',
@@ -4041,12 +4015,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       document.querySelector('[data-role="update-release-url"]') === null,
     document.querySelector('[data-role="update-notes-link"]')?.textContent?.trim() ?? '(无)',
   );
-  // 「忽略此版本」：记进 app_meta，设备页更新区出现已忽略版本与取消忽略；再弹同一个版本仍可取消忽略
+  // 「忽略此版本」：记进 app_meta，设置页更新区出现已忽略版本与取消忽略；再弹同一个版本仍可取消忽略
   const ignoreClicked = await clickUpdateMenuItem('update-ignore');
   await flush(12);
   const ignoredLine = view.container.querySelector<HTMLElement>('[data-role="ignored-version"]');
   check(
-    '更新弹窗「更多」里可忽略此版本，设备页更新区给出已忽略版本与取消忽略',
+    '更新弹窗「更多」里可忽略此版本，设置页更新区给出已忽略版本与取消忽略',
     ignoreClicked &&
       document.querySelector('[data-role="update-dialog"]') === null &&
       (ignoredLine?.textContent ?? '').includes('已忽略的版本：0.5.0') &&
@@ -4064,7 +4038,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const unignoreClicked = await clickUpdateMenuItem('update-unignore');
   await flush(12);
   check(
-    '取消忽略后弹窗与设备页都不再显示已忽略版本',
+    '取消忽略后弹窗与设置页都不再显示已忽略版本',
     unignoreClicked &&
       document.querySelector('[data-role="update-ignored"]') === null &&
       view.container.querySelector('[data-role="ignored-version"]') === null,
@@ -4074,9 +4048,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(4);
 
   // —— 待更新入口：圆点、更新分组里的版本、跨版本的更新内容 ——
-  const deviceTabDot = (): Element | null =>
+  const settingsTabDot = (): Element | null =>
     [...view.container.querySelectorAll('[data-role="bottom-nav"] button')]
-      .find((item) => (item.textContent ?? '').includes('设备'))
+      .find((item) => (item.textContent ?? '').includes('设置'))
       ?.querySelector('[data-role="badge-dot"]') ?? null;
   const updateGroupDot = (): Element | null =>
     view.container.querySelector('[data-role="settings-nav-item"][data-group="update"] [data-role="badge-dot"]');
@@ -4101,11 +4075,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   });
   await flush(4);
   check(
-    '发现新版本后设备入口与更新分组显示圆点，不弹窗',
-    deviceTabDot() !== null &&
+    '发现新版本后设置入口与更新分组显示圆点，不弹窗',
+    settingsTabDot() !== null &&
       updateGroupDot() !== null &&
       document.querySelector('[data-role="update-dialog"]') === null,
-    `入口=${deviceTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
+    `入口=${settingsTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
   );
   check(
     '更新分组显示待更新版本',
@@ -4138,12 +4112,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(12);
   check(
     '忽略待更新版本后圆点与待更新行消失',
-    crossedIgnored && deviceTabDot() === null && updateGroupDot() === null && pendingLine() === null,
-    `入口=${deviceTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
+    crossedIgnored && settingsTabDot() === null && updateGroupDot() === null && pendingLine() === null,
+    `入口=${settingsTabDot() !== null} / 分组=${updateGroupDot() !== null}`,
   );
   await unignoreUpdateVersion();
   await flush(4);
-  check('取消忽略后圆点恢复', deviceTabDot() !== null && pendingLine() !== null, pendingLine()?.textContent?.trim() ?? '(无)');
+  check('取消忽略后圆点恢复', settingsTabDot() !== null && pendingLine() !== null, pendingLine()?.textContent?.trim() ?? '(无)');
 
   // —— I-03：桌面端更新弹窗给出「下载并安装」；下载失败给可读原因并可重试（全程用桩，不真实下载） ——
   const updateTauriInternals = {
@@ -4472,7 +4446,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     setUpdateHostFactoryForTests(null);
   } finally {
     // 先撤掉桌面桩再关弹窗：关闭会触发一次重渲染，平台判定回到 Web，
-    // 否则设备页会停留在「桌面端」渲染结果上，后面的浏览器端断言会误判。
+    // 否则设置页会停留在「桌面端」渲染结果上，后面的浏览器端断言会误判。
     setUpdateHostFactoryForTests(null);
     clearUpdateTauriStub();
     closeUpdatePrompt();
@@ -4487,7 +4461,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     view.container.querySelector('[data-role="rollback-stable"]')?.textContent?.trim() ?? '(无)',
   );
 
-  // —— 后台下载：关掉弹窗后设备页仍有同一任务的进度；ready 显示安装/刷新（注入假出口，不真实下载） ——
+  // —— 后台下载：关掉弹窗后设置页仍有同一任务的进度；ready 显示安装/刷新（注入假出口，不真实下载） ——
   const backgroundBytes = new Uint8Array(320 * 1024);
   for (let index = 0; index < backgroundBytes.length; index += 1) backgroundBytes[index] = index % 251;
   const backgroundDigest = await sha256Hex(backgroundBytes);
@@ -4559,7 +4533,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const backgroundProgress = backgroundTask?.querySelector<HTMLElement>('[data-role="update-task-progress"]');
   const backgroundDetail = backgroundProgress?.querySelector('[data-role="update-progress-detail"]')?.textContent ?? '';
   check(
-    '下载中从「更多」后台下载并关闭：设备页仍显示后台任务与进度（含速度与剩余时间）',
+    '下载中从「更多」后台下载并关闭：设置页仍显示后台任务与进度（含速度与剩余时间）',
     backgroundClicked &&
       document.querySelector('[data-role="update-dialog"]') === null &&
       updateTaskSnapshot().status === 'downloading' &&
@@ -4574,7 +4548,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   (releaseSlowChunk as (() => void) | null)?.();
   await flush(8);
   check(
-    '后台下载完成后设备页给出「重启并更新」入口',
+    '后台下载完成后设置页给出「重启并更新」入口',
     updateTaskSnapshot().status === 'ready' &&
       (view.container.querySelector('[data-role="update-task-install"]')?.textContent ?? '').includes('重启并更新'),
     view.container.querySelector('[data-role="update-task-install"]')?.textContent?.trim() ?? '(无)',
@@ -4604,7 +4578,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   dismissUpdateTask();
   await flush(1);
   check(
-    '清理后台任务后设备页不再显示下载进度',
+    '清理后台任务后设置页不再显示下载进度',
     view.container.querySelector('[data-role="update-task"]') === null,
     view.container.querySelector('[data-role="update-task"]')?.textContent?.trim() ?? '(无)',
   );
@@ -4685,7 +4659,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(1);
 
   // 关于卡片：帮助与反馈（置顶）、应用与版本、致谢与第三方声明
-  await openDeviceGroup('关于');
+  await openSettingsGroup(view.container, '关于');
   const helpBlock = view.container.querySelector('[data-role="about-help"]');
   const appBlock = view.container.querySelector('[data-role="about-app"]');
   const creditsBlock = view.container.querySelector('[data-role="about-credits"]');
@@ -4738,7 +4712,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   if (recentDialog !== null && clickByText(recentDialog, updateSettingsCopy.recentClose)) await flush(6);
   check('近期更新弹窗可以关闭', document.querySelector('[data-role="recent-updates-dialog"]') === null, '');
 
-  await openDeviceGroup('本地存储');
+  await openSettingsGroup(view.container, '本地存储');
   check(
     '浏览器端不显示存储位置与日志模式开关',
     view.container.querySelector('[data-role="storage-location"]') === null &&
@@ -4746,7 +4720,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       (view.container.textContent ?? '').includes('本地存储：'),
     '',
   );
-  await openDeviceGroup('备份与恢复');
+  await openSettingsGroup(view.container, '备份与恢复');
   check(
     '数据页有自动快照开关、保留份数与快照列表',
     view.container.querySelector('[data-role="backup-settings"]') !== null &&
@@ -4777,7 +4751,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (document.body.textContent ?? '').slice(-120),
   );
 
-  await openDeviceGroup('WebDAV 同步');
+  await openSettingsGroup(view.container, 'WebDAV 同步');
   check(
     '数据页有 WebDAV 地址、账号密码与上传下载入口',
     view.container.querySelector('[data-role="webdav-settings"]') !== null &&
@@ -4810,9 +4784,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `状态=${passwordStateLine?.textContent?.trim() ?? '(无)'} 落库=${storedPassword.slice(0, 20)}`,
   );
 
-  await openDeviceGroup('局域网同步');
+  await openSettingsGroup(view.container, '局域网同步');
   check(
-    '设备页有局域网同步：对方地址、配对码与范围勾选',
+    '设置页有局域网同步：对方地址、配对码与范围勾选',
     view.container.querySelector('[data-role="lan-sync"]') !== null &&
       [...view.container.querySelectorAll('h2')].some((title) => title.textContent === '局域网同步') &&
       view.container.querySelector('[data-role="lan-sync-peer"]') !== null &&
@@ -4862,7 +4836,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   // —— 局域网同步二期：发现设备 / 同步前预览 / 自动同步 ——
   check(
-    '设备页有「发现设备」与「同步前预览」入口',
+    '设置页有「发现设备」与「同步前预览」入口',
     (view.container.querySelector('[data-role="lan-sync-discovery"]')?.textContent ?? '').includes('发现设备') &&
       view.container.querySelector('button[aria-label="发现设备"]')?.hasAttribute('disabled') === false &&
       // 同步前预览的说明收进帮助条目 lan-paired，界面只留「查看帮助」入口
@@ -4887,7 +4861,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     filledPeer?.value ?? '(未填入)',
   );
   const autoSwitch = view.container.querySelector<HTMLElement>('[data-role="lan-sync-auto"]');
-  check('设备页有自动同步开关', autoSwitch !== null, '');
+  check('设置页有自动同步开关', autoSwitch !== null, '');
   for (let attempt = 0; attempt < 3 && autoSwitch?.getAttribute('aria-checked') !== 'true'; attempt += 1) {
     autoSwitch?.click();
     await flush(6);
@@ -5437,7 +5411,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await flush(4);
   switchNetworkView.root.unmount();
 
-  // —— 通用扫一扫：主界面入口 → 扫到配对信息 → 跳设备页并自动配对 ——
+  // —— 通用扫一扫：主界面入口 → 扫到配对信息 → 跳到局域网同步并自动配对 ——
   try {
     window.localStorage.removeItem('dt.lan.pairings.v1');
   } catch {
@@ -5487,14 +5461,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const universalPairedItem = view.container.querySelector<HTMLElement>('[data-role="lan-paired-item"]');
   const universalPairings = window.localStorage.getItem('dt.lan.pairings.v1') ?? '';
   check(
-    '扫一扫识别配对信息：跳到设备页「局域网同步」并自动填入 / 配对',
+    '扫一扫识别配对信息：跳到设置「局域网同步」并自动填入 / 配对',
     universalPaired &&
-      activeDeviceGroup(view.container) === 'lan' &&
+      activeSettingsGroup(view.container) === 'lan' &&
       universalPeer?.value === '192.168.1.77:8765' &&
       universalCode?.value === '222222' &&
       (universalPairedItem?.textContent ?? '').includes('扫码电脑') &&
       universalPairings.includes('192.168.1.77'),
-    `组=${activeDeviceGroup(view.container)} 地址=${universalPeer?.value ?? '(无)'} 列表=${(universalPairedItem?.textContent ?? '(无)').slice(0, 50)}`,
+    `组=${activeSettingsGroup(view.container)} 地址=${universalPeer?.value ?? '(无)'} 列表=${(universalPairedItem?.textContent ?? '(无)').slice(0, 50)}`,
   );
 
   // 普通文本：进入结果面板，显示内容与复制按钮；未知 scheme 带说明
@@ -5527,7 +5501,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   } catch {
     // localStorage 不可用：无需清理
   }
-  if (clickByText(view.container, '设备与同步')) await flush(12);
+  await openSettingsPage(view.container);
   check(
     'Web / 桌面不显示通用扫一扫入口',
     view.container.querySelector('button[aria-label="扫一扫"]') === null,
@@ -5537,7 +5511,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const mainPadding = (): string => view.container.querySelector('[data-role="app-main"]')?.className ?? '';
   const hasFab = (): boolean => view.container.querySelector('button[aria-label="添加"]') !== null;
   check(
-    '设备页没有「＋」：主区底部只按底部栏留白',
+    '设置页没有「＋」：主区底部只按底部栏留白',
     mainPadding().includes('--dt-bottom-nav') && !mainPadding().includes('--dt-bottom-fab') && !hasFab(),
     `「＋」=${hasFab()}`,
   );
@@ -5547,10 +5521,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     mainPadding().includes('--dt-bottom-nav') && mainPadding().includes('--dt-bottom-fab') && hasFab(),
     `「＋」=${hasFab()}`,
   );
-  if (clickByText(view.container, '设备与同步')) await flush(12);
+  await openSettingsPage(view.container);
 
   // 导出/导入入口已下沉到「本地存储」分组：先进入该组再点
-  await openDeviceGroup('本地存储');
+  await openSettingsGroup(view.container, '本地存储');
   if (clickByText(view.container, '导出备份')) await flush(10);
   check(
     '导出可选模块',
@@ -5663,7 +5637,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   };
   installTauriStub();
   // 走「本地存储」分组里的「导出备份」→ 对话框 JSON 导出这条真实入口：系统保存对话框与写盘都用桩
-  await openDeviceGroup('本地存储');
+  await openSettingsGroup(view.container, '本地存储');
   if (clickByText(view.container, '导出备份')) await flush(10);
   if (clickByLabel(document.body, '导出为 JSON 文件')) await flush(6);
   const exportSubmitted = clickByText(document.body, '导出');
@@ -5696,7 +5670,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `原生调用：${[...new Set(tauriCalls)].join('、')}`,
   );
 
-  // —— R-01：设备页导出课表（ICS） ——
+  // —— R-01：设置页导出课表（ICS） ——
   const icsEntry = clickByText(view.container, '导出课表（ICS）');
   await flush(16);
   const icsDialog = document.querySelector<HTMLElement>('[data-role="ics-export-dialog"]');
@@ -5704,7 +5678,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const icsLessonBox = document.querySelector<HTMLInputElement>('input[aria-label="导出 课表"]');
   const icsEventBox = document.querySelector<HTMLInputElement>('input[aria-label="导出 日程"]');
   check(
-    '设备页导出课表（ICS）入口按 Q17 展示学期与模块勾选',
+    '设置页导出课表（ICS）入口按 Q17 展示学期与模块勾选',
     icsEntry &&
       icsDialog !== null &&
       icsDialogText.includes('2026-2027 第一学期') &&
@@ -5743,7 +5717,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     }`,
   );
 
-  // —— R-02：设备页导出课表图片（PNG）与课表 PDF ——
+  // —— R-02：设置页导出课表图片（PNG）与课表 PDF ——
   // Canvas 2D 用桩（jsdom 没有），二进制写盘沿用上面的 Tauri 桩，PNG 编码与 PDF 组装走真实实现
   const restoreCanvas = installCanvas2dStub();
   try {
@@ -5828,7 +5802,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
 
   // 导入备份：入口已下沉到「本地存储」，一个入口里既可选文件也可粘贴文本
-  await openDeviceGroup('本地存储');
+  await openSettingsGroup(view.container, '本地存储');
   if (clickByLabel(view.container, '导入备份')) await flush(10);
   check(
     '导入备份合并文件与粘贴两种方式',
@@ -5851,7 +5825,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   if (clickByText(document.body, '取消')) await flush(6);
 
   // —— 导入加密备份：先要口令，输错可重试，对口令后照常进入模块选择 ——
-  await openDeviceGroup('本地存储');
+  await openSettingsGroup(view.container, '本地存储');
   if (clickByLabel(view.container, '导入备份')) await flush(10);
   const encryptedImportBox = document.querySelector<HTMLTextAreaElement>('[data-role="import-text"]');
   if (encryptedImportBox !== null) setInputValue(encryptedImportBox, encryptedText);
@@ -6051,7 +6025,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   }
 
   // —— 锚点顺延：把第 3 节开始时间改成 09:55 → 从这一节起按每节 45 分钟、课间 10 分钟顺延 ——
-  // 中途切过设备与同步页，设置页已重挂，这里按当前 DOM 重新取时长/课间输入框
+  // 中途切过别的分组，设置页已重挂，这里按当前 DOM 重新取时长/课间输入框
   const durationInputNow = view.container.querySelector<HTMLInputElement>('input[aria-label="每节时长（分钟）"]');
   const breakInputNow = view.container.querySelector<HTMLInputElement>('input[aria-label="课间（分钟）"]');
   if (durationInputNow !== null) setInputValue(durationInputNow, '45');
@@ -6333,7 +6307,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   if (clickByText(document.body, '取消')) await flush(10);
 
-  await openSettingsGroup(remounted.container, '学期设置');
+  await openSettingsGroup(remounted.container, '学期与课程');
   check('学期设置显示编辑与删除入口', clickByLabel(remounted.container, '编辑学期'), '');
   await flush(6);
   const editDialogText = document.body.textContent ?? '';
@@ -6380,16 +6354,17 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       !(remounted.container.textContent ?? '').includes('欢迎使用晓刻 DawnTick'),
     (remounted.container.textContent ?? '').slice(0, 60),
   );
-  // 空态三态（真空课表 / 只有非本周 / 学期外）：每种空态只有 1 个主行动，文案可区分
+  // 空态：学期里还没有课程时给三种开始方式；「有课但这段时间没有」在 navigation.tsx 里核对
   const vacuumEmpty = remounted.container.querySelector<HTMLElement>('[data-role="week-empty"]');
+  const vacuumButtons = [...(vacuumEmpty?.querySelectorAll('button') ?? [])].map((item) => (item.textContent ?? '').trim());
   check(
-    '真空课表空态：给唯一主行动「导入课表」',
+    '还没有课程的空态：依次给出导入课表、手动添加、恢复备份',
     vacuumEmpty?.getAttribute('data-empty-state') === 'vacuum' &&
-      (vacuumEmpty.textContent ?? '').includes('这段时间没有课程') &&
-      vacuumEmpty.querySelectorAll('button').length === 1 &&
-      vacuumEmpty.querySelector('button[aria-label="导入课表"]') !== null &&
+      (vacuumEmpty.textContent ?? '').includes(weekCopy.firstTitle) &&
+      !(vacuumEmpty.textContent ?? '').includes(weekCopy.vacuumTitle) &&
+      vacuumButtons.join('/') === '导入课表/手动添加/恢复备份' &&
       !(remounted.container.textContent ?? '').includes('导入页'),
-    `空态=${vacuumEmpty?.getAttribute('data-empty-state') ?? '(无)'} 按钮=${vacuumEmpty?.querySelectorAll('button').length ?? 0}`,
+    `空态=${vacuumEmpty?.getAttribute('data-empty-state') ?? '(无)'} 按钮=${vacuumButtons.join('/') || '(无)'}`,
   );
 
   // 日程页的空态也要给下一步：倒计时卡固定分区，空条目区给「加考试」；时间线空态给「添加待办」
@@ -6491,7 +6466,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
 
   // 删掉这个默认学期，后面的「选校建学期」用例仍从引导页开始
   if (clickByText(remounted.container, '设置')) await flush(16);
-  await openSettingsGroup(remounted.container, '学期设置');
+  await openSettingsGroup(remounted.container, '学期与课程');
   clickByLabel(remounted.container, '删除学期');
   await flush(10);
   const defaultSemesterDeleteConfirm = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
@@ -6772,7 +6747,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await flush(12);
     clickByText(importApp.container, '设置');
     await flush(12);
-    await openSettingsGroup(importApp.container, '学期设置');
+    await openSettingsGroup(importApp.container, '学期与课程');
     const importSummary = importApp.container.querySelector<HTMLElement>('[aria-label="导入课表"]');
     importSummary?.click();
     await flush(10);
@@ -7051,7 +7026,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await flush(12);
     clickByText(conflictApp.container, '设置');
     await flush(12);
-    await openSettingsGroup(conflictApp.container, '学期设置');
+    await openSettingsGroup(conflictApp.container, '学期与课程');
     conflictApp.container.querySelector<HTMLElement>('[aria-label="导入课表"]')?.click();
     await flush(10);
     if (clickByTextStart(conflictApp.container, '粘贴文本')) await flush(10);
@@ -7324,7 +7299,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     setStorageOpenerForTests(null);
   }
 
-  // P1-07：原生库失败 → 回退可见、设备页标「临时回退」、写入口只读拦截
+  // P1-07：原生库失败 → 回退可见、设置页标「临时回退」、写入口只读拦截
   {
     // 回退也要有数据可看：前面的用例可能删过学期，这里补一个最小学期
     const fallbackSeed = validatedStorage(await openIndexedDbStorage());
@@ -7383,13 +7358,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       banner instanceof window.HTMLElement ? banner : null,
     );
 
-    clickByText(fallbackApp.container, '设备与同步');
-    await flush(14);
+    await openSettingsPage(fallbackApp.container);
     // 分组内容按需挂载：先点进「本地存储」组再断言存储类型
-    await openDeviceGroup('本地存储', fallbackApp.container);
+    await openSettingsGroup(fallbackApp.container, '本地存储');
     await flush(12);
     check(
-      'P1-07 设备页存储类型标「临时回退」',
+      'P1-07 设置页存储类型标「临时回退」',
       (fallbackApp.container.textContent ?? '').includes('本地存储：浏览器 IndexedDB · 临时回退'),
       (fallbackApp.container.textContent ?? '').slice(-60),
     );
@@ -7724,7 +7698,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     });
   }
 
-  // 设备与同步页的分组导航：桌面左列清单 + 右栏内容；移动端清单 → 子页 → 返回。
+  // 设置页的分组导航：桌面左列清单 + 右栏内容；移动端清单 → 子页 → 返回。
   // 冒烟默认是移动断点，这一段先验移动形态，再按 P2-07 的方式临时报成桌面验左列常驻。
   {
     const originalMatchMedia = globalThis.matchMedia;
@@ -7744,12 +7718,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         writable: true,
       });
     };
-    const navOf = (container: HTMLElement): HTMLElement | null =>
-      container.querySelector<HTMLElement>('nav[aria-label="设备与同步分组"]');
     const navItemOf = (container: HTMLElement, group: string): HTMLElement | null =>
       container.querySelector<HTMLElement>(`[data-role="settings-nav-item"][data-group="${group}"]`);
-    const panelOf = (container: HTMLElement): HTMLElement | null =>
-      navOf(container)?.parentElement?.querySelector('section') ?? null;
     const navText = (container: HTMLElement, group: string): string =>
       (navItemOf(container, group)?.textContent ?? '').trim();
 
@@ -7757,45 +7727,44 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     setViewport(false);
     const mobileApp = mount(<App />);
     await flush(24);
-    clickByText(mobileApp.container, '设备与同步');
-    await flush(16);
+    await openSettingsPage(mobileApp.container);
     check(
-      '移动端设备页先显示分组清单（内容区隐藏）',
-      navOf(mobileApp.container) !== null &&
-        !navOf(mobileApp.container)?.classList.contains('hidden') &&
-        panelOf(mobileApp.container) !== null &&
-        panelOf(mobileApp.container)?.classList.contains('hidden') === true &&
-        navItemOf(mobileApp.container, 'storage')?.getAttribute('aria-current') === 'page',
-      `nav=${navOf(mobileApp.container)?.className ?? '(无)'} / panel=${panelOf(mobileApp.container)?.className ?? '(无)'}`,
+      '移动端设置页先显示分组清单（内容区隐藏）',
+      settingsNav(mobileApp.container) !== null &&
+        !settingsNav(mobileApp.container)?.classList.contains('hidden') &&
+        settingsPanel(mobileApp.container) !== null &&
+        settingsPanel(mobileApp.container)?.classList.contains('hidden') === true &&
+        navItemOf(mobileApp.container, 'semesters')?.getAttribute('aria-current') === 'page',
+      `nav=${settingsNav(mobileApp.container)?.className ?? '(无)'} / panel=${settingsPanel(mobileApp.container)?.className ?? '(无)'}`,
     );
-    const mobileEnteredBackup = await openDeviceGroup('备份与恢复', mobileApp.container);
+    const mobileEnteredBackup = await openSettingsGroup(mobileApp.container, '备份与恢复');
     check(
       '移动端点分组进入子页：清单隐藏且只挂当前组',
       mobileEnteredBackup &&
-        navOf(mobileApp.container)?.classList.contains('hidden') === true &&
-        panelOf(mobileApp.container)?.classList.contains('hidden') === false &&
+        settingsNav(mobileApp.container)?.classList.contains('hidden') === true &&
+        settingsPanel(mobileApp.container)?.classList.contains('hidden') === false &&
         mobileApp.container.querySelector('[data-role="backup-settings"]') !== null &&
         mobileApp.container.querySelector('[data-role="settings-nav-back"]') !== null,
-      `nav=${navOf(mobileApp.container)?.className ?? '(无)'} / 备份块=${
+      `nav=${settingsNav(mobileApp.container)?.className ?? '(无)'} / 备份块=${
         mobileApp.container.querySelector('[data-role="backup-settings"]') === null ? '无' : '有'
       }`,
     );
-    if (clickByLabel(mobileApp.container, '返回设备与同步列表')) await flush(12);
+    if (clickByLabel(mobileApp.container, '返回设置列表')) await flush(12);
     check(
       '移动端从子页返回后回到分组清单并卸载子页内容',
-      navOf(mobileApp.container) !== null &&
-        !navOf(mobileApp.container)?.classList.contains('hidden') &&
-        panelOf(mobileApp.container)?.classList.contains('hidden') === true &&
+      settingsNav(mobileApp.container) !== null &&
+        !settingsNav(mobileApp.container)?.classList.contains('hidden') &&
+        settingsPanel(mobileApp.container)?.classList.contains('hidden') === true &&
         mobileApp.container.querySelector('[data-role="backup-settings"]') === null,
-      `nav=${navOf(mobileApp.container)?.className ?? '(无)'}`,
+      `nav=${settingsNav(mobileApp.container)?.className ?? '(无)'}`,
     );
     // 顶部快捷动作行已整体移除：入口都在各分组内
     check(
-      '移动端设备页顶部同样没有快捷动作行',
+      '移动端设置页顶部同样没有快捷动作行',
       mobileApp.container.querySelector('[data-role="devices-actions"]') === null,
       '',
     );
-    const mobileStorageEntered = await openDeviceGroup('本地存储', mobileApp.container);
+    const mobileStorageEntered = await openSettingsGroup(mobileApp.container, '本地存储');
     const mobileStorageActions = mobileApp.container.querySelector<HTMLElement>(
       '[data-role="storage-transfer-actions"]',
     );
@@ -7808,7 +7777,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         ),
       (mobileStorageActions?.textContent ?? '(无)').trim(),
     );
-    const mobileBackupEntered = await openDeviceGroup('备份与恢复', mobileApp.container);
+    const mobileBackupEntered = await openSettingsGroup(mobileApp.container, '备份与恢复');
     check(
       '移动端「备份与恢复」分组保留新建快照与快照列表',
       mobileBackupEntered &&
@@ -7816,12 +7785,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         mobileApp.container.querySelector('[data-role="snapshot-list"], [data-role="snapshot-empty"]') !== null,
       mobileApp.container.querySelector('[data-role="backup-settings"]')?.textContent?.slice(0, 50) ?? '(无)',
     );
-    // 移动端从设备列表进入帮助页（底栏不占帮助位）
+    // 移动端从设置列表进入帮助页（底栏不占帮助位）
     const mobileHelpButton = mobileApp.container.querySelector<HTMLElement>('[data-role="settings-nav-help"]');
     mobileHelpButton?.click();
     await flush(12);
     check(
-      '移动端从设备列表进入帮助页',
+      '移动端从设置列表进入帮助页',
       mobileApp.container.querySelector('[data-role="help-view"]') !== null,
       mobileHelpButton?.textContent?.trim() ?? '(无入口)',
     );
@@ -7831,25 +7800,24 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     setViewport(true);
     const desktopApp = mount(<App />);
     await flush(24);
-    clickByText(desktopApp.container, '设备与同步');
-    await flush(16);
+    await openSettingsPage(desktopApp.container);
     check(
-      '桌面设备页左列分组清单常驻、右侧显示默认组内容',
-      navOf(desktopApp.container) !== null &&
-        !navOf(desktopApp.container)?.classList.contains('hidden') &&
-        navItemOf(desktopApp.container, 'storage')?.getAttribute('aria-current') === 'page' &&
-        panelOf(desktopApp.container) !== null &&
-        panelOf(desktopApp.container)?.className.includes('desktop:block') === true &&
-        (panelOf(desktopApp.container)?.textContent ?? '').includes('本地存储：'),
-      `清单=${navOf(desktopApp.container)?.querySelectorAll('[data-role="settings-nav-item"]').length ?? 0} 组`,
+      '桌面设置页左列分组清单常驻、右侧显示默认组内容',
+      settingsNav(desktopApp.container) !== null &&
+        !settingsNav(desktopApp.container)?.classList.contains('hidden') &&
+        navItemOf(desktopApp.container, 'semesters')?.getAttribute('aria-current') === 'page' &&
+        settingsPanel(desktopApp.container) !== null &&
+        settingsPanel(desktopApp.container)?.className.includes('desktop:block') === true &&
+        (settingsPanel(desktopApp.container)?.textContent ?? '').includes('课程管理'),
+      `清单=${settingsNav(desktopApp.container)?.querySelectorAll('[data-role="settings-nav-item"]').length ?? 0} 组`,
     );
-    const desktopEnteredUpdate = await openDeviceGroup('更新', desktopApp.container);
+    const desktopEnteredUpdate = await openSettingsGroup(desktopApp.container, '更新');
     check(
       '桌面点「更新」后右侧出现检查更新并卸载上一组',
       desktopEnteredUpdate &&
         navItemOf(desktopApp.container, 'update')?.getAttribute('aria-current') === 'page' &&
         desktopApp.container.querySelector('button[aria-label="检查更新"]') !== null &&
-        !(panelOf(desktopApp.container)?.textContent ?? '').includes('本地存储：'),
+        !(settingsPanel(desktopApp.container)?.textContent ?? '').includes('课程管理'),
       `当前=${navItemOf(desktopApp.container, 'update')?.getAttribute('aria-current') ?? '(无)'}`,
     );
     check(
@@ -7954,18 +7922,18 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `${firstHelpEntry?.querySelector('[data-role="help-steps"]')?.textContent?.slice(0, 40) ?? '(无)'} / 步骤 ${firstHelpSteps.length} 条`,
   );
   const gotoUpdate = helpApp.container.querySelector<HTMLElement>(
-    '[data-role="help-goto"][data-goto-page="devices"][data-goto-group="update"]',
+    '[data-role="help-goto"][data-goto-group="update"]',
   );
   gotoUpdate?.click();
   await flush(16);
   check(
-    '帮助「去设置」跳转到设备页并直接打开「更新」分组',
-    helpApp.container.querySelector('[data-role="devices-view"]') !== null &&
-      helpApp.container.querySelector('[data-role="devices-actions"]') === null &&
-      activeDeviceGroup(helpApp.container) === 'update',
-    `当前组=${activeDeviceGroup(helpApp.container) || '(无)'}`,
+    '帮助「去设置」跳转到设置页并直接打开「更新」分组',
+    settingsSubpageOpen(helpApp.container) &&
+      helpApp.container.querySelector('button[aria-label="检查更新"]') !== null &&
+      activeSettingsGroup(helpApp.container) === 'update',
+    `当前组=${activeSettingsGroup(helpApp.container) || '(无)'}`,
   );
-  if (clickByText(helpApp.container, '设置')) await flush(12);
+  await openSettingsPage(helpApp.container);
   const settingsHelpButton = helpApp.container.querySelector<HTMLElement>('[data-role="settings-nav-help"]');
   settingsHelpButton?.click();
   await flush(12);
@@ -7976,8 +7944,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
 
   // 界面上的「查看帮助」入口（HelpLink）：跳到帮助页并只展开对应条目
-  if (clickByText(helpApp.container, '设备与同步')) await flush(12);
-  await openDeviceGroup('局域网同步', helpApp.container);
+  await openSettingsPage(helpApp.container);
+  await openSettingsGroup(helpApp.container, '局域网同步');
   const lanHelpLink = await waitFor(
     () => helpApp.container.querySelector('[data-role="help-link"][data-help-target="lan-web"]') !== null,
     30,
@@ -7986,7 +7954,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '[data-role="help-link"][data-help-target="lan-web"]',
   );
   check(
-    'HelpLink：设备页局域网分组给出「查看帮助」入口，无障碍名称带条目标题',
+    'HelpLink：局域网分组给出「查看帮助」入口，无障碍名称带条目标题',
     lanHelpLink &&
       lanHelpButton !== null &&
       (lanHelpButton.textContent ?? '').trim() === helpCopy.viewHelp &&
@@ -8035,18 +8003,6 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const dismissToasts = async (): Promise<void> => {
       toast.dismiss();
       await flush(4);
-    };
-    const devicesNav = (container: HTMLElement): HTMLElement | null =>
-      container.querySelector<HTMLElement>('nav[aria-label="设备与同步分组"]');
-    const devicesSubpageOpen = (container: HTMLElement): boolean => {
-      const nav = devicesNav(container);
-      const panel = nav?.parentElement?.querySelector('section') ?? null;
-      return nav !== null && nav.classList.contains('hidden') && panel !== null && !panel.classList.contains('hidden');
-    };
-    const devicesListOnly = (container: HTMLElement): boolean => {
-      const nav = devicesNav(container);
-      const panel = nav?.parentElement?.querySelector('section') ?? null;
-      return nav !== null && !nav.classList.contains('hidden') && panel !== null && panel.classList.contains('hidden');
     };
     const dismissChannelNotice = async (): Promise<void> => {
       if (
@@ -8100,9 +8056,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await pressEsc(12);
     check('Esc：日程页回到课表', onSchedule && onTimetable(backRoot), `当前=${currentNav(backRoot)}`);
 
-    // ③ 导入弹窗：Esc 先退一步，退到第一步再关弹窗，弹窗关掉不离开设置页
-    clickByText(backRoot, '设置');
-    await flush(12);
+    // ③ 导入弹窗：Esc 先退一步，退到第一步再关弹窗，弹窗关掉仍在打开它的课表页
     await openImportFromAdd(backRoot);
     const compactStep = (): string =>
       document.querySelector('[role="dialog"] [data-role="step-compact"]')?.textContent?.trim() ?? '';
@@ -8121,13 +8075,13 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         stepTwo.includes('第 2/4 步') &&
         steppedBack.includes('第 1/4 步') &&
         openDialogs() === 1 &&
-        onSettingsPage(backRoot),
+        onTimetable(backRoot),
       `${stepOne} → ${stepTwo} → ${steppedBack || '(无)'} 弹窗=${openDialogs()}`,
     );
     await pressEsc(12);
     check(
-      'Esc：导入弹窗在第 1 步时关闭弹窗，仍留在设置页',
-      openDialogs() === 0 && onSettingsPage(backRoot) && currentNav(backRoot) === '设置',
+      'Esc：导入弹窗在第 1 步时关闭弹窗，仍留在课表页',
+      openDialogs() === 0 && onTimetable(backRoot),
       `弹窗=${openDialogs()} 当前=${currentNav(backRoot)}`,
     );
 
@@ -8137,11 +8091,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await pressEsc(12);
     check(
       'Esc：打开的弹窗只关弹窗，不离开所在页面',
-      reopened && openDialogs() === 0 && onSettingsPage(backRoot),
+      reopened && openDialogs() === 0 && onTimetable(backRoot),
       `重开=${reopened} 弹窗=${openDialogs()} 当前=${currentNav(backRoot)}`,
     );
 
     // ⑤ 只读操作进行中：Esc 取消、提示「已取消」、蒙版收起，且不退分组
+    await openSettingsPage(backRoot);
     await openSettingsGroup(backRoot, '课表显示');
     await dismissToasts();
     let readSignal: AbortSignal | null = null;
@@ -8217,8 +8172,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     check('写入结束后 Esc 退回分组清单', settingsNavIsListOnly(backRoot), '');
     await dismissToasts();
 
-    // ⑥b 学期设置里的「导入课表」折叠区：展开时 Esc 在流程里退一步；收起后不再接 Esc，直接回分组清单
-    await openSettingsGroup(backRoot, '学期设置');
+    // ⑥b 「学期与课程」里的「导入课表」折叠区：展开时 Esc 在流程里退一步；收起后不再接 Esc，直接回分组清单
+    await openSettingsGroup(backRoot, '学期与课程');
     const courseImport = (): HTMLDetailsElement | null =>
       backRoot.querySelector<HTMLDetailsElement>('details[data-role="course-import"]');
     const courseImportStep = (): string =>
@@ -8256,7 +8211,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       `收起前=${beforeCollapse || '(无)'} 收起=${collapsed} 清单=${settingsNavIsListOnly(backRoot)}`,
     );
     // 回到组里，收起的导入区仍停在第 2 步（Esc 没有暗中退它一步）
-    await openSettingsGroup(backRoot, '学期设置');
+    await openSettingsGroup(backRoot, '学期与课程');
     check(
       '收起的导入课表区没被 Esc 暗中退步',
       courseImport()?.open === false && courseImportStep().includes('第 2/4 步'),
@@ -8265,7 +8220,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await pressEsc();
 
     // 展开的导入区停在第 2 步时用顶栏返回回到分组清单：藏起的流程不接 Esc，Esc 直接回课表
-    await openSettingsGroup(backRoot, '学期设置');
+    await openSettingsGroup(backRoot, '学期与课程');
     if (courseImport()?.open !== true) await toggleCourseImport();
     if (!courseImportStep().includes('第 2/4 步')) await pickCoursePaste();
     const hiddenOpen = courseImport()?.open === true;
@@ -8287,71 +8242,60 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       `展开=${hiddenOpen} 步骤=${hiddenStep || '(无)'} 回清单=${backedToList} 清单页步骤=${listStep || '(未挂载)'} 当前=${currentNav(backRoot)}`,
     );
 
-    // 「＋」→「导入课表」打开设置页的导入抽屉；关掉后离开设置再回来，抽屉不再自行打开
-    const importOnTimetable = onTimetable(backRoot);
-    backRoot.querySelector<HTMLElement>('button[aria-label="添加"]')?.click();
-    await flush(10);
-    const importAction = [...document.querySelectorAll<HTMLElement>('[data-role="add-actions"] button')].find(
-      (item) => (item.textContent ?? '').trim() === '导入课表',
-    );
-    importAction?.click();
-    await flush(16);
-    const drawerOpened = onSettingsPage(backRoot) && openDialogs() > 0;
-    for (let round = 0; round < 4 && openDialogs() > 0; round += 1) await pressEsc(10);
-    const drawerClosed = openDialogs() === 0 && onSettingsPage(backRoot);
-    check(
-      '「＋」导入课表：切到设置页并打开导入抽屉，Esc 关掉后仍在设置页',
-      importOnTimetable && importAction !== undefined && drawerOpened && drawerClosed,
-      `起点课表=${importOnTimetable} 入口=${importAction !== undefined} 打开=${drawerOpened} 关闭=${drawerClosed} 当前=${currentNav(backRoot)}`,
-    );
-    clickByText(backRoot, '课表');
+    // 「＋」→「导入课表」在日程页上也就地打开；关掉后换页，弹窗不再自行打开
+    clickByText(backRoot, '日程');
     await flush(12);
+    const importAction = await openAddAction(backRoot, '导入课表');
+    const importOpened = currentNav(backRoot) === '日程' && openDialogs() > 0;
+    for (let round = 0; round < 4 && openDialogs() > 0; round += 1) await pressEsc(10);
+    const importClosed = openDialogs() === 0 && currentNav(backRoot) === '日程';
+    check(
+      '「＋」导入课表：在日程页就地打开导入弹窗，Esc 关掉后仍在日程页',
+      importAction && importOpened && importClosed,
+      `入口=${importAction} 打开=${importOpened} 关闭=${importClosed} 当前=${currentNav(backRoot)}`,
+    );
     clickByText(backRoot, '设置');
     await flush(16);
     check(
-      '导入请求处理过后，离开设置再回来不再自行打开导入抽屉',
+      '导入弹窗关掉后，进设置页不会自行打开',
       onSettingsPage(backRoot) && openDialogs() === 0,
       `设置页=${onSettingsPage(backRoot)} 对话框=${openDialogs()}`,
     );
-    clickByText(backRoot, '设备与同步');
-    await flush(12);
-    clickByText(backRoot, '设置');
+    clickByText(backRoot, '课表');
     await flush(16);
-    check('换到设备页再回设置，同样不弹导入抽屉', onSettingsPage(backRoot) && openDialogs() === 0, `对话框=${openDialogs()}`);
-    await pressEsc(12);
+    check('导入弹窗关掉后，回课表页同样不会自行打开', onTimetable(backRoot) && openDialogs() === 0, `对话框=${openDialogs()}`);
 
-    // ⑦ 帮助页从设备页分组进入：Esc 回到原分组，再退清单，再回课表
-    clickByText(backRoot, '设备与同步');
-    await flush(12);
-    await openDeviceGroup('局域网同步', backRoot);
+    // ⑦ 帮助页从局域网分组进入：Esc 回到原分组，再退清单，再回课表
+    await openSettingsPage(backRoot);
+    await openSettingsGroup(backRoot, '局域网同步');
     await waitFor(() => backRoot.querySelector('[data-role="help-link"][data-help-target="lan-web"]') !== null, 30);
     backRoot.querySelector<HTMLElement>('[data-role="help-link"][data-help-target="lan-web"]')?.click();
     await flush(12);
     const helpShown = backRoot.querySelector('[data-role="help-view"]') !== null;
     await pressEsc(16);
     check(
-      'Esc：从设备页分组进入的帮助页，返回到原来的分组',
+      'Esc：从局域网分组进入的帮助页，返回到原来的分组',
       helpShown &&
         backRoot.querySelector('[data-role="help-view"]') === null &&
-        currentNav(backRoot) === '设备与同步' &&
-        activeDeviceGroup(backRoot) === 'lan' &&
-        devicesSubpageOpen(backRoot),
-      `帮助=${helpShown} 当前=${currentNav(backRoot)} 组=${activeDeviceGroup(backRoot) || '(无)'}`,
+        currentNav(backRoot) === '设置' &&
+        activeSettingsGroup(backRoot) === 'lan' &&
+        settingsSubpageOpen(backRoot),
+      `帮助=${helpShown} 当前=${currentNav(backRoot)} 组=${activeSettingsGroup(backRoot) || '(无)'}`,
     );
     await pressEsc();
-    check('Esc：设备页分组退回分组清单', devicesListOnly(backRoot) && currentNav(backRoot) === '设备与同步', '');
-    // 从设备清单进帮助：返回设备清单，而不是课表
+    check('Esc：局域网分组退回分组清单', settingsNavIsListOnly(backRoot) && currentNav(backRoot) === '设置', '');
+    // 从分组清单进帮助：返回分组清单，而不是课表
     backRoot.querySelector<HTMLElement>('[data-role="settings-nav-help"]')?.click();
     await flush(12);
     const helpFromList = backRoot.querySelector('[data-role="help-view"]') !== null;
     await pressEsc(16);
     check(
-      'Esc：从设备分组清单进入的帮助页，返回设备分组清单',
-      helpFromList && currentNav(backRoot) === '设备与同步' && devicesListOnly(backRoot),
+      'Esc：从设置分组清单进入的帮助页，返回分组清单',
+      helpFromList && currentNav(backRoot) === '设置' && settingsNavIsListOnly(backRoot),
       `帮助=${helpFromList} 当前=${currentNav(backRoot)}`,
     );
     await pressEsc(12);
-    check('Esc：设备分组清单回到课表', onTimetable(backRoot), `当前=${currentNav(backRoot)}`);
+    check('Esc：从帮助返回后的分组清单再退回课表', onTimetable(backRoot), `当前=${currentNav(backRoot)}`);
 
     // ⑧ 课表顶部「?」进帮助：Esc 回课表
     backRoot.querySelector<HTMLElement>('button[aria-label="帮助"]')?.click();
@@ -8474,9 +8418,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         await flush(24);
         await dismissChannelNotice();
         const presetRoot = presetApp.container;
-        clickByText(presetRoot, '设备与同步');
-        await flush(12);
-        await openDeviceGroup('诊断与维护', presetRoot);
+        await openSettingsPage(presetRoot);
+        await openSettingsGroup(presetRoot, '诊断与维护');
         const presetButton = (): HTMLElement | null =>
           presetRoot.querySelector<HTMLElement>('button[aria-label="检查预设更新"]');
         const presetResult = (): string =>
@@ -8517,8 +8460,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         );
         check(
           'Esc：取消预设下载不顺带退出「诊断与维护」分组',
-          devicesSubpageOpen(presetRoot) && activeDeviceGroup(presetRoot) === 'maintenance',
-          `组=${activeDeviceGroup(presetRoot) || '(无)'}`,
+          settingsSubpageOpen(presetRoot) && activeSettingsGroup(presetRoot) === 'maintenance',
+          `组=${activeSettingsGroup(presetRoot) || '(无)'}`,
         );
 
         // 落盘中按 Esc：提示不能中断，写入照常完成并提示已下载、登记待重启
@@ -8552,7 +8495,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
             pendingRestartSources().includes('preset-update') &&
             !overlay() &&
             (await cachedVersion()) === 'snapshot/content' &&
-            activeDeviceGroup(presetRoot) === 'maintenance',
+            activeSettingsGroup(presetRoot) === 'maintenance',
           `结果=${presetResult() || '(无)'} 待重启=${pendingRestartSources().join(',') || '(无)'} 缓存=${await cachedVersion()}`,
         );
       } finally {
@@ -8851,7 +8794,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         60,
       );
       if (importCardShown) executeButton()?.click();
-      // 课程管理里也嵌着一份导入流程：只看设置页导入对话框里的
+      // 课程管理里也嵌着一份导入流程：只看导入弹窗里的
       const importDialog = (): HTMLElement | null =>
         [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
           (dialog) => dialog.querySelector('[aria-label="导入步骤"]') !== null,
@@ -8860,7 +8803,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         importDialog()?.querySelector<HTMLTextAreaElement>('textarea[aria-label="粘贴课表页面内容"]') ?? null;
       const prefilled = await waitFor(() => prefillBox()?.value === importRawText, 80);
       check(
-        '助手执行导入：关掉助手面板、切到设置页打开导入，粘贴框带上原文',
+        '助手执行导入：关掉助手面板、在当前页打开导入弹窗，粘贴框带上原文',
         importCardShown && prefilled && panel() === null && importDialog()?.querySelector('[data-role="channel-card"]') === null,
         `卡片=${importCardShown} 粘贴框=${prefillBox()?.value.length ?? '无'} 面板=${panel() === null ? '已关' : '开着'}`,
       );
@@ -9131,8 +9074,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
           const app = mount(<App />);
           await flush(24);
           await dismissChannelNotice();
-          clickByText(app.container, '设置');
-          await flush(12);
+          await openSettingsPage(app.container);
           await openSettingsGroup(app.container, settingsPageCopy.groups.ai);
           return app;
         };
@@ -9496,6 +9438,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runShareTargetCases(check);
   await runAiEventImageCases(check);
   await runSystemCalendarCases(check);
+  await runNavigationCases(check);
 
   return results;
 }
