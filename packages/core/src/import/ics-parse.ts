@@ -296,7 +296,8 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
     const rdates: number[] = [];
     for (const property of current?.get('RDATE') ?? []) {
       for (const item of property.value.split(',')) {
-        const parsed = parseIcsValue(item, property.params, resolveZone);
+        // VALUE=PERIOD 写成「开始/结束」，只取开始
+        const parsed = parseIcsValue(item.split('/', 1)[0] as string, property.params, resolveZone);
         if (parsed !== null) rdates.push(parsed.epoch);
       }
     }

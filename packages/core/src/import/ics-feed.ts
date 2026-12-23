@@ -41,8 +41,8 @@ function partsOfDay(index: number): DayParts {
 }
 
 const dayIndex = (date: string): number => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
-/** 第几周，周一为一周的开始 */
-const weekIndex = (index: number): number => Math.floor((index + 3) / 7);
+/** 第几周；`firstDay` 是一周的第一天，1 为周一（1970-01-01 是周四） */
+const weekIndex = (index: number, firstDay: number): number => Math.floor((index + 4 - firstDay) / 7);
 const monthIndex = (parts: DayParts): number => parts.year * 12 + parts.month;
 
 /** 「+2MO」「-1FR」是月内（或年内）第几个，「MO」是每个周一 */
@@ -60,6 +60,8 @@ interface Rule {
   byMonthDay: number[];
   byMonth: number[];
   bySetPos: number[];
+  /** WKST：一周从星期几开始，隔周重复时有影响 */
+  weekStart: number;
 }
 
 /** 不认识的写法返回 null，调用方只保留首次。 */
@@ -94,6 +96,7 @@ function parseRule(rrule: string, timeZone: string): Rule | null {
     byMonthDay: numbers('BYMONTHDAY'),
     byMonth: numbers('BYMONTH'),
     bySetPos,
+    weekStart: DAY_CODES.indexOf(parts.get('WKST') ?? 'MO') + 1 || 1,
   };
 }
 
@@ -108,7 +111,7 @@ function matches(rule: Rule, first: { index: number; parts: DayParts }, index: n
     freq === 'DAILY'
       ? index - first.index
       : freq === 'WEEKLY'
-        ? weekIndex(index) - weekIndex(first.index)
+        ? weekIndex(index, rule.weekStart) - weekIndex(first.index, rule.weekStart)
         : freq === 'MONTHLY'
           ? monthIndex(parts) - monthIndex(first.parts)
           : parts.year - first.parts.year;
@@ -139,8 +142,8 @@ function inSetPos(rule: Rule, first: { index: number; parts: DayParts }, index: 
   return rule.bySetPos.some((pos) => (pos > 0 ? pos - 1 : days.length + pos) === position);
 }
 
-/** 各次开始的时刻，到 `to` 当天为止；重复按事件自己时区的钟点推进。 */
-function startsOf(event: ParsedIcsEvent, to: string): { starts: number[]; supported: boolean } {
+/** 各次开始的时刻，到 `to` 当天为止，早于 `from` 的可能略去；重复按事件自己时区的钟点推进。 */
+function startsOf(event: ParsedIcsEvent, from: string, to: string): { starts: number[]; supported: boolean } {
   const { timeZone } = event;
   const excluded = new Set(event.exdates);
   const excludedDays = new Set(event.exdateDays);
@@ -155,7 +158,9 @@ function startsOf(event: ParsedIcsEvent, to: string): { starts: number[]; suppor
     // 事件时区与显示时区可能差一天
     const last = dayIndex(to) + 1;
     let produced = 0;
-    for (let day = index; day <= last; day += 1) {
+    // 不计次数时直接从范围前开始；留出条目自己的长度
+    const early = dayIndex(from) - Math.ceil(Math.max(0, event.end - event.start) / DAY_MS) - 1;
+    for (let day = rule.count === null ? Math.max(index, early) : index; day <= last; day += 1) {
       const parts = partsOfDay(day);
       if (!matches(rule, first, day, parts) || !inSetPos(rule, first, day, parts)) continue;
       const epoch = epochFromParts({ ...wall, year: parts.year, month: parts.month, day: parts.day }, timeZone);
@@ -182,7 +187,7 @@ export function feedEntries(
   const entries: FeedEntry[] = [];
   let unsupported = 0;
   for (const event of calendar.events) {
-    const { starts, supported } = startsOf(event, to);
+    const { starts, supported } = startsOf(event, from, to);
     if (!supported) unsupported += 1;
     const length = Math.max(0, event.end - event.start);
     // DTEND 是最后一天的次日

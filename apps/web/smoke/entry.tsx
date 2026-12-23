@@ -210,6 +210,7 @@ import { runShareTargetCases } from './share-target.tsx';
 import { runTimelineBatchCases } from './timeline-batch.tsx';
 import { runWeeklyHomeworkCases } from './weekly-homework.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
+import { runCalendarFeedCases } from './calendar-feeds.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -9502,6 +9503,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runQuickAddCases(check);
   await runExamImportCases(check);
   await runSystemCalendarCases(check);
+  await runCalendarFeedCases(check);
 
   return results;
 }

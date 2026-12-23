@@ -66,7 +66,12 @@ function parseFeeds(value: unknown): CalendarFeed[] | null {
         error: typeof raw.error === 'string' ? raw.error : null,
         truncated: raw.truncated === true,
         unsupported: typeof raw.unsupported === 'number' ? raw.unsupported : 0,
-        entries: Array.isArray(raw.entries) ? raw.entries.filter(isEntry) : [],
+        entries: (Array.isArray(raw.entries) ? raw.entries.filter(isEntry) : []).map((entry) => ({
+          ...entry,
+          location: entry.location ?? null,
+          note: entry.note ?? null,
+          days: entry.days ?? null,
+        })),
       },
     ];
   });
@@ -89,7 +94,8 @@ function changeFeeds(storage: Storage, change: (feeds: CalendarFeed[]) => Calend
 /** webcal 换成 https，没写协议的补上；不是网址返回 null。 */
 export function normalizeFeedUrl(raw: string): string | null {
   const text = raw.trim().replace(/^webcals?:\/\//i, 'https://');
-  if (text === '' || /\s/.test(text)) return null;
+  // 「mailto:」这类没有 // 的协议不是网址；「主机:端口」可以
+  if (text === '' || /\s/.test(text) || /^[a-z][a-z0-9+-]*:(?!\/\/|\d)/i.test(text)) return null;
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
     return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.') ? url.href : null;
@@ -206,7 +212,9 @@ export interface FeedDayItem {
   entry: FeedEntry;
   startAt: number | null;
   endAt: number | null;
-  /** 这一天的部分在什么时候结束 */
+  /** 这一天的部分从什么时候开始；全天的为 null */
+  runsFrom: number | null;
+  /** 这一天的部分在什么时候结束；没写结束时间的算到当天结束 */
   doneAt: number;
 }
 
@@ -216,9 +224,9 @@ export function feedItemsOn(feeds: readonly CalendarFeed[], date: string, timeZo
   return feeds.flatMap((feed) =>
     feed.entries.flatMap((entry, index): FeedDayItem[] => {
       const base = { key: `feed-${feed.id}-${index}`, feedName: feed.name, entry };
-      if (entry.days !== null && entry.days !== undefined) {
+      if (entry.days !== null) {
         const covers = entry.days.first <= date && date <= entry.days.last;
-        return covers ? [{ ...base, startAt: null, endAt: null, doneAt: dayEnd }] : [];
+        return covers ? [{ ...base, startAt: null, endAt: null, runsFrom: null, doneAt: dayEnd }] : [];
       }
       const { start, end } = entry;
       if (start >= dayEnd || (start < dayStart && end <= dayStart)) return [];
@@ -227,7 +235,8 @@ export function feedItemsOn(feeds: readonly CalendarFeed[], date: string, timeZo
           ...base,
           startAt: start >= dayStart ? start : null,
           endAt: end > start && end <= dayEnd ? end : null,
-          doneAt: Math.min(end, dayEnd),
+          runsFrom: end > start ? Math.max(start, dayStart) : null,
+          doneAt: end > start ? Math.min(end, dayEnd) : dayEnd,
         },
       ];
     }),

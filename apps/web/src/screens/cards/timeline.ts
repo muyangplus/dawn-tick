@@ -324,7 +324,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     });
   }
 
-  for (const { key, feedName, entry, startAt, endAt, doneAt } of feedItemsOn(data.feeds ?? [], date, data.timeZone)) {
+  for (const { key, feedName, entry, startAt, endAt, runsFrom, doneAt } of feedItemsOn(data.feeds ?? [], date, data.timeZone)) {
     const autoDone = isOverdue(doneAt, now);
     items.push({
       key,
@@ -342,7 +342,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
       endEpoch: doneAt,
       done: false,
       autoDone,
-      running: !autoDone && entry.days === null && entry.start <= now,
+      running: !autoDone && runsFrom !== null && runsFrom <= now,
       completed: autoDone,
       checkable: false,
       color: null,
