@@ -351,6 +351,20 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
         goTo: { page: 'settings', group: 'ai', label: 'AI' },
       },
       {
+        id: 'import-exams',
+        title: '导入考试安排',
+        summary: '从教务页面、表格或截图识别，预览后写入',
+        keywords: ['考试', '考场', '座位号', '期末', '教务', 'Excel', '截图', '考试安排'],
+        steps: [
+          '点「＋ → 加考试 → 导入考试安排」。',
+          '在教务的考试页面全选复制，回来粘贴；也可以选择 Excel、CSV 或保存的网页文件。',
+          'Windows 和安卓可点「打开教务窗口」，登录后打开考试页面，点「导入到晓刻」。',
+          '有截图时选图片，由「设置 → AI」里配置的服务识别。',
+          '核对时间、考场与座位号，勾选后写入。',
+          '考场或座位号公布后再导入一次，同一天的同一门考试只更新，不会重复。',
+        ],
+      },
+      {
         id: 'import-share',
         title: '从其他应用分享到晓刻（安卓）',
         summary: '在微信、QQ、文件管理器或相册里直接交给晓刻',
