@@ -8,8 +8,10 @@ import {
   createOpenAiCompatibleClient,
   eventImagePromptMessages,
   eventPromptMessages,
+  examPromptMessages,
   extractJson,
   parseEventDrafts,
+  parseExamDrafts,
   parseScheduleDrafts,
   scheduleImagePromptMessages,
   schedulePromptMessages,
@@ -441,6 +443,79 @@ test('日程草稿：时刻非法置空并说明，结束不晚于开始时去�
 test('日程草稿：没有 JSON 时抛可读错误', () => {
   assert.throws(() => parseEventDrafts('抱歉，我无法理解'), /没有 JSON/);
   assert.deepEqual(parseEventDrafts('[]'), { items: [], warnings: [] });
+});
+
+test('考试草稿：字段原样保留，座位号可以是数字', () => {
+  const full = { courseName: '高等数学', date: '2027-01-05', startTime: '14:00', endTime: '16:00', location: '教一101', seatNo: '07', note: '期末' };
+  const output = JSON.stringify([full, { courseName: ' 大学英语 ', date: '2027-01-06', seatNo: 12 }]);
+  assert.deepEqual(parseExamDrafts(`识别结果：\n\`\`\`json\n${output}\n\`\`\``), {
+    items: [
+      full,
+      { courseName: '大学英语', date: '2027-01-06', startTime: null, endTime: null, location: null, seatNo: '12', note: null },
+    ],
+    warnings: [],
+  });
+});
+
+test('考试草稿：缺课程名、非法日期整条丢弃，时刻非法只去掉时刻', () => {
+  const result = parseExamDrafts(
+    JSON.stringify([
+      null,
+      { courseName: '', date: '2027-01-05' },
+      { courseName: '没日期', date: null },
+      { courseName: '二月三十', date: '2027-02-30' },
+      { courseName: '开始非法', date: '2027-01-05', startTime: '下午两点', endTime: '16:00' },
+      { courseName: '结束更早', date: '2027-01-05', startTime: '14:00', endTime: '13:00' },
+    ]),
+  );
+  assert.deepEqual(
+    result.items.map((item) => [item.courseName, item.startTime, item.endTime]),
+    [
+      ['开始非法', null, null],
+      ['结束更早', '14:00', null],
+    ],
+  );
+  assert.deepEqual(result.warnings, [
+    '第 1 条缺少课程名，已跳过',
+    '第 2 条缺少课程名，已跳过',
+    '「没日期」日期不是 YYYY-MM-DD，已跳过',
+    '「二月三十」日期不是 YYYY-MM-DD，已跳过',
+    '「开始非法」开始时刻无法识别，按无时刻处理',
+    '「开始非法」结束时刻无法识别，已去掉',
+    '「结束更早」结束时刻无法识别，已去掉',
+  ]);
+});
+
+test('考试草稿：没有 JSON 时抛可读错误，空数组没有条目', () => {
+  assert.throws(() => parseExamDrafts('图里没有考试'), /没有 JSON/);
+  assert.deepEqual(parseExamDrafts('[]'), { items: [], warnings: [] });
+});
+
+test('考试提示词：文字与图片共用学期、节次与输出格式', () => {
+  const context = { semesterStart: '2026-09-07', totalWeeks: 18, periods: ['1 08:00-08:45', '2 08:55-09:40'] };
+  const [system, user, ...rest] = examPromptMessages({ text: '高数 1月5日' }, context);
+  assert.deepEqual(rest, []);
+  assert.equal(system!.role, 'system');
+  assert.match(system!.content, /第 1 周从 2026-09-07 起，共 18 周/);
+  assert.match(system!.content, /1 08:00-08:45；2 08:55-09:40/);
+  for (const key of ['courseName', 'date', 'startTime', 'endTime', 'location', 'seatNo', 'note']) {
+    assert.ok(system!.content.includes(`"${key}"`), key);
+  }
+  assert.deepEqual(user, { role: 'user', content: '高数 1月5日' });
+
+  const image = `data:image/jpeg;base64,${'A'.repeat(AI_INPUT_LIMIT + 10)}`;
+  const [imageSystem, imageUser] = examPromptMessages({ image }, context);
+  assert.equal(imageSystem!.content, system!.content);
+  assert.equal(imageSystem!.images, undefined);
+  assert.deepEqual(imageUser!.images, [image], '图片不按文字上限截断');
+  assert.doesNotMatch(imageUser!.content, /data:/, '图片数据不混进文字');
+});
+
+test('考试提示词：没有作息时注明，文字超长时截断', () => {
+  const context = { semesterStart: '2026-09-07', totalWeeks: 18, periods: [] };
+  const [system, user] = examPromptMessages({ text: 'a'.repeat(AI_INPUT_LIMIT + 123) }, context);
+  assert.match(system!.content, /节次对照：（未提供）/);
+  assert.equal(user!.content, 'a'.repeat(AI_INPUT_LIMIT));
 });
 
 test('课表提示词：带学期周数与节次对照，用户内容单独一条', () => {
