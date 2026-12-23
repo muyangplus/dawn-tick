@@ -23,6 +23,7 @@ import { lanSyncPanelCopy } from '../copy/sync-lan-panel.ts';
 import { webdavCopy } from '../copy/sync-webdav.ts';
 import { classSessionCopy } from '../copy/class-session.ts';
 import { courseManagerCopy } from '../copy/timetable-course-manager.ts';
+import { backgroundCopy } from '../copy/timetable-background.ts';
 import { overlayCopy } from '../copy/timetable-overlay.ts';
 import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
@@ -88,6 +89,7 @@ function settingsIndex(): GroupIndex[] {
       timetableSettingsCopy.showOtherWeeksLabel,
       timetableSettingsCopy.showCancelledLabel,
       overlayCopy.label,
+      backgroundCopy.label,
     ]),
     page('slots', [periodsCopy.durationLabel, periodsCopy.breakLabel, periodsCopy.presetLabel, schoolCopy.cardTitle]),
     page('widget', [

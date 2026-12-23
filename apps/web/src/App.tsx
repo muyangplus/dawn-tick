@@ -394,12 +394,13 @@ export function App() {
     <div key={view} className="dt-view-enter" data-role="view-root">
       {view === 'timetable' && (
         <TimetablePage storage={screenStorage} data={data}>
-          {({ overlay }) => (
+          {({ overlay, background }) => (
             <PageSlide scope={session.mode} date={session.mode === 'week' ? data.windowStart : viewDay}>
               {session.mode === 'week' ? (
                 <WeekView
                   data={data}
                   overlay={overlay}
+                  background={background}
                   showOtherWeeks={settings.showOtherWeeks}
                   showCancelled={settings.showCancelled}
                   compact={!isDesktop}
