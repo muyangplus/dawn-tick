@@ -71,7 +71,7 @@ powershell -File tools/verify/verify-all.ps1
 | `tools/verify/check-android-logs.mjs` | Android 的失败分支都有日志，且不泄露敏感内容 |
 | `tools/verify/check-widget-contract.mjs` | 小组件快照的字段在 TypeScript 与 Kotlin 两侧一致 |
 | `tools/verify/check-widget-layouts.mjs` | 小组件布局只用系统支持的控件 |
-| `tools/verify/check-docs.mjs` | 文档的链接、路径与索引有效 |
+| `tools/verify/check-docs.mjs` | 文档的链接、路径与索引有效，英文文档有对应的中文文档 |
 
 检查失败时按 `[FAIL]` 行给出的文件与行号修改。确需例外时，登记在脚本自带的清单里并写明原因。
 

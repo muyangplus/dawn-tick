@@ -4,6 +4,8 @@
 
 <h1 align="center">晓刻 DawnTick</h1>
 
+<p align="center">中文 · <a href="README.en.md">English</a></p>
+
 <p align="center">课表与日程提醒工具。课表导入一次，多端同步，课前准时提醒，桌面与主屏小组件随时看。</p>
 
 <p align="center">

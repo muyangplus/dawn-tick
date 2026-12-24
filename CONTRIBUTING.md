@@ -1,5 +1,7 @@
 # 贡献指南
 
+中文 · [English](CONTRIBUTING.en.md)
+
 说明提交、分支与审阅的规则。环境搭建见[开发环境](docs/development/setup.md)，代码组织见[架构](docs/design/architecture.md)。
 
 学校作息、教务系统配置与页面解析器请提交到 [`dawn-tick-presets`](https://github.com/muyangplus/dawn-tick-presets)。

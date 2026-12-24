@@ -1,5 +1,7 @@
 # 导入
 
+中文 · [English](../en/product/import.md)
+
 描述课表与考试安排的导入来源和识别规则。
 
 ## 来源
