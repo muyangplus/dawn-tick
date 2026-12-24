@@ -10,47 +10,13 @@
 
 <p align="center">
   <a href="https://github.com/muyangplus/dawn-tick/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?label=release&color=FF6B4A"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="Beta" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?include_prereleases&label=beta&color=6C5CE7"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases/tag/dev-latest"><img alt="Dev" src="https://img.shields.io/badge/dev-dev--latest-8B7CF0"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/muyangplus/dawn-tick/total?label=downloads"></a>
-</p>
-<p align="center">
   <a href="https://github.com/muyangplus/dawn-tick/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/muyangplus/dawn-tick/ci.yml?branch=dev&label=CI"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/actions/workflows/publish.yml"><img alt="Publish" src="https://img.shields.io/github/actions/workflow/status/muyangplus/dawn-tick/publish.yml?label=publish"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/muyangplus/dawn-tick?label=license"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/commits/dev"><img alt="Last commit" src="https://img.shields.io/github/last-commit/muyangplus/dawn-tick/dev?label=last%20commit"></a>
-</p>
-<p align="center">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white">
-  <img alt="Android" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Web" src="https://img.shields.io/badge/Web-browser-FF6B4A?logo=googlechrome&logoColor=white">
-</p>
-<p align="center">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
-  <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white">
-  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white">
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-000000?logo=rust&logoColor=white">
-  <img alt="Capacitor" src="https://img.shields.io/badge/Capacitor-8-119EFF?logo=capacitor&logoColor=white">
-  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local--first-003B57?logo=sqlite&logoColor=white">
-  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-%E2%89%A524-5FA04E?logo=nodedotjs&logoColor=white">
-  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-12-F69220?logo=pnpm&logoColor=white">
 </p>
 
 Local-first: there is no account and no server, and your data stays on your own devices.
 
 The app interface is currently in Chinese only. The English pages quote interface labels in Chinese with a translation next to them.
-
-## Download
-
-| Platform | How to get it |
-|---|---|
-| Windows x64 | [Latest release](https://github.com/muyangplus/dawn-tick/releases/latest): `setup.exe` is the installer, `portable.zip` is the portable version |
-| Android 7.0 or later | [Latest release](https://github.com/muyangplus/dawn-tick/releases/latest): choose `arm64` for most phones, or `arm32` for older 32-bit devices |
-| Web | Download `web.zip` and host it yourself as a static site |
-
-Beta and dev builds are listed under [all releases](https://github.com/muyangplus/dawn-tick/releases). They are updated more often and may be unstable.
 
 ## Features
 
@@ -62,30 +28,41 @@ Beta and dev builds are listed under [all releases](https://github.com/muyangplu
 - **Widgets**: a floating window on Windows and five home screen widgets on Android
 - **Data**: automatic backups, export and import, sync over WebDAV or the local network
 
-See [Features](docs/en/product/features.md) for the detailed behavior.
+## Installation
 
-## Development
+1. Open the [latest release](https://github.com/muyangplus/dawn-tick/releases/latest).
+2. Download the file for your platform. File names end with the text in the table.
+3. Follow the "How to install" column.
 
-You need Node 24 or later and pnpm.
+| Platform | Requirements | File | How to install |
+|---|---|---|---|
+| Windows, installer | x64 | `windows-x64-setup.exe` | Run the installer |
+| Windows, portable | x64 | `windows-x64-portable.zip` | Extract to its own folder and run `DawnTick.exe` |
+| Android, most phones | 7.0 or later, 64-bit | `android-arm64.apk` | Open the file on your phone and install it |
+| Android, older devices | 7.0 or later, 32-bit | `android-arm32.apk` | Open the file on your phone and install it |
+| Web | A browser | `web.zip` | Extract and host as a static site |
 
-```bash
-pnpm install
-pnpm -C apps/web dev --host 127.0.0.1
-```
-
-For Windows and Android builds, see [Development setup](docs/development/setup.md) (in Chinese).
+Beta and dev builds are listed under [all releases](https://github.com/muyangplus/dawn-tick/releases) and install the same way. They are updated more often and may be unstable. For later updates, see [App and interface](docs/en/product/app.md#updates).
 
 ## Documentation
 
 | Goal | Document |
 |---|---|
-| Find any document | [Documentation index](docs/en/README.md) |
+| Learn how features behave in detail | [Features](docs/en/product/features.md) |
 | Report a problem or suggest a feature | [Reporting a problem](CONTRIBUTING.en.md#reporting-a-problem) |
-| Contribute | [Contributing](CONTRIBUTING.en.md) |
+| Set up, run and build | [Development setup](docs/development/setup.md) (in Chinese) |
+| Contribute code | [Contributing](CONTRIBUTING.en.md) |
 | Report a security issue | [Security policy](SECURITY.en.md) |
 | See what changed in each version | [Changelog](CHANGELOG.md) (in Chinese) |
+| Find any other document | [Documentation index](docs/en/README.md) |
 
-School period times, academic system settings and page parsers are maintained in a separate repository, [`dawn-tick-presets`](https://github.com/muyangplus/dawn-tick-presets). To get your school supported, contribute there.
+## Related repositories
+
+| Repository | Responsibility |
+|---|---|
+| `dawn-tick` (this repository) | App code, documentation and releases. Takes problems and suggestions about the app |
+| [`dawn-tick-presets`](https://github.com/muyangplus/dawn-tick-presets) | School period times, academic systems, holidays and page parsers. Takes school support requests |
+| [`dawn-tick-assets`](https://github.com/muyangplus/dawn-tick-assets) | Packages downloaded by in-app updates. Generated by the release scripts and takes no changes |
 
 ## License
 
