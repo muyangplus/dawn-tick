@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="https://github.com/muyangplus/dawn-tick/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?label=release&color=FF6B4A"></a>
+  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/muyangplus/dawn-tick/total?label=downloads"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Web-6C5CE7">
   <a href="https://github.com/muyangplus/dawn-tick/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/muyangplus/dawn-tick/ci.yml?branch=dev&label=CI"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/muyangplus/dawn-tick?label=license"></a>
 </p>
