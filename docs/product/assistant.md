@@ -1,5 +1,7 @@
 # AI
 
+中文 · [English](../en/product/assistant.md)
+
 描述 AI 识别、生成日程、助手与外部服务的行为。实现方式见 [AI 与助手](../design/ai.md)。
 
 ## 配置

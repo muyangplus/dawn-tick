@@ -1,5 +1,7 @@
 # 提醒
 
+中文 · [English](../en/product/reminders.md)
+
 描述课前提醒、条目提醒、每晚预告与上课时的行为。调度方式见[提醒调度](../design/reminders.md)。
 
 ## 提醒规则
