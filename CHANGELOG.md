@@ -5,6 +5,14 @@
 
 ## [未发布]
 
+## [0.13.1] - 2026-12-25
+
+安卓版请尽快更新。从 0.9.x 或更早的版本升级到 0.10.0 至 0.13.0，或全新安装 0.7.0 至 0.13.0，会停在「临时只读」。Windows 与网页版不受影响。
+
+- 不要卸载应用或清除数据，直接覆盖安装新版，首次打开时自动恢复原有数据。应用内更新不成功时，下载安装包覆盖安装
+- 只读期间的修改没有保存，课前提醒可能没有响，恢复后请重新填写那段时间的改动
+- 数据库升级后不能再用 0.12.0 及更早的版本打开，多台设备请一起升级
+
 ### 修复
 
 - **安卓数据库打不开**：从旧版升级或全新安装后数据库升级失败，应用停在临时只读、看不到原有数据。更新后首次启动自动恢复，数据保留
@@ -651,7 +659,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.13.0...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.13.1...dev
+[0.13.1]: https://github.com/muyangplus/dawn-tick/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/muyangplus/dawn-tick/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/muyangplus/dawn-tick/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/muyangplus/dawn-tick/compare/v0.10.0...v0.11.0
