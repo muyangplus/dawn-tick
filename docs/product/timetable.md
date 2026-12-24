@@ -1,5 +1,7 @@
 # 课表
 
+中文 · [English](../en/product/timetable.md)
+
 描述学期、周视图与日视图、调课停课和假期的规则。字段定义见[数据模型](../design/data-model.md)。
 
 ## 学期与节次

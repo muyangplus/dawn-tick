@@ -4,49 +4,19 @@
 
 <h1 align="center">晓刻 DawnTick</h1>
 
+<p align="center">中文 · <a href="README.en.md">English</a></p>
+
 <p align="center">课表与日程提醒工具。课表导入一次，多端同步，课前准时提醒，桌面与主屏小组件随时看。</p>
 
 <p align="center">
   <a href="https://github.com/muyangplus/dawn-tick/releases/latest"><img alt="正式版" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?label=%E6%AD%A3%E5%BC%8F%E7%89%88&color=FF6B4A"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="测试版" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?include_prereleases&label=%E6%B5%8B%E8%AF%95%E7%89%88&color=6C5CE7"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases/tag/dev-latest"><img alt="开发版" src="https://img.shields.io/badge/%E5%BC%80%E5%8F%91%E7%89%88-dev--latest-8B7CF0"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/muyangplus/dawn-tick/total?label=%E4%B8%8B%E8%BD%BD"></a>
-</p>
-<p align="center">
+  <a href="https://github.com/muyangplus/dawn-tick/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/muyangplus/dawn-tick/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F"></a>
+  <img alt="平台" src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%7C%20Android%20%7C%20Web-6C5CE7">
   <a href="https://github.com/muyangplus/dawn-tick/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/muyangplus/dawn-tick/ci.yml?branch=dev&label=CI"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/actions/workflows/publish.yml"><img alt="发布" src="https://img.shields.io/github/actions/workflow/status/muyangplus/dawn-tick/publish.yml?label=%E5%8F%91%E5%B8%83"></a>
   <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/muyangplus/dawn-tick?label=%E8%AE%B8%E5%8F%AF%E8%AF%81"></a>
-  <a href="https://github.com/muyangplus/dawn-tick/commits/dev"><img alt="最近提交" src="https://img.shields.io/github/last-commit/muyangplus/dawn-tick/dev?label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4"></a>
-</p>
-<p align="center">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white">
-  <img alt="Android" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Web" src="https://img.shields.io/badge/Web-%E6%B5%8F%E8%A7%88%E5%99%A8-FF6B4A?logo=googlechrome&logoColor=white">
-</p>
-<p align="center">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
-  <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white">
-  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white">
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-000000?logo=rust&logoColor=white">
-  <img alt="Capacitor" src="https://img.shields.io/badge/Capacitor-8-119EFF?logo=capacitor&logoColor=white">
-  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-%E6%9C%AC%E5%9C%B0%E4%BC%98%E5%85%88-003B57?logo=sqlite&logoColor=white">
-  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-%E2%89%A524-5FA04E?logo=nodedotjs&logoColor=white">
-  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-12-F69220?logo=pnpm&logoColor=white">
 </p>
 
 本地优先，没有账号和服务端，数据保存在自己的设备上。
-
-## 下载
-
-| 平台 | 获取方式 |
-|---|---|
-| Windows x64 | [最新正式版](https://github.com/muyangplus/dawn-tick/releases/latest)：`setup.exe` 为安装版，`portable.zip` 为便携版 |
-| Android 7.0 及以上 | [最新正式版](https://github.com/muyangplus/dawn-tick/releases/latest)：多数手机选 `arm64`，32 位旧设备选 `arm32` |
-| Web | 下载 `web.zip` 后自行部署为静态站点 |
-
-测试版与开发版在[全部发布](https://github.com/muyangplus/dawn-tick/releases)中，更新更频繁，可能不稳定。
 
 ## 功能
 
@@ -58,29 +28,41 @@
 - **桌面组件**：Windows 悬浮窗与五个 Android 小组件
 - **数据**：自动备份、导出导入、WebDAV 与局域网同步
 
-详细行为见[功能行为](docs/product/features.md)。
+## 安装
 
-## 开发
+1. 打开[最新正式版](https://github.com/muyangplus/dawn-tick/releases/latest)。
+2. 按下表下载对应的文件，文件名以表中内容结尾。
+3. 按「安装方式」操作。
 
-需要 Node 24 及以上和 pnpm。
+| 平台 | 系统要求 | 文件 | 安装方式 |
+|---|---|---|---|
+| Windows，安装版 | x64 | `windows-x64-setup.exe` | 运行安装程序 |
+| Windows，便携版 | x64 | `windows-x64-portable.zip` | 解压到单独的文件夹，运行 `DawnTick.exe` |
+| Android，多数手机 | 7.0 及以上，64 位 | `android-arm64.apk` | 在手机上打开文件并安装 |
+| Android，旧设备 | 7.0 及以上，32 位 | `android-arm32.apk` | 在手机上打开文件并安装 |
+| Web | 浏览器 | `web.zip` | 解压后部署为静态站点 |
 
-```bash
-pnpm install
-pnpm -C apps/web dev --host 127.0.0.1
-```
-
-Windows 与 Android 的构建方法见[开发环境](docs/development/setup.md)。
+测试版与开发版在[全部发布](https://github.com/muyangplus/dawn-tick/releases)中，安装方法相同，更新更频繁，可能不稳定。后续更新见[应用与界面](docs/product/app.md#更新)。
 
 ## 文档
 
 | 目的 | 文档 |
 |---|---|
-| 查找全部文档 | [文档索引](docs/README.md) |
-| 参与开发 | [贡献指南](CONTRIBUTING.md) |
+| 了解功能的详细行为 | [功能行为](docs/product/features.md) |
+| 反馈问题或提建议 | [反馈问题](CONTRIBUTING.md#反馈问题) |
+| 搭建环境、启动与构建 | [开发环境](docs/development/setup.md) |
+| 提交代码 | [贡献指南](CONTRIBUTING.md) |
 | 报告安全问题 | [安全策略](SECURITY.md) |
 | 查看版本变化 | [变更日志](CHANGELOG.md) |
+| 查找其他文档 | [文档索引](docs/README.md) |
 
-学校作息、教务系统与页面解析器在独立仓库 [`dawn-tick-presets`](https://github.com/muyangplus/dawn-tick-presets) 维护。想让学校得到支持，请到那里提交。
+## 相关仓库
+
+| 仓库 | 职责 |
+|---|---|
+| `dawn-tick`（本仓库） | 应用代码、文档与发布，接收应用的问题与建议 |
+| [`dawn-tick-presets`](https://github.com/muyangplus/dawn-tick-presets) | 学校作息、教务系统、放假安排与页面解析器，接收学校适配 |
+| [`dawn-tick-assets`](https://github.com/muyangplus/dawn-tick-assets) | 供应用内更新下载的安装包，由发布脚本生成，不接收改动 |
 
 ## 许可证
 

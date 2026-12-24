@@ -2,6 +2,20 @@ name: 问题反馈
 description: 功能异常、显示错误或闪退
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        复现步骤与日志的写法见[反馈问题](https://github.com/muyangplus/dawn-tick/blob/main/CONTRIBUTING.md#反馈问题)。学校作息或教务识别有误，请提交到[预设仓库](https://github.com/muyangplus/dawn-tick-presets/issues/new/choose)。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前
+      options:
+        - label: 已更新到最新版本，问题仍然存在
+        - label: 已搜索现有 issue，没有相同的问题
+          required: true
+        - label: 已去掉文字、截图与日志中的个人信息
+          required: true
   - type: textarea
     id: what
     attributes:
@@ -16,6 +30,7 @@ body:
       placeholder: |
         1. 打开「课表」
         2. 点击……
+        3. 每次出现，或偶尔出现
     validations:
       required: true
   - type: dropdown
@@ -41,5 +56,5 @@ body:
     id: logs
     attributes:
       label: 诊断日志
-      description: 选填。在「设置 → 诊断与维护」点「查看日志」复制。发布前请确认其中没有个人信息。
+      description: 选填。在「设置 → 诊断与维护」打开「启用应用诊断日志」，复现后点「查看日志」复制。
       render: text
