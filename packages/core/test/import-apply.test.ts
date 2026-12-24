@@ -4,7 +4,8 @@ import { applyImport, previewDuplicates } from '../src/import/apply.ts';
 import { createSemester } from '../src/mutations.ts';
 import { weekView } from '../src/repository.ts';
 import type { ImportedSchedule } from '../src/import/apply.ts';
-import { START_DATE, USER_ID, createStorage, weekRange } from './kit/index.ts';
+import { ValidationError, validatedStorage } from '../src/validation.ts';
+import { START_DATE, USER_ID, createStorage, trackWrites, weekRange } from './kit/index.ts';
 
 function sample(): ImportedSchedule[] {
   return [
@@ -143,3 +144,30 @@ test('预检不把其他学期的同名课程当冲突', async () => {
   assert.equal(applied.createdSchedules, 2);
   assert.equal(applied.skippedSchedules, 0);
 });
+
+for (const [name, wrap] of [['不带校验', (inner: ReturnType<typeof createStorage>) => inner], ['带校验', validatedStorage]] as const) {
+  test(`有一条排课不对时整批不写，课程也不留下（${name}）`, async () => {
+    const { storage: base, semesterId } = await newSemester();
+    const { storage, writes } = trackWrites(base);
+    const [first, second] = sample();
+    assert.ok(first !== undefined && second !== undefined);
+    await assert.rejects(applyImport(wrap(storage), semesterId, [first, { ...second, dayOfWeek: 8 }]), ValidationError);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(await base.collection('courses').getAll(), []);
+    assert.deepEqual(await base.collection('course_schedules').getAll(), []);
+  });
+
+  test(`课程与排课各写一次，不随条数增加（${name}）`, async () => {
+    const { storage: base, semesterId } = await newSemester();
+    const { storage, writes } = trackWrites(base);
+    const incoming = Array.from({ length: 30 }, (_, index) => ({
+      ...(sample()[0] as ImportedSchedule),
+      courseName: `课程 ${index % 10}`,
+      dayOfWeek: (index % 7) + 1,
+    }));
+    const result = await applyImport(wrap(storage), semesterId, incoming);
+    assert.equal(result.createdCourses, 10);
+    assert.equal(result.createdSchedules, 30);
+    assert.deepEqual(writes, [{ store: 'courses', rows: 10 }, { store: 'course_schedules', rows: 30 }]);
+  });
+}

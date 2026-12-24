@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PERIODS,
   REMINDER_LIMIT,
+  activateSemester,
   appendTimeSlot,
   clearReschedules,
   createCourse,
@@ -22,6 +23,7 @@ import {
   setReminders,
   setSchedules,
   updateCourse,
+  updateSemester,
   updateTimeSlot,
   uuidv7,
 } from '../src/mutations.ts';
@@ -33,9 +35,27 @@ import { describeWeeks, weeksToMask } from '../src/weeks.ts';
 type Row = Record<string, unknown>;
 import { DEFAULT_SETTINGS, readSettings, writeSettings } from '../src/settings.ts';
 import { weekView } from '../src/repository.ts';
-import { ValidationError } from '../src/validation.ts';
+import { ValidationError, validatedStorage } from '../src/validation.ts';
+import { openNodeSqlite } from '../src/drivers/node-sqlite.ts';
+import { migrate } from '../src/migrate.ts';
+import { sqliteStorage } from '../src/sqlite-storage.ts';
+import type { SemesterRow } from '../src/types.ts';
 import { MemoryStorage, type Storage } from '../src/storage.ts';
-import { SEMESTER_ID, START_DATE, USER_ID, createStorage, eventRow, seedStorage, weekRange } from './kit/index.ts';
+import {
+  SEMESTER_ID,
+  START_DATE,
+  USER_ID,
+  courseRow,
+  createStorage,
+  eventRow,
+  migrations,
+  scheduleRow,
+  seedStorage,
+  semesterRow,
+  trackWrites,
+  userRow,
+  weekRange,
+} from './kit/index.ts';
 
 const FIXED = (() => {
   let counter = 0;
@@ -1048,4 +1068,224 @@ test('保存排课：没带 id 的条目不会占走别的条目按 id 指定的
   assert.equal(rows.find((row) => row['id'] === 's-1')?.['weeks_mask'], weeksToMask([1, 2, 3]));
   assert.equal(rows.find((row) => row['id'] !== 's-1')?.['weeks_mask'], weeksToMask([9, 10]));
   assert.equal((await storage.collection<Row>('events').get(String(cancel['id'])))?.['deleted_at'], null);
+});
+
+// ---------- 整批写入 ----------
+
+const NEW_PERIODS = [
+  { periodNo: 1, startTime: '09:00', endTime: '09:45', section: 'am' as const },
+  { periodNo: 2, startTime: '09:55', endTime: '10:40', section: 'am' as const },
+];
+
+/** 在当前学期 sem-1 之外再放两个学期，另有一个用户的当前学期。 */
+async function semestersFixture(): Promise<Storage> {
+  const storage = await seededStorage();
+  await storage.collection('users').put(userRow({ id: 'u2', nickname: '同学' }));
+  await storage.collection('semesters').putMany([
+    semesterRow({ id: 'sem-old', start_date: '2026-02-23', is_active: 0 }),
+    semesterRow({ id: 'sem-new', start_date: '2027-02-22', is_active: 0 }),
+    semesterRow({ id: 'sem-u2', user_id: 'u2', start_date: '2028-02-21' }),
+  ]);
+  return storage;
+}
+
+async function activeIds(storage: Storage): Promise<string[]> {
+  return (await storage.collection<SemesterRow>('semesters').getAll())
+    .filter((row) => row.deleted_at === null && row.is_active === 1)
+    .map((row) => row.id)
+    .sort();
+}
+
+for (const [name, wrap] of [['不带校验', (inner: Storage) => inner], ['带校验', validatedStorage]] as const) {
+  test(`节次表写入失败时原表不动，成功时一次写完（${name}）`, async () => {
+    const base = await seededStorage();
+    const before = await base.collection('time_slots').getAll();
+    await assert.rejects(replaceTimeSlots(wrap(trackWrites(base, ['time_slots']).storage), SEMESTER_ID, NEW_PERIODS), /写入失败/);
+    assert.deepEqual(await base.collection('time_slots').getAll(), before);
+
+    const { storage, writes } = trackWrites(base);
+    await replaceTimeSlots(wrap(storage), SEMESTER_ID, NEW_PERIODS);
+    assert.deepEqual(writes, [{ store: 'time_slots', rows: before.length + 2 }]);
+    assert.deepEqual(await slotTimes(base), [[1, '09:00', '09:45'], [2, '09:55', '10:40']]);
+  });
+
+  test(`新建学期写入失败时当前学期不变，成功时一次写完（${name}）`, async () => {
+    const base = await semestersFixture();
+    const before = await base.collection('semesters').getAll();
+    const input = { userId: USER_ID, name: '下一学期', startDate: '2027-09-06' };
+    await assert.rejects(createSemester(wrap(trackWrites(base, ['semesters']).storage), input), /写入失败/);
+    assert.deepEqual(await base.collection('semesters').getAll(), before);
+    await assert.rejects(createSemester(wrap(base), { ...input, startDate: '2027/02/30' }), ValidationError);
+    assert.deepEqual(await base.collection('semesters').getAll(), before);
+
+    const { storage, writes } = trackWrites(base);
+    const created = await createSemester(wrap(storage), input);
+    assert.deepEqual(writes.filter((item) => item.store === 'semesters'), [{ store: 'semesters', rows: 2 }]);
+    assert.deepEqual(await activeIds(base), [String(created['id']), 'sem-u2'].sort());
+  });
+
+  test(`切换当前学期：每个用户恰有一个，别的用户不动（${name}）`, async () => {
+    const base = await semestersFixture();
+    const semesters = base.collection<SemesterRow>('semesters');
+    const others = [await semesters.get('sem-old'), await semesters.get('sem-u2')];
+    const { storage, writes } = trackWrites(base);
+    await activateSemester(wrap(storage), 'sem-new');
+    assert.deepEqual(await activeIds(base), ['sem-new', 'sem-u2']);
+    assert.deepEqual(writes, [{ store: 'semesters', rows: 2 }]);
+    assert.deepEqual([await semesters.get('sem-old'), await semesters.get('sem-u2')], others);
+    const changed = await semesters.get('sem-new');
+    assert.equal(changed?.rev, 1);
+    assert.equal(changed?.dirty, 1);
+
+    writes.length = 0;
+    await activateSemester(wrap(storage), 'sem-new');
+    assert.deepEqual(writes, [], '已是当前学期时不写库');
+  });
+
+  test(`切换当前学期：写入失败、不存在或已删除时保持原样（${name}）`, async () => {
+    const base = await semestersFixture();
+    await base.collection('semesters').put(semesterRow({ id: 'sem-gone', is_active: 0, deleted_at: 1 }));
+    const before = await base.collection('semesters').getAll();
+    await assert.rejects(activateSemester(wrap(trackWrites(base, ['semesters']).storage), 'sem-new'), /写入失败/);
+    await assert.rejects(activateSemester(wrap(base), 'sem-missing'), /不存在/);
+    await assert.rejects(activateSemester(wrap(base), 'sem-gone'), /不存在/);
+    assert.deepEqual(await base.collection('semesters').getAll(), before);
+  });
+
+  test(`保存排课：有一条不对时整批不写，写入次数不随条数增加（${name}）`, async () => {
+    const base = await seededStorage();
+    const before = await base.collection('course_schedules').getAll();
+    const good = { dayOfWeek: 2, periodStart: 1, periodEnd: 2, weeks: [1, 2] };
+    await assert.rejects(setSchedules(wrap(base), 'c-1', [good, { ...good, dayOfWeek: 8 }]), ValidationError);
+    assert.deepEqual(await base.collection('course_schedules').getAll(), before);
+
+    const { storage, writes } = trackWrites(base);
+    const many = Array.from({ length: 20 }, (_, index) => ({ ...good, dayOfWeek: (index % 7) + 1, periodStart: 3 + index, periodEnd: 3 + index }));
+    await setSchedules(wrap(storage), 'c-1', many);
+    assert.deepEqual(writes, [{ store: 'course_schedules', rows: 20 }, { store: 'course_schedules', rows: 1 }], '写入新的，再删掉原来的一条');
+    const alive = (await base.collection<Row>('course_schedules').getAll()).filter((row) => row['course_id'] === 'c-1' && row['deleted_at'] === null);
+    assert.equal(alive.length, 20);
+  });
+
+  test(`删除课程与学期：写入次数不随行数增加（${name}）`, async () => {
+    const countOf = async (perCourse: number, remove: (storage: Storage) => Promise<unknown>): Promise<number> => {
+      const base = await semestersFixture();
+      for (const courseId of ['c-1', 'c-2']) {
+        const ids = Array.from({ length: perCourse }, (_, index) => `${courseId}-x${index}`);
+        await base.collection('course_schedules').putMany(ids.map((id) => scheduleRow(id, courseId, [1, 2])));
+        await base.collection('events').putMany(ids.map((id) => eventRow(`e-${id}`, 'reschedule', { ref_schedule_id: id, action: 'cancel', on_date: START_DATE })));
+        for (const id of ids) await setReminder(base, { userId: USER_ID, targetType: 'schedule', targetId: id, advanceMinutes: 10 });
+        await setReminder(base, { userId: USER_ID, targetType: 'course', targetId: courseId, advanceMinutes: 10 });
+      }
+      const { storage, writes } = trackWrites(base);
+      await remove(wrap(storage));
+      // 每张表至多写一次
+      assert.equal(new Set(writes.map((item) => item.store)).size, writes.length, JSON.stringify(writes));
+      return writes.length;
+    };
+    const dropCourse = (storage: Storage) => deleteCourse(storage, 'c-1');
+    const dropSemester = (storage: Storage) => deleteSemesterDeep(storage, SEMESTER_ID);
+    assert.equal(await countOf(1, dropCourse), 4);
+    assert.equal(await countOf(12, dropCourse), 4);
+    assert.equal(await countOf(1, dropSemester), 6);
+    assert.equal(await countOf(12, dropSemester), 6);
+  });
+
+  test(`删除当前学期：换成开学最晚的一个，写入失败时仍是原来的（${name}）`, async () => {
+    const base = await semestersFixture();
+    const before = await base.collection('semesters').getAll();
+    await assert.rejects(deleteSemesterDeep(wrap(trackWrites(base, ['semesters']).storage), SEMESTER_ID), /写入失败/);
+    assert.deepEqual(await base.collection('semesters').getAll(), before);
+
+    await deleteSemesterDeep(wrap(base), SEMESTER_ID);
+    assert.deepEqual(await activeIds(base), ['sem-new', 'sem-u2']);
+    await deleteSemesterDeep(wrap(base), 'sem-old');
+    assert.deepEqual(await activeIds(base), ['sem-new', 'sem-u2'], '删的不是当前学期时不切换');
+  });
+
+  for (const [label, bad] of [['时区不存在', { time_zone: 'Mars/X' }], ['开学日期不存在', { start_date: '2026-02-30' }]] as const) {
+    const withBad = async (isActive: 0 | 1): Promise<Storage> => {
+      const base = await seededStorage();
+      if (isActive === 1) await updateSemester(base, SEMESTER_ID, { is_active: 0 });
+      await base.collection('semesters').put(semesterRow({ id: 'sem-bad', is_active: isActive, ...bad }));
+      return base;
+    };
+
+    test(`${label}的学期可以改名、停用与重新启用（${name}）`, async () => {
+      const base = await withBad(1);
+      const semesters = base.collection<Row>('semesters');
+      await updateSemester(wrap(base), 'sem-bad', { name: '改过的名字' });
+      assert.equal((await semesters.get('sem-bad'))?.['name'], '改过的名字');
+      await activateSemester(wrap(base), SEMESTER_ID);
+      assert.deepEqual(await activeIds(base), [SEMESTER_ID]);
+      await activateSemester(wrap(base), 'sem-bad');
+      assert.deepEqual(await activeIds(base), ['sem-bad']);
+      for (const [key, value] of Object.entries(bad)) assert.equal((await semesters.get('sem-bad'))?.[key], value);
+    });
+
+    test(`当前学期${label}时可以新建学期（${name}）`, async () => {
+      const base = await withBad(1);
+      const created = await createSemester(wrap(base), { userId: USER_ID, name: '下一学期', startDate: '2027-09-06' });
+      assert.deepEqual(await activeIds(base), [String(created['id'])]);
+      assert.equal((await listTimeSlots(base, String(created['id']))).length, DEFAULT_PERIODS.length);
+    });
+
+    test(`删除当前学期后换成${label}的学期，不留下删了一半的数据（${name}）`, async () => {
+      const base = await withBad(0);
+      await setReminder(base, { userId: USER_ID, targetType: 'course', targetId: 'c-1', advanceMinutes: 10 });
+      await base.collection('events').put(eventRow('e-sem', 'todo', { semester_id: SEMESTER_ID }));
+      const report = await deleteSemesterDeep(wrap(base), SEMESTER_ID);
+      for (const [key, count] of Object.entries(report)) assert.ok(count > 0, key);
+      assert.deepEqual(await activeIds(base), ['sem-bad']);
+      assert.notEqual((await base.collection<Row>('semesters').get(SEMESTER_ID))?.['deleted_at'], null);
+      for (const store of ['courses', 'course_schedules', 'time_slots', 'events', 'reminders'] as const) {
+        const left = (await base.collection<Row>(store).getAll()).filter((row) => row['deleted_at'] === null);
+        assert.deepEqual(left, [], store);
+      }
+    });
+  }
+}
+
+test('删除课程不动别的课程的排课、提醒与停课', async () => {
+  const storage = await seededStorage();
+  await storage.collection('courses').put(courseRow('c-9', '体育'));
+  await storage.collection('course_schedules').put(scheduleRow('s-9', 'c-9', [1]));
+  await storage.collection('events').put(eventRow('e-9', 'reschedule', { ref_schedule_id: 's-9', action: 'cancel', on_date: START_DATE }));
+  const kept = await setReminder(storage, { userId: USER_ID, targetType: 'schedule', targetId: 's-9', advanceMinutes: 10 });
+  await deleteCourse(storage, 'c-1');
+  for (const [store, id] of [['courses', 'c-9'], ['course_schedules', 's-9'], ['events', 'e-9'], ['reminders', String(kept['id'])]] as const) {
+    assert.equal((await storage.collection<Row>(store).get(id))?.['deleted_at'], null, `${store} ${id}`);
+  }
+});
+
+test('SQLite：换满 40 节的节次表与切换学期各只发一条写语句', async () => {
+  const db = openNodeSqlite(':memory:');
+  await migrate(db, migrations());
+  const written: string[] = [];
+  const storage = sqliteStorage({
+    exec: (sql) => db.exec(sql),
+    all: (sql, params) => db.all(sql, params),
+    get: (sql, params) => db.get(sql, params),
+    run: (sql, params) => {
+      written.push(sql);
+      return db.run(sql, params);
+    },
+    close: () => db.close(),
+  });
+  await seedStorage(storage);
+  await storage.collection('semesters').put(semesterRow({ id: 'sem-new', is_active: 0 }));
+  const periods = Array.from({ length: 40 }, (_, index) => ({
+    periodNo: index + 1,
+    startTime: addMinutes('08:00', index * 10),
+    endTime: addMinutes('08:00', index * 10 + 10),
+    section: 'am' as const,
+  }));
+  await storage.collection('time_slots').clear();
+  await replaceTimeSlots(storage, SEMESTER_ID, periods);
+  written.length = 0;
+  await replaceTimeSlots(storage, SEMESTER_ID, periods);
+  assert.equal(written.length, 1);
+  await activateSemester(storage, 'sem-new');
+  assert.equal(written.length, 2);
+  assert.deepEqual(await activeIds(storage), ['sem-new']);
 });

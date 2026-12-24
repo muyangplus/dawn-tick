@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { updateSemester, type AppSettings, type SemesterRow, type Storage, type TimeSlotRow } from '@dawn-tick/core';
+import { activateSemester, type AppSettings, type SemesterRow, type Storage, type TimeSlotRow } from '@dawn-tick/core';
 import { useAction } from '../../lib/action.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -23,7 +23,7 @@ export interface SemestersCardProps {
 }
 
 /**
- * 学期设置卡：学期列表（切换 / 编辑 / 删除）、新建学期、课程管理与空闲时间对比。
+ * 「学期与课程」分组：学期列表（切换 / 编辑 / 删除）、新建学期、课程管理与空闲时间对比。
  *
  * 表单、编辑与删除确认都拆到 `semester-dialogs.tsx`；卡内只留列表与课程管理，
  * 学期增删改后统一 `onChanged` 让上层重读数据。
@@ -51,12 +51,7 @@ export function SemestersCard({
       ok: semestersCopy.switchedToast,
       fail: semestersCopy.switchFailed,
       task: async () => {
-        for (const semester of semesters) {
-          if (semester.is_active === 1 && semester.id !== id) {
-            await updateSemester(storage, semester.id, { is_active: 0 });
-          }
-        }
-        await updateSemester(storage, id, { is_active: 1 });
+        await activateSemester(storage, id);
         onChanged();
       },
     });

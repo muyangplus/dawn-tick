@@ -14,7 +14,7 @@
 
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 20px;
 
   /* 课表格子、角标等窄处用的小字，不带行高 */
   --text-4xs: 9px;
@@ -33,9 +33,9 @@
   --text-2xl: 32px;
   --text-2xl--line-height: 40px;
 
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.10);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.16);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px -8px rgb(0 0 0 / 0.10);
+  --shadow-md: 0 2px 4px rgb(0 0 0 / 0.05), 0 12px 28px -8px rgb(0 0 0 / 0.16);
+  --shadow-lg: 0 4px 8px rgb(0 0 0 / 0.06), 0 24px 56px -12px rgb(0 0 0 / 0.26);
 
   --breakpoint-tablet: 768px;
   --breakpoint-desktop: 1024px;
@@ -79,25 +79,32 @@
     --dt-surface-muted: #fffbf9;
     --dt-selected: #ffede9;
     --dt-border: #f0e4dc;
-    --dt-border-strong: #9a8b84;
+    --dt-border-strong: #968f8a;
     --dt-text: #1f1b24;
     --dt-muted: #6b6475;
     --dt-primary: #ff6b4a;
     --dt-on-primary: #111111;
-    --dt-primary-strong: #b13a1c;
+    --dt-primary-strong: #b94e36;
     --dt-accent: #6c5ce7;
-    --dt-accent-strong: #4a37c9;
+    --dt-accent-strong: #6c5ce7;
     --dt-success: #2ed573;
-    --dt-success-strong: #0f7a41;
+    --dt-success-strong: #1c8045;
     --dt-warning: #ffb020;
-    --dt-warning-strong: #8a5600;
+    --dt-warning-strong: #936512;
     --dt-danger: #ff4757;
-    --dt-danger-strong: #b3121f;
+    --dt-danger-strong: #cc3946;
     --dt-info: #4d96ff;
-    --dt-info-strong: #0a53c0;
+    --dt-info-strong: #3a71bf;
     --dt-overlay: rgba(0, 0, 0, 0.36);
+    --dt-glow-primary: #fff7f2;
+    --dt-glow-accent: #fff7f2;
+    --dt-hero-from: #ffede9;
+    --dt-hero-to: #ffede9;
+    --dt-on-hero: #1f1b24;
+    --dt-hero-muted: #6b6475;
+    --dt-hero-accent: #b44c35;
     --dt-course-0: #ff6b4a;
-    --dt-course-0-tint: #fffaf7;
+    --dt-course-0-tint: #ffe4de;
   }
 
   :root[data-theme='dark'] {
@@ -152,6 +159,143 @@
 
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 原生勾选框与 Checkbox 组件同一外观 */
+  input[type='checkbox'] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--dt-border-strong);
+    border-radius: 30%;
+    background: var(--dt-surface);
+    cursor: pointer;
+  }
+
+  input[type='checkbox']::before {
+    content: '';
+    width: 0.7em;
+    height: 0.7em;
+    font-size: 16px;
+    background: var(--dt-on-primary);
+    clip-path: polygon(14% 47%, 4% 58%, 39% 90%, 96% 21%, 85% 11%, 38% 68%);
+    opacity: 0;
+    transform: scale(0.4);
+  }
+
+  input[type='checkbox']:checked {
+    border-color: var(--dt-primary);
+    background: var(--dt-primary);
+  }
+
+  input[type='checkbox']:checked::before {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  input[type='checkbox']:focus-visible {
+    outline: 2px solid var(--dt-primary-strong);
+    outline-offset: 2px;
+  }
+
+  input[type='checkbox']:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  /* 高对比度模式会去掉背景色，交还系统样式 */
+  @media (forced-colors: active) {
+    input[type='checkbox'] {
+      appearance: auto;
+    }
+  }
+
+  ::-webkit-calendar-picker-indicator {
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    opacity: 0.6;
+    cursor: pointer;
+  }
+
+  ::-webkit-calendar-picker-indicator:hover {
+    background: var(--dt-surface-muted);
+    opacity: 1;
+  }
+}
+
+/* 界面风格：soft 用不透明底色配浅阴影，glass 用渐变背景配半透明底色。根节点按设置写 data-ui-style */
+@layer components {
+  /* 内容卡片。边框平时透明，高对比度模式下由系统显示 */
+  .dt-surface {
+    border: 1px solid transparent;
+    background-color: var(--dt-surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* 顶栏：与页面同底，不画分隔线 */
+  .dt-bar {
+    background-color: var(--dt-bg);
+  }
+
+  /* 侧栏与底栏 */
+  .dt-rail {
+    background-color: var(--dt-surface);
+  }
+
+  .dt-hero {
+    background: linear-gradient(120deg, var(--dt-hero-from), var(--dt-hero-to));
+    color: var(--dt-on-hero);
+  }
+
+  .dt-hero-muted {
+    color: var(--dt-hero-muted);
+  }
+
+  .dt-hero-accent {
+    color: var(--dt-hero-accent);
+  }
+
+  .dt-progress {
+    overflow: hidden;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--dt-hero-accent) 22%, transparent);
+  }
+
+  .dt-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--dt-hero-accent);
+  }
+
+  :root[data-ui-style='glass'] .dt-backdrop {
+    background-image:
+      radial-gradient(110% 55% at 100% 0, var(--dt-glow-primary), transparent),
+      radial-gradient(90% 55% at 0 38%, var(--dt-glow-accent), transparent);
+  }
+
+  /* 背景是平滑渐变，卡片只需半透明，不必逐张做背景模糊 */
+  :root[data-ui-style='glass'] .dt-surface {
+    border-color: color-mix(in srgb, var(--dt-surface) 85%, transparent);
+    background-color: color-mix(in srgb, var(--dt-surface) 72%, transparent);
+  }
+
+  :root[data-ui-style='glass'] .dt-bar {
+    background-color: transparent;
+  }
+
+  :root[data-ui-style='glass'] .dt-rail {
+    background-color: color-mix(in srgb, var(--dt-surface) 72%, transparent);
+  }
+
+  /* 底栏盖在滚动内容上，需要模糊 */
+  :root[data-ui-style='glass'] .dt-rail-floating {
+    background-color: color-mix(in srgb, var(--dt-surface) 86%, transparent);
+    backdrop-filter: blur(16px);
   }
 }
 
@@ -433,16 +577,33 @@
     to { transform: rotate(360deg); }
   }
 
+  @keyframes dt-fade-out {
+    to { opacity: 0; }
+  }
+
+  @keyframes dt-pop-out {
+    to { opacity: 0; transform: translate(-50%, -50%) scale(0.97); }
+  }
+
   .dt-overlay[data-state='open'] {
     animation: dt-fade-in 150ms ease-out;
   }
 
-  .dt-panel[data-state='open'] {
-    animation: dt-pop-in 170ms cubic-bezier(0.22, 1, 0.36, 1);
+  .dt-overlay[data-state='closed'] {
+    animation: dt-fade-out 120ms ease-in forwards;
   }
 
-  .dt-sheet[data-state='open'] {
-    animation: dt-rise-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  .dt-panel[data-state='closed'] {
+    animation: dt-pop-out 120ms ease-in forwards;
+  }
+
+  /* 抽屉的滑入滑出由 vaul 提供，这里只缩短时长；:where 让停用规则仍能压过它 */
+  :where(.dt-sheet, [data-vaul-overlay]) {
+    animation-duration: 220ms !important;
+  }
+
+  .dt-panel[data-state='open'] {
+    animation: dt-pop-in 170ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dt-view-enter {
@@ -523,11 +684,6 @@
     to { opacity: 1; transform: translateY(0); }
   }
 
-  @keyframes dt-sheet-in {
-    from { opacity: 0; transform: translateY(10px) scale(0.985); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
-
   @keyframes dt-toast-in {
     from { opacity: 0; transform: translateY(-8px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -547,11 +703,6 @@
     to { opacity: 1; transform: scale(1); }
   }
 
-  /* 抽屉：底部面板上浮 + 轻微缩放；比原有 rise 多一档 scale */
-  .dt-sheet[data-state='open'] {
-    animation: dt-sheet-in var(--dt-motion-slow) var(--dt-motion-ease);
-  }
-
   .dt-panel {
     transform-origin: center;
   }
@@ -568,35 +719,34 @@
   }
 
   .dt-btn-motion:active:not(:disabled) {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
 
-  /* 卡片：只抬升 1px + 加深阴影，仍用主题阴影令牌 */
-  .dt-card-motion {
-    box-shadow: var(--shadow-sm);
+  /* 可点的卡片行 */
+  .dt-press {
+    transition: transform var(--dt-motion-fast) var(--dt-motion-ease);
+  }
+
+  .dt-press:active {
+    transform: scale(0.985);
+  }
+
+  input[type='checkbox'],
+  input[type='checkbox']::before {
     transition:
-      transform var(--dt-motion-base) var(--dt-motion-ease),
-      box-shadow var(--dt-motion-base) var(--dt-motion-ease);
+      background-color var(--dt-motion-fast) ease-out,
+      border-color var(--dt-motion-fast) ease-out,
+      opacity var(--dt-motion-fast) ease-out,
+      transform var(--dt-motion-base) var(--dt-motion-ease);
   }
 
-  @media (hover: hover) {
-    .dt-card-motion:hover {
-      transform: translateY(-1px);
-      box-shadow: var(--shadow-md);
-    }
-
-    .dt-btn-motion:hover:not(:disabled) {
-      transform: translateY(-1px);
-    }
-
-    .dt-btn-motion:active:not(:disabled) {
-      transform: translateY(0) scale(0.98);
-    }
+  input[type='checkbox']:active {
+    transform: scale(0.88);
   }
 
   /* 设置 / 设备页卡片列表依次淡入，最多影响前 6 项，延迟合计 ≤100ms */
   .dt-stagger > * {
-    /* 用 backwards 而不是 both：动画结束后释放 transform，卡片的 hover 抬升才生效 */
+    /* 用 backwards 而不是 both：动画结束后释放 transform */
     animation: dt-card-in var(--dt-motion-base) var(--dt-motion-ease) backwards;
   }
 
@@ -650,31 +800,37 @@
     color: var(--dt-primary-strong);
   }
 
-  /* 底栏选中项顶部指示条：只做 scaleX / opacity，不参与布局 */
-  .dt-nav-bottom {
+  .dt-segmented {
+    --dt-segment-index: 0;
     position: relative;
+    display: inline-grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
   }
 
-  .dt-nav-bottom::after {
+  .dt-segmented:has(> :nth-child(2)[data-state='active']) { --dt-segment-index: 1; }
+  .dt-segmented:has(> :nth-child(3)[data-state='active']) { --dt-segment-index: 2; }
+  .dt-segmented:has(> :nth-child(4)[data-state='active']) { --dt-segment-index: 3; }
+  .dt-segmented:has(> :nth-child(5)[data-state='active']) { --dt-segment-index: 4; }
+
+  .dt-segmented::before {
     content: '';
     position: absolute;
-    top: 2px;
-    left: 50%;
-    width: 28px;
-    height: 3px;
+    inset: 2px auto 2px 2px;
+    width: calc((100% - 4px) / var(--dt-segment-count));
     border-radius: 999px;
-    background: currentColor;
-    opacity: 0;
-    transform: translateX(-50%) scaleX(0.4);
-    transition:
-      opacity var(--dt-motion-fast) ease-out,
-      transform var(--dt-motion-fast) var(--dt-motion-ease);
-    pointer-events: none;
+    background: var(--dt-surface);
+    box-shadow: var(--shadow-sm);
+    transform: translateX(calc(var(--dt-segment-index) * 100%));
   }
 
-  .dt-nav-bottom[aria-current='true']::after {
-    opacity: 1;
-    transform: translateX(-50%) scaleX(1);
+  /* 选中滑块：底栏指示条与分段按钮共用，位置写在 transform 上 */
+  .dt-slider,
+  .dt-segmented::before {
+    transition:
+      opacity var(--dt-motion-fast) ease-out,
+      transform var(--dt-motion-slow) var(--dt-motion-ease);
+    pointer-events: none;
   }
 
   /* 开关 / 勾选 / 下拉 / toast / 空态 / 加载页 */
@@ -683,7 +839,9 @@
   }
 
   .dt-switch-thumb {
-    transition: transform var(--dt-motion-fast) var(--dt-motion-ease);
+    transition:
+      background-color var(--dt-motion-fast) ease-out,
+      transform var(--dt-motion-fast) var(--dt-motion-ease);
   }
 
   .dt-check-icon {
@@ -742,17 +900,17 @@
     }
   }
 
-  /* 停用 / 减少动态时也不做位移式 hover，避免「瞬间跳到新位置」 */
-  [data-motion='off'] .dt-card-motion:hover,
-  [data-motion='off'] .dt-btn-motion:hover,
-  [data-motion='off'] .dt-btn-motion:active {
+  /* 停用 / 减少动态时也不做按下缩放 */
+  [data-motion='off'] .dt-press:active,
+  [data-motion='off'] .dt-btn-motion:active,
+  [data-motion='off'] input[type='checkbox']:active {
     transform: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    [data-motion='system'] .dt-card-motion:hover,
-    [data-motion='system'] .dt-btn-motion:hover,
-    [data-motion='system'] .dt-btn-motion:active {
+    [data-motion='system'] .dt-press:active,
+    [data-motion='system'] .dt-btn-motion:active,
+    [data-motion='system'] input[type='checkbox']:active {
       transform: none;
     }
   }

@@ -9,23 +9,12 @@ import type {
 } from '@dawn-tick/core';
 import { PRESETS } from '../design/tokens.ts';
 import { settingsSummaryCopy } from '../copy/settings-page.ts';
+import type { DeviceGroupSummaries } from './devices-group-summaries.ts';
+import type { SettingsGroupId } from './settings-groups.ts';
 import { aiSummary, type AiMissing } from '../lib/ai-setup.ts';
 
-/** 设置页的分组 id：顺序与分组清单一致，摘要按同一份 id 返回。 */
-export const SETTINGS_GROUP_IDS = [
-  'semesters',
-  'reminders',
-  'appearance',
-  'timetable',
-  'slots',
-  'widget',
-  'time',
-  'ai',
-] as const;
-
-export type SettingsGroupId = (typeof SETTINGS_GROUP_IDS)[number];
-
-export type SettingsGroupSummaries = Record<SettingsGroupId, string>;
+/** 偏好类分组的摘要；存储、同步与更新等分组的在 `devices-group-summaries.ts`。 */
+export type SettingsGroupSummaries = Record<Exclude<SettingsGroupId, keyof DeviceGroupSummaries>, string>;
 
 export interface SettingsSummaryInput {
   settings: AppSettings;

@@ -1,7 +1,7 @@
 import type { ExpandDayKind, ExpandTimeSlot, Occurrence } from './expand.ts';
 import { applyQuietHours, type QuietHours } from './quiet-hours.ts';
 import { expandEventDates } from './event-dates.ts';
-import { expandRepeats, isDoneOn, isRepeating } from './event-repeats.ts';
+import { expandRepeats, isDateRepeat, isDoneOn, isRepeating, repeatDateAt } from './event-repeats.ts';
 import { DEFAULT_TIME_ZONE, dateWallClockToEpoch, formatDate, formatTime } from './time.ts';
 import type { EventRow, ReminderRow, ReminderTargetType, SemesterRow } from './types.ts';
 
@@ -58,12 +58,19 @@ function active(reminder: ReminderRow): boolean {
   return reminder.enabled === 1 && reminder.deleted_at === null;
 }
 
-function findRules(
-  reminders: readonly ReminderRow[],
-  targetType: ReminderTargetType,
-  targetId: string,
-): ReminderRow[] {
-  return reminders.filter((row) => active(row) && row.target_type === targetType && row.target_id === targetId);
+type RuleLookup = (targetType: ReminderTargetType, targetId: string) => readonly ReminderRow[];
+
+/** 按目标分组的生效提醒：课次多时不必每次扫一遍全部提醒。 */
+function ruleLookup(reminders: readonly ReminderRow[]): RuleLookup {
+  const byTarget = new Map<string, ReminderRow[]>();
+  for (const row of reminders) {
+    if (!active(row)) continue;
+    const key = `${row.target_type}|${row.target_id}`;
+    const rules = byTarget.get(key);
+    if (rules === undefined) byTarget.set(key, [row]);
+    else rules.push(row);
+  }
+  return (targetType, targetId) => byTarget.get(`${targetType}|${targetId}`) ?? [];
 }
 
 function holidayDates(dayKinds: readonly ExpandDayKind[]): Set<string> {
@@ -101,7 +108,7 @@ function toOccurrence(
 
 /**
  * 条目的各次开始时刻。实验按「自定义时间 → 起始节次 → 存下的开始时刻」取钟点，再按周次逐次展开；
- * 重复的作业逐周展开；其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
+ * 重复的作业逐周展开，重复的日程逐日期展开；其余类型只有一次，作业/待办没有开始时刻时以截止时刻为准。
  */
 export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semester' | 'timeSlots'>, timeZone: string): number[] {
   const single = event.start_at ?? event.due_at;
@@ -114,7 +121,7 @@ export function eventAnchors(event: EventRow, input: Pick<ReminderInput, 'semest
       return expandEventDates(event, input.semester).map((date) => dateWallClockToEpoch(date, clock, timeZone));
     }
   }
-  if (isRepeating(event) && input.semester !== undefined) {
+  if (isDateRepeat(event) || (isRepeating(event) && input.semester !== undefined)) {
     return expandRepeats([event], input.semester, timeZone).flatMap((row) => row.start_at ?? row.due_at ?? []);
   }
   return single === null ? [] : [single];
@@ -152,11 +159,12 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
     for (const item of byTrigger.values()) out.push(withDate(item));
   };
 
+  const findRules = ruleLookup(input.reminders);
   for (const occurrence of input.occurrences) {
     if (occurrence.cancelled) continue;
-    const own = findRules(input.reminders, 'schedule', occurrence.scheduleId);
+    const own = findRules('schedule', occurrence.scheduleId);
     const source: ReminderOccurrence['source'] = own.length > 0 ? 'schedule' : 'course';
-    const rules = own.length > 0 ? own : findRules(input.reminders, 'course', occurrence.courseId);
+    const rules = own.length > 0 ? own : findRules('course', occurrence.courseId);
     const detail = [occurrence.room, `第 ${occurrence.periodStart} 节`]
       .filter((part) => part !== null && part.length > 0)
       .join(' · ');
@@ -169,12 +177,13 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
   for (const event of input.events) {
     if (event.deleted_at !== null) continue;
     if (!REMINDABLE_EVENT_TYPES.has(event.type)) continue;
-    const rules = findRules(input.reminders, 'event', event.id);
+    const rules = findRules('event', event.id);
     if (rules.length === 0) continue;
     const detail = event.location ?? EVENT_DETAIL[event.type] ?? '日程';
     const anchors = eventAnchors(event, input, timeZone);
     for (const anchor of anchors) {
-      const date = !isRepeating(event) && event.on_date !== null ? event.on_date : formatDate(anchor, timeZone);
+      const date =
+        !isRepeating(event) && event.on_date !== null ? event.on_date : repeatDateAt(event, anchor, input.semester, timeZone);
       if (isRepeating(event) && isDoneOn(event, date, input.semester)) continue;
       place(
         rules.filter((rule) => rule.skip_holidays !== 1 || !holidays.has(date)),

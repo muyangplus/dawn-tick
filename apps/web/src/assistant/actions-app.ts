@@ -9,6 +9,7 @@ import {
   LOG_LEVELS,
   MOTION_MODES,
   THEME_PRESETS,
+  UI_STYLES,
   TODO_SORTS,
   VIEW_DAY_OPTIONS,
   WAL_MODES,
@@ -30,8 +31,9 @@ import {
   type AppSettings,
   type QuietHours,
 } from '@dawn-tick/core';
-import { SETTINGS_GROUP_IDS } from '../screens/settings-group-summaries.ts';
-import { DEVICES_GROUP_IDS, type AssistantContext, type AssistantLanScope, type AssistantNavTarget } from './host.ts';
+import type { ApplyMode } from '../webdav.ts';
+import { SETTINGS_GROUP_IDS } from '../screens/settings-groups.ts';
+import type { AssistantContext, AssistantLanScope, AssistantNavTarget } from './host.ts';
 
 // ---- 设置 ----
 
@@ -59,6 +61,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   hideWeekends: bool('课表隐藏周六周日'),
   theme: choice('明暗：light 浅色 / dark 深色 / system 跟随系统', ['light', 'dark', 'system']),
   themePreset: choice('配色方案', THEME_PRESETS),
+  uiStyle: choice('界面风格：soft 柔和卡片 / glass 渐变玻璃', UI_STYLES),
   fontSize: choice('字号：standard 标准 / large 较大 / xlarge 特大', FONT_SIZE_MODES),
   motion: choice('界面动效：system 跟随系统 / full 始终播放 / off 关闭', MOTION_MODES),
   widgetBackground: choice('小组件背景', WIDGET_BACKGROUNDS),
@@ -73,6 +76,8 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   },
   nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
   nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
+  nightlyAlarm: bool('每晚预告的通知上给出「设闹钟」，点一下按第一节课设系统闹钟（安卓，需开启每晚预告）'),
+  nightlyAlarmMinutes: { description: '闹钟比第一节课提前的分钟数（0-240）', schema: { type: 'integer', minimum: 0, maximum: 240 } },
   classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
   classProgress: bool('上课时显示进度通知（安卓）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
@@ -84,7 +89,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   autoDownloadUpdate: bool('自动下载更新：Windows 安装版，安卓只在 Wi-Fi 下'),
   releaseNotesOnUpdate: bool('更新后弹出新版本内容'),
   downloadSource: choice('更新下载源', DOWNLOAD_SOURCE_CHOICES),
-  todoSort: choice('待办排序：start 按开始时间 / type 按类型', TODO_SORTS),
+  todoSort: choice('待办排序：start 按开始时间 / type 按类型 / priority 按优先级', TODO_SORTS),
   devFeatures: bool('开发者特性'),
   logEnabled: bool('写诊断日志文件'),
   logLevel: choice('日志级别', LOG_LEVELS),
@@ -303,7 +308,7 @@ export const restoreSnapshotAction = defineAction<AssistantContext, string>({
 // ---- 同步 ----
 
 function requireDav(context: AssistantContext): void {
-  if (!context.host.webdavConfigured()) throw new AiArgError('还没有配置 WebDAV，先在 设备与同步 → WebDAV 填好地址与密码');
+  if (!context.host.webdavConfigured()) throw new AiArgError('还没有配置 WebDAV，先在 设置 → WebDAV 填好地址与密码');
 }
 
 export const webdavUploadAction = defineAction<AssistantContext, null>({
@@ -319,18 +324,23 @@ export const webdavUploadAction = defineAction<AssistantContext, null>({
   run: (_params, context) => context.host.webdavUpload(),
 });
 
-const DOWNLOAD_MODES = ['all', 'settings'] as const;
+const DOWNLOAD_MODES = ['merge', 'all', 'settings'] as const satisfies readonly ApplyMode[];
+const DOWNLOAD_PREVIEW: Record<ApplyMode, string> = {
+  merge: '从 WebDAV 下载并按修改时间合并，远端已删除的也会删除，不改设置',
+  all: '从 WebDAV 下载并覆盖本机全部数据',
+  settings: '从 WebDAV 下载并只应用设置',
+};
 
-export const webdavDownloadAction = defineAction<AssistantContext, 'all' | 'settings'>({
+export const webdavDownloadAction = defineAction<AssistantContext, ApplyMode>({
   name: 'webdav_download',
-  description: '从 WebDAV 下载最新同步包：all 覆盖本机全部数据（高危）/ settings 只应用设置与预设',
-  parameters: objectSchema({ mode: schema.enumOf('应用范围，默认 all', DOWNLOAD_MODES) }),
+  description: '从 WebDAV 下载最新同步包：merge 按修改时间合并，不改设置 / all 覆盖本机全部数据（高危）/ settings 只应用设置与预设',
+  parameters: objectSchema({ mode: schema.enumOf('应用方式，默认 merge；用户明确要覆盖本机时才用 all', DOWNLOAD_MODES) }),
   risk: 'danger',
   parse(args, context) {
     requireDav(context);
-    return optEnum(args, 'mode', DOWNLOAD_MODES) ?? 'all';
+    return optEnum(args, 'mode', DOWNLOAD_MODES) ?? 'merge';
   },
-  preview: (mode) => (mode === 'all' ? '从 WebDAV 下载并覆盖本机全部数据' : '从 WebDAV 下载并只应用设置'),
+  preview: (mode) => DOWNLOAD_PREVIEW[mode],
   run: (mode, context) => context.host.webdavDownload(mode),
 });
 
@@ -365,7 +375,7 @@ export const lanSyncAction = defineAction<AssistantContext, { device: { id: stri
   risk: 'write',
   async parse(args, context) {
     const devices = await context.host.lanDevices();
-    if (devices.length === 0) throw new AiArgError('没有已配对的设备，配对要在 设备与同步 → 局域网同步 里操作');
+    if (devices.length === 0) throw new AiArgError('没有已配对的设备，配对要在 设置 → 局域网同步 里操作');
     const id = args['deviceId'] === undefined || args['deviceId'] === null ? undefined : reqString(args, 'deviceId');
     const device = id === undefined ? (devices.length === 1 ? devices[0] : undefined) : devices.find((item) => item.id === id);
     if (device === undefined) throw new AiArgError(id === undefined ? '有多台已配对设备，要给出 deviceId' : `找不到设备 ${id}`);
@@ -395,16 +405,16 @@ export const checkUpdateAction = defineAction<AssistantContext, null>({
 
 // ---- 界面 ----
 
-const PAGES = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
+const PAGES = ['timetable', 'schedule', 'settings', 'help'] as const;
 
 export const openPageAction = defineAction<AssistantContext, AssistantNavTarget>({
   name: 'open_page',
   description:
-    '打开某个页面：timetable 课表 / schedule 日程 / settings 设置 / devices 设备与同步 / help 帮助；settings 与 devices 可带 group 直接打开分组',
+    '打开某个页面：timetable 课表 / schedule 日程 / settings 设置 / help 帮助；settings 可带 group 直接打开分组',
   parameters: objectSchema(
     {
       page: schema.enumOf('页面', PAGES),
-      group: schema.string(`分组。settings：${SETTINGS_GROUP_IDS.join(' / ')}；devices：${DEVICES_GROUP_IDS.join(' / ')}`),
+      group: schema.string(`设置里的分组：${SETTINGS_GROUP_IDS.join(' / ')}`),
     },
     ['page'],
   ),
@@ -412,7 +422,6 @@ export const openPageAction = defineAction<AssistantContext, AssistantNavTarget>
   parse(args) {
     const page = reqEnum(args, 'page', PAGES);
     if (page === 'settings') return { kind: 'settings', group: optEnum(args, 'group', SETTINGS_GROUP_IDS) ?? null };
-    if (page === 'devices') return { kind: 'devices', group: optEnum(args, 'group', DEVICES_GROUP_IDS) ?? null };
     return { kind: 'page', page };
   },
   preview: () => '',

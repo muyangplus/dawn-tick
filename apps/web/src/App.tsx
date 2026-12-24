@@ -21,6 +21,8 @@ import { ShortcutsDialog } from './components/shortcuts-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
 import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
+import { NextSemesterBar } from './components/next-semester-bar.tsx';
+import { PageSlide } from './components/page-slide.tsx';
 import { PendingRestartBar } from './components/pending-restart-bar.tsx';
 import { ExternalLinkConfirm } from './components/ui/external-link.tsx';
 import { ConfirmDialogHost } from './components/ui/confirm-dialog.tsx';
@@ -39,16 +41,20 @@ import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
 import { ScheduleView } from './screens/schedule-view.tsx';
 import { TodayView } from './screens/today-view.tsx';
 import { TodoForm } from './screens/todo-form.tsx';
+import { TimetablePage } from './screens/timetable/timetable-page.tsx';
 import { WeekView } from './screens/week-view.tsx';
 import { storageStatusLabel } from './storage-config.ts';
 import { formatWindowRange } from './app/lesson-cell.ts';
 import { NoticeDialog, RemoteNewerDialog, UpdateDialog } from './components/app-dialogs.tsx';
 import { ReleaseNotesDialog } from './components/update/release-notes-dialog.tsx';
 import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirstRun } from './components/app-screens.tsx';
-import { AssistantPanel, DevicesView, HelpView, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
+import { AssistantPanel, HelpView, ImportDialog, Onboarding, SettingsView, preloadViews } from './app/lazy-views.tsx';
 import { useAppSession } from './app/use-app-session.ts';
+import { useCalendarFeeds } from './app/use-calendar-feeds.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
+import { useTrayTooltip } from './app/use-tray-tooltip.ts';
+import { useWidgetTodos } from './app/use-widget-todos.ts';
 import { hasClassMode } from './lib/capabilities.ts';
 import { useUpdateBadge } from './lib/update-badge.ts';
 import { fail } from './copy/common.ts';
@@ -57,9 +63,10 @@ import { updateNoticeCopy } from './copy/update-notice.ts';
 import { useUpdateResume } from './app/use-auto-update.ts';
 import { useTimetableActions } from './app/use-timetable-actions.ts';
 import { useRecoveryActions } from './app/use-recovery.ts';
-import type { HelpTarget } from './help/help-content.ts';
 import './styles.css';
 import { appShellCopy } from './copy/app-shell.ts';
+import { transferCopy } from './copy/backup-transfer.ts';
+import { courseManagerCopy } from './copy/timetable-course-manager.ts';
 import type { AssistantNavTarget } from './assistant/host.ts';
 import { featureVisible } from './channel.ts';
 
@@ -81,28 +88,28 @@ export function App() {
   const session = useAppSession();
   const { storage, settings, data } = session;
   const [view, setView] = useState<NavId>('timetable');
-  /** 帮助页「去设置」：切页后把目标分组交给设置/设备页打开（nonce 保证重复点同一目标也生效） */
-  const [groupJump, setGroupJump] = useState<({ page: 'settings' | 'devices' } & GroupOpenRequest) | null>(null);
+  /** 帮助页「去设置」：切页后把目标分组交给设置页打开（nonce 保证重复点同一目标也生效） */
+  const [groupJump, setGroupJump] = useState<GroupOpenRequest | null>(null);
   const groupJumpSeq = useRef(0);
   const openSetting = (target: SettingTarget): void => {
     groupJumpSeq.current += 1;
-    setGroupJump({ page: target.page, id: target.group, nonce: groupJumpSeq.current, setting: target.setting });
-    setView(target.page);
+    setGroupJump({ id: target.group, nonce: groupJumpSeq.current, setting: target.setting });
+    setView('settings');
   };
-  const openHelpTarget = ({ page, group }: HelpTarget): void => openSetting({ page, group });
   /** 界面上的「查看帮助」：切到帮助页并展开对应条目（nonce 保证重复点同一条目也重新定位） */
   const [helpFocus, setHelpFocus] = useState<{ id: string; nonce: number } | null>(null);
-  /** 帮助页从哪来：Esc / 返回键回到那一页（设置、设备页还回到原来的分组） */
+  /** 帮助页从哪来：Esc / 返回键回到那一页（设置页还回到原来的分组） */
   const [helpReturn, setHelpReturn] = useState<{ page: NavId; group: string | null } | null>(null);
   const enterHelp = (): void => {
     if (view !== 'help') {
-      setHelpReturn({ page: view, group: view === 'settings' || view === 'devices' ? openGroupOf(view) : null });
+      setHelpReturn({ page: view, group: view === 'settings' ? openGroupOf(view) : null });
     }
     setView('help');
   };
   const openPage = useRef<(page: NavId) => void>(setView);
   openPage.current = (page) => (page === 'help' ? enterHelp() : setView(page));
   const openHelpEntry = (entryId: string): void => {
+    actions.closeImport();
     groupJumpSeq.current += 1;
     setHelpFocus({ id: entryId, nonce: groupJumpSeq.current });
     enterHelp();
@@ -112,9 +119,9 @@ export function App() {
   const navigateForAssistant = (target: AssistantNavTarget): void => {
     if (target.kind === 'page') {
       setView(target.page);
-    } else if (target.kind === 'settings' || target.kind === 'devices') {
+    } else if (target.kind === 'settings') {
       if (target.group === null) setView(target.kind);
-      else openHelpTarget({ page: target.kind, group: target.group, label: '' });
+      else openSetting({ group: target.group });
     } else {
       setView('timetable');
       if (target.mode === 'day') {
@@ -128,8 +135,11 @@ export function App() {
   };
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   useClassSessions(data, settings, session.fallback);
+  useTrayTooltip(data);
+  useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, data?.timeZone ?? settings.timeZone, session.refresh);
+  useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
-  const navBadges = useUpdateBadge() === null ? {} : { devices: updateNoticeCopy.badge };
+  const navBadges = useUpdateBadge() === null ? {} : { settings: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
   /** 恢复入口（错误页、首次回退页、回退警告条）的「打开日志」：直接看日志，不落文件 */
   const [logDialogOpen, setLogDialogOpen] = useState(false);
@@ -137,14 +147,14 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const breakpoint = useBreakpoint();
   const isDesktop = breakpoint === 'desktop';
-  /** 通用扫一扫：打开相机、结果面板与「扫到配对信息后跳设备页」的跨页状态 */
+  /** 通用扫一扫：打开相机、结果面板与「扫到配对信息后跳到局域网同步」的跨页状态 */
   const [scanOpen, setScanOpen] = useState(false);
   const [pendingPair, setPendingPair] = useState<ScannedPairRequest | null>(null);
   const pairRequestId = useRef(0);
   /** 高频短表单的容器：与底部导航同口径，非桌面（手机/平板）用底部 Sheet，桌面仍是居中 Dialog */
   const formContainer: FormContainer = isDesktop ? 'dialog' : 'sheet';
   /** 设置类页面没有要添加的内容，不显示「＋」 */
-  const showFab = !isDesktop && view !== 'settings' && view !== 'devices';
+  const showFab = !isDesktop && view !== 'settings';
   /** ≥1440 才把课程详情并排成第三栏；1024–1439 用右侧覆盖层，避免把课表列宽压到不可读 */
   const wideEnoughForSidePanel = useMediaQuery('(min-width: 1440px)');
   /** 课表页的日模式：←/→ 翻一天，顶部换日期翻页 */
@@ -154,7 +164,7 @@ export function App() {
 
   useEffect(() => {
     // 帮助页「去设置」只对这一次停留生效：离开那一页才清掉，目标页首次打开要先加载代码，不能提前清
-    setGroupJump((current) => (current !== null && current.page === view ? current : null));
+    setGroupJump((current) => (view === 'settings' ? current : null));
     // 离开帮助页后清掉定位：再从导航进帮助页时不自动展开
     if (view !== 'help') {
       setHelpFocus(null);
@@ -181,11 +191,15 @@ export function App() {
       ) {
         return;
       }
+      // 标签页、单选组等控件已经用掉的方向键不再当快捷键
+      if (event.defaultPrevented) return;
       const action = matchShortcut(event);
       if (action === null || busySnapshot() !== null) return;
       // 弹窗打开时背景不动：/ 不叠第二层搜索、←/→ 与 T 不翻背景
       // Esc 归 `lib/back-dispatch.ts` 统一处理
       if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]') !== null) return;
+      // ←/→ 与 T 只管课表：在其他页按下不能悄悄翻动它
+      if (view !== 'timetable' && (action.kind === 'prev' || action.kind === 'next' || action.kind === 'today')) return;
       // 日模式 ←/→ 翻一天；周模式平移一屏（设置里的天数）。T 回到今天
       if (action.kind === 'prev') {
         if (dayMode) session.stepDayBy(-1);
@@ -205,6 +219,7 @@ export function App() {
     return () => globalThis.removeEventListener('keydown', onKeyDown);
   }, [
     settings.viewDays,
+    view,
     dayMode,
     // 这些命令都是 useCallback 化的稳定引用：翻页能力变了才重装监听
     session.stepDayBy,
@@ -260,7 +275,7 @@ export function App() {
         break;
       case 'backup':
         setIncomingBackup(route.file);
-        setView('devices');
+        openSetting({ group: 'storage' });
         break;
       case 'event':
         actions.openTodoWithText(route.text);
@@ -292,8 +307,8 @@ export function App() {
     const back = view === 'help' ? helpReturn : null;
     if (back === null || back.page === 'help') {
       setView('timetable');
-    } else if (back.group !== null && (back.page === 'settings' || back.page === 'devices')) {
-      openHelpTarget({ page: back.page, group: back.group, label: '' });
+    } else if (back.group !== null && back.page === 'settings') {
+      openSetting({ group: back.group });
     } else {
       setView(back.page);
     }
@@ -384,30 +399,42 @@ export function App() {
   // `data-motion=off` 由 styles.css 的停用规则压到 1ms。
   const content = (
     <div key={view} className="dt-view-enter" data-role="view-root">
-      {view === 'timetable' &&
-        (session.mode === 'week' ? (
-          <WeekView
-            data={data}
-            showOtherWeeks={settings.showOtherWeeks}
-            showCancelled={settings.showCancelled}
-            compact={!isDesktop}
-            fontSize={settings.fontSize}
-            onImport={actions.openImport}
-            onSelectLesson={(cell) => void actions.openLesson(cell)}
-            onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
-            onQuickCreate={actions.openQuickCreate}
-            onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
-            onNextWindow={() => session.shiftWindow(settings.viewDays)}
-          />
-        ) : (
-          <TodayView
-            data={data}
-            date={viewDay}
-            isToday={viewDay === data.today}
-            onOpenWeek={() => session.setMode('week')}
-            onSelectLesson={actions.openLessonFromDay}
-          />
-        ))}
+      {view === 'timetable' && (
+        <TimetablePage storage={screenStorage} data={data}>
+          {({ overlay, background }) => (
+            <PageSlide scope={session.mode} date={session.mode === 'week' ? data.windowStart : viewDay}>
+              {session.mode === 'week' ? (
+                <WeekView
+                  data={data}
+                  overlay={overlay}
+                  background={background}
+                  showOtherWeeks={settings.showOtherWeeks}
+                  showCancelled={settings.showCancelled}
+                  compact={!isDesktop}
+                  fontSize={settings.fontSize}
+                  onImport={actions.openImport}
+                  onAddCourse={actions.addActions.course}
+                  onRestore={() => openSetting({ group: 'storage', setting: transferCopy.importBackup })}
+                  onSelectLesson={(cell) => void actions.openLesson(cell)}
+                  onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
+                  onQuickCreate={actions.openQuickCreate}
+                  onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
+                  onNextWindow={() => session.shiftWindow(settings.viewDays)}
+                />
+              ) : (
+                <TodayView
+                  data={data}
+                  overlay={overlay}
+                  date={viewDay}
+                  isToday={viewDay === data.today}
+                  onOpenWeek={() => session.setMode('week')}
+                  onSelectLesson={actions.openLessonFromDay}
+                />
+              )}
+            </PageSlide>
+          )}
+        </TimetablePage>
+      )}
       {view === 'schedule' && (
         <AddActionsProvider actions={actions.addActions}>
           <LessonDetailOpener.Provider value={(target) => void actions.openLessonFromSchedule(target)}>
@@ -423,6 +450,7 @@ export function App() {
                 }}
                 onAddTodo={actions.addActions.todo}
                 onAddExam={actions.addActions.exam}
+                onSearch={() => actions.setSearchOpen(true)}
                 onOpenEvent={actions.openEvent}
                 tomorrowPreview={settings.tomorrowPreview}
                 semesterCountdown={settings.semesterCountdown}
@@ -445,35 +473,20 @@ export function App() {
           reminders={session.reminders}
           onPatch={session.patch}
           onChanged={session.refresh}
-          importSignal={actions.settingsImportSignal}
-          importText={actions.settingsImportText}
-          importFile={actions.settingsImportFile}
-          onImportHandled={actions.consumeImportRequest}
-          openGroupRequest={groupJump?.page === 'settings' ? groupJump : null}
-          onOpenSetting={openSetting}
-          onOpenHelp={enterHelp}
-        />
-      )}
-      {view === 'devices' && (
-        <DevicesView
-          storage={screenStorage}
-          settings={settings}
           persistent={session.persistent}
           storageKind={storageStatusLabel(STORAGE_LABEL[storage.kind], session.fallback)}
-          onPatch={session.patch}
-          onChanged={session.refresh}
           onSettingsReplaced={session.reloadSettings}
           pendingPair={pendingPair}
           onPendingPairHandled={() => setPendingPair(null)}
           incomingFile={incomingBackup}
           onIncomingFileHandled={() => setIncomingBackup(null)}
-          openRequest={groupJump?.page === 'devices' ? groupJump : null}
+          openGroupRequest={groupJump}
           onOpenSetting={openSetting}
           onOpenHelp={enterHelp}
         />
       )}
       {view === 'help' && (
-        <HelpView key={helpFocus?.nonce ?? 0} onOpenGroup={openHelpTarget} focusEntryId={helpFocus?.id ?? null} />
+        <HelpView key={helpFocus?.nonce ?? 0} onOpenGroup={openSetting} focusEntryId={helpFocus?.id ?? null} />
       )}
     </div>
   );
@@ -513,7 +526,7 @@ export function App() {
 
   return (
     // 外壳钉在视口上，主区自己滚动；不依赖 dvh 重新计算高度。
-    <div className="fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
+    <div className="dt-backdrop fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
       {isDesktop && (
         <AppSidebar
           badges={navBadges}
@@ -548,6 +561,7 @@ export function App() {
               semester={data.semester}
               semesters={[data.semester, ...data.semesters.filter((item) => item.id !== data.semester?.id)]}
               onSelectSemester={(id) => void session.switchSemester(id)}
+              onManageSemesters={() => openSetting({ group: 'semesters', setting: courseManagerCopy.title })}
               mode={session.mode}
               onModeChange={session.setMode}
               week={{
@@ -582,12 +596,23 @@ export function App() {
           </div>
         )}
         {/* 切页时只藏不卸载：「稍后」要在这次运行里一直有效 */}
-        <div className="empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
+        <div className="flex flex-col gap-2 empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
           <MakeupPromptBar storage={screenStorage} data={data} onChanged={session.refresh} />
+          <NextSemesterBar
+            storage={screenStorage}
+            userId={USER_ID}
+            settings={settings}
+            data={data}
+            onCreated={() => {
+              session.backToToday();
+              // 等数据换到新学期再开导入，否则会写进旧学期
+              void session.reload(storage, settings, null).then(actions.openImport);
+            }}
+          />
         </div>
         <main
           className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
+            'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3 tablet:p-4 desktop:pb-4',
             showFab
               ? 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--dt-bottom-fab)+var(--spacing-2))]'
               : 'pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))] tablet:pb-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-3))]',
@@ -598,7 +623,21 @@ export function App() {
             if (event.target === event.currentTarget) actions.closeDetail();
           }}
         >
-          <HelpLinkContext.Provider value={openHelpEntry}>{content}</HelpLinkContext.Provider>
+          <HelpLinkContext.Provider value={openHelpEntry}>
+            {content}
+            {/* 挂在这里才能用「查看帮助」；换页不重建，导入做到一半不会丢 */}
+            {actions.importRequest !== null && (
+              <ImportDialog
+                open={actions.importOpen}
+                request={actions.importRequest}
+                storage={screenStorage}
+                semesterId={semester.id}
+                onClose={actions.closeImport}
+                onManual={actions.addActions.course}
+                onChanged={session.refresh}
+              />
+            )}
+          </HelpLinkContext.Provider>
         </main>
       </div>
 
@@ -648,14 +687,14 @@ export function App() {
         global={canUseGlobalShortcuts() ? globalShortcutBindings(settings) : []}
       />
 
-      {/* 通用扫一扫：配对信息转交设备页，其它文本留在结果面板 */}
+      {/* 通用扫一扫：配对信息转交局域网同步，其它文本留在结果面板 */}
       <ScanFlow
         open={scanOpen}
         onOpenChange={setScanOpen}
         onPair={(payload) => {
           pairRequestId.current += 1;
           setPendingPair({ id: pairRequestId.current, payload });
-          setView('devices');
+          openSetting({ group: 'lan' });
         }}
       />
 
@@ -674,7 +713,7 @@ export function App() {
           onDataChanged={session.refresh}
           navigate={navigateForAssistant}
           openImport={actions.openImportWithText}
-          onOpenAiSettings={() => openHelpTarget({ page: 'settings', group: 'ai', label: '' })}
+          onOpenAiSettings={() => openSetting({ group: 'ai' })}
         />
       )}
 
@@ -702,10 +741,12 @@ export function App() {
         semester={data.semester}
         timeZone={data.timeZone}
         kind={actions.eventFormKind}
+        defaultDate={view === 'schedule' ? (actions.scheduleDate ?? data.today) : dayMode ? viewDay : data.today}
         courseId={actions.eventFormCourseId}
         courses={data.courses.map((course) => ({ id: course.id, name: course.name }))}
         slots={data.slots}
         editing={actions.editingEvent}
+        editingDate={actions.editingDate}
         planData={data}
         editingSteps={data.steps.get(actions.editingEvent?.id ?? '') ?? []}
         sharedText={actions.todoFormText}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
-import { supportsNightlyPreview } from '../lib/capabilities.ts';
+import { canSetSystemAlarm, hasMobileWidgets, supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
-import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
+import { activateSemester, readSettings, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
+import { webdavCopy } from '../copy/sync-webdav.ts';
 import { downloadAndApply, type ApplyMode } from '../webdav.ts';
 import { defaultWindowStart, loadAppData, type AppData } from '../data.ts';
 import { STORAGE_READ_ONLY_MESSAGE, isFallbackStorage, readOnlyStorage } from '../db/fallback.ts';
@@ -154,6 +155,7 @@ export function useAppSession(): AppSession {
     minutes: settings.classReminderMinutes,
     quietHours: settings.quietHours,
     ...(settings.nightlyPreview && supportsNightlyPreview() ? { nightlyPreviewTime: settings.nightlyPreviewTime } : {}),
+    ...(settings.nightlyAlarm && canSetSystemAlarm() ? { nightlyAlarmMinutes: settings.nightlyAlarmMinutes } : {}),
   });
 
   /** 每次载入的序号：连点翻页、改设置与窗口 effect 交错时，只采用最后一次发起的结果 */
@@ -191,12 +193,20 @@ export function useAppSession(): AppSession {
       // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；停在别的周改数据时照常更新。
       // 临时回退库只读，不写快照
       if (!reuseSnapshot && !isFallbackStorage(target)) {
-        await writeWidgetSnapshot(
-          target,
-          await currentWeekData(target, current, next),
-          current,
-          await nextWeekData(target, current, next),
-        );
+        // 快照只有安卓的主屏小组件读，其他平台不必为它再载入两周的数据
+        if (hasMobileWidgets()) {
+          try {
+            await writeWidgetSnapshot(
+              target,
+              await currentWeekData(target, current, next),
+              current,
+              await nextWeekData(target, current, next),
+            );
+          } catch (cause: unknown) {
+            // 课表已经载入：小组件停在旧内容，不当成启动失败
+            logWarn('app', '小组件快照写入失败', { message: errorMessage(cause) });
+          }
+        }
         await notifyWidgetWindows();
         // 不等它写完：系统日历慢也不拖住界面
         if (systemCalendarAvailable()) void refreshSystemCalendar(target, next.semester?.id ?? null);
@@ -282,13 +292,13 @@ export function useAppSession(): AppSession {
 
   // 主题：预设 + 明暗落到根节点；跟随系统时监听系统变化
   useEffect(() => {
-    setResolvedMode(applyTheme(settings.themePreset, settings.theme));
+    setResolvedMode(applyTheme(settings.themePreset, settings.theme, settings.uiStyle));
     if (settings.theme !== 'system' || typeof globalThis.matchMedia !== 'function') return;
     const media = globalThis.matchMedia('(prefers-color-scheme: dark)');
-    const listener = (): void => setResolvedMode(applyTheme(settings.themePreset, settings.theme));
+    const listener = (): void => setResolvedMode(applyTheme(settings.themePreset, settings.theme, settings.uiStyle));
     media.addEventListener('change', listener);
     return () => media.removeEventListener('change', listener);
-  }, [settings.theme, settings.themePreset]);
+  }, [settings.theme, settings.themePreset, settings.uiStyle]);
 
   const patch = useCallback(
     async (partial: Partial<AppSettings>) => {
@@ -304,15 +314,18 @@ export function useAppSession(): AppSession {
     [storage, reload, windowStart, guardWrite],
   );
 
+  /** 删除提示里的「撤销」过几秒才点：按当时的设置与窗口刷新，不跳回删除时的那一周 */
+  const latest = useRef({ settings, windowStart });
+  latest.current = { settings, windowStart };
   const refresh = useCallback(() => {
-    void reload(storage, settings, windowStart);
-  }, [reload, storage, settings, windowStart]);
+    void reload(storage, latest.current.settings, latest.current.windowStart);
+  }, [reload, storage]);
 
   const reloadSettings = useCallback(async (): Promise<void> => {
     if (storage === null) return;
     const next = await readSettings(storage);
     setSettings(next);
-    setResolvedMode(applyTheme(next.themePreset, next.theme));
+    setResolvedMode(applyTheme(next.themePreset, next.theme, next.uiStyle));
     await reload(storage, next, windowStart);
   }, [reload, storage, windowStart]);
 
@@ -342,6 +355,10 @@ export function useAppSession(): AppSession {
         return;
       }
       await reloadSettings();
+      if (applyMode === 'merge') {
+        toast.success(webdavCopy.merged(result.outcome?.merged?.imported ?? 0, true));
+        return;
+      }
       // 整库恢复要重启才完全生效：只登记，统一由主壳的待重启条提示
       registerPendingRestart('remote-restore');
       toast.success(appShellCopy.session.restored(result.outcome?.full?.imported ?? 0));
@@ -398,12 +415,7 @@ export function useAppSession(): AppSession {
     async (id: string): Promise<void> => {
       if (storage === null || data === null) return;
       if (!guardWrite('切换学期')) return;
-      for (const semester of data.semesters) {
-        if (semester.id !== id && semester.is_active === 1) {
-          await updateSemester(storage, semester.id, { is_active: 0 });
-        }
-      }
-      await updateSemester(storage, id, { is_active: 1 });
+      await activateSemester(storage, id);
       setWindowStart(null);
       setDayDate(null);
       // 显式按默认起点重载：refresh 捕获的是旧学期的窗口起点

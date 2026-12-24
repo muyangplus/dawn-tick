@@ -2,12 +2,12 @@
  * 助手的写入类动作（只依赖存储的部分）：学期、节次、课程与排课、假日、提醒、日程删除与完成。
  * parse 负责把参数校验到能直接写入；run 只做写入，返回一句结果。
  */
-import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
+import { activateSemester, createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
 import { expandEventDates } from '../event-dates.ts';
 import { isRepeating } from '../event-repeats.ts';
 import { createEvent, deleteEvent, deleteReminder, REMINDER_LIMIT, setEventDone, setReminders, updateEvent } from '../mutations/events.ts';
-import { listRemindersFor, listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
+import { listRemindersFor, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
 import { MAX_PERIODS, parseClock } from '../timetable.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, ReminderTargetType, SemesterRow, TimeSlotRow } from '../types.ts';
@@ -236,11 +236,7 @@ export const setActiveSemesterAction = defineAction<AiCoreContext, SemesterRow>(
   parse: (args, context) => semesterById(context, reqString(args, 'id')),
   preview: (semester) => `切换到学期「${semester.name}」`,
   async run(semester, context) {
-    // 先清掉其他当前学期再设目标，否则中途会出现两个当前学期，被唯一约束拒绝
-    for (const row of await listSemesters(context.storage, context.userId)) {
-      if (row.id !== semester.id && row.is_active === 1) await updateSemester(context.storage, row.id, { is_active: 0 });
-    }
-    if (semester.is_active !== 1) await updateSemester(context.storage, semester.id, { is_active: 1 });
+    await activateSemester(context.storage, semester.id);
     return `已切换到学期「${semester.name}」`;
   },
 });
@@ -707,7 +703,7 @@ export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; d
     {
       id: schema.string('日程 id'),
       done: schema.boolean('true 已完成，false 未完成，默认 true'),
-      date: schema.date('每周重复的条目必填：要标记哪一天的那一次'),
+      date: schema.date('重复的条目必填：要标记哪一天的那一次'),
     },
     ['id'],
   ),
@@ -717,7 +713,7 @@ export const setEventDoneAction = defineAction<AiCoreContext, { row: EventRow; d
     const done = optBool(args, 'done') ?? true;
     if (!isRepeating(row)) return { row, done, date: null };
     const date = optDate(args, 'date');
-    if (date === undefined) throw new AiArgError(`「${row.title}」每周重复，要给出 date`);
+    if (date === undefined) throw new AiArgError(`「${row.title}」会重复，要给出 date`);
     const semester = row.semester_id === null ? undefined : await loadSemester(context.storage, row.semester_id);
     if (!expandEventDates(row, semester).includes(date)) throw new AiArgError(`「${row.title}」在 ${date} 没有安排`);
     return { row, done, date };

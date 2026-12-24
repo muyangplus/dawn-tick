@@ -11,7 +11,7 @@ export const assistantHostCopy = {
   snapshotMissing: (id: string) => `找不到快照 ${id}`,
   restoreFailed: '恢复快照失败',
   webdavFailed: 'WebDAV 操作失败',
-  webdavPasswordUnreadable: '读取 WebDAV 密码失败，请到 设备与同步 → WebDAV 重新填写',
+  webdavPasswordUnreadable: '读取 WebDAV 密码失败，请到 设置 → WebDAV 重新填写',
   lanDeviceMissing: (id: string) => `找不到设备 ${id}`,
   lanOffline: (name: string, reason: string) => `${name} 不在线：${reason}`,
   lanFailed: '局域网同步失败',

@@ -1,4 +1,4 @@
-import { DELETE, fail } from './common.ts';
+import { DELETE_UNDOABLE, fail } from './common.ts';
 
 /** 待办表单：添加与详情编辑共用（日程 / 作业 / 考试 / 实验）。 */
 export const todoFormCopy = {
@@ -36,7 +36,7 @@ export const todoFormCopy = {
   saveFailed: (reason: string) => fail('保存', reason, '请重试'),
   deleteTitle: '删除待办',
   deleteDescription: (title: string, repeating: boolean) =>
-    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
+    DELETE_UNDOABLE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
   deleting: '正在删除…',
   deleted: (title: string) => `已删除「${title}」`,
@@ -45,6 +45,15 @@ export const todoFormCopy = {
   copying: '正在复制…',
   copied: (title: string) => `已复制为「${title}」`,
   copyFailed: (reason: string) => fail('复制', reason, '请重试'),
+
+  quickLabel: '一句话添加',
+  quickPlaceholder: '如：周五下午三点交高数作业',
+  quickHint: '识别日期、时间、类型和课程，填入下面的表单',
+  quickButton: '填入',
+  quickFilled: (parts: readonly string[]) => `已填入：${parts.join(' · ')}`,
+  quickAdvance: (minutes: number) =>
+    minutes === 0 ? '准时提醒' : minutes % 1440 === 0 ? `提前 ${minutes / 1440} 天提醒` : `提前 ${minutes} 分钟提醒`,
+  locationNote: (location: string) => `地点：${location}`,
 
   typeLabel: '类型',
   typeButton: (kind: string) => `待办类型：${kind}`,
@@ -76,6 +85,19 @@ export const todoFormCopy = {
   advanceAria: '待办提前提醒',
   customTimeLabel: '自定义时间',
   customTimeDescription: '按真实起止时间显示',
+
+  priorityLabel: '优先级',
+  priorityNone: '不标',
+  priority: { 1: '高', 2: '中', 3: '低' },
+  priorityAria: (name: string) => `优先级：${name}`,
+
+  dateRepeatLabel: '重复',
+  dateRepeat: { none: '不重复', day: '每天', week: '每周', month: '每月' },
+  dateRepeatAria: '日程重复',
+  dateRepeatFirst: '首次日期',
+  repeatUntilLabel: '重复到',
+  repeatUntilProblem: { missing: '请选择日期', early: '不能早于首次日期', late: '最长两年' },
+  repeatCount: (count: number) => `共 ${count} 次，每次单独勾选`,
 
   repeatLabel: '每周重复',
   repeatDescription: '关闭时只在这一天',

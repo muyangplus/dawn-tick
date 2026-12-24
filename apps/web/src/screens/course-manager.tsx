@@ -8,6 +8,7 @@ import {
   listManagedCourses,
   WEEKDAY_LABELS,
   type ManagedCourse,
+  type RemovedRow,
   type Storage,
   type ThemePreset,
   type TimeSlotRow,
@@ -16,9 +17,10 @@ import { Button } from '../components/ui/button.tsx';
 import { SettingsSection } from '../components/settings-section.tsx';
 import { DangerDialog, Dialog, DialogContent, DialogFooter } from '../components/ui/dialog.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
-import { COUNT, DELETE } from '../copy/common.ts';
+import { COUNT, DELETE_UNDOABLE } from '../copy/common.ts';
 import { countForCourse, type CourseCounts } from '../delete-counts.ts';
 import { useAction } from '../lib/action.ts';
+import { toastDeleted } from '../lib/undo-delete.ts';
 import { CourseForm } from './course-form.tsx';
 import { ImportFlow } from './import-flow.tsx';
 import { logInfo } from '../log.ts';
@@ -153,16 +155,25 @@ export function CourseManager({
   async function confirmRemove(): Promise<void> {
     if (removing === null) return;
     const target = removing;
-    await run({
+    const removed: RemovedRow[] = [];
+    const result = await run({
       scope: 'timetable',
       label: courseManagerCopy.removing,
-      ok: courseManagerCopy.removed(target.name),
       fail: courseManagerCopy.removeFail,
       task: async () => {
-        await deleteCourse(storage, target.id);
+        await deleteCourse(storage, target.id, { removed });
         logInfo('timetable', '课程已删除', { id: target.id, schedules: target.schedules.length });
         setRemoving(null);
         await reload();
+        onChanged();
+      },
+    });
+    if (!result.ok) return;
+    toastDeleted(courseManagerCopy.removed(target.name), {
+      storage,
+      removed,
+      onRestored: () => {
+        void reload();
         onChanged();
       },
     });
@@ -175,7 +186,7 @@ export function CourseManager({
       ) : (
         <ul className="flex flex-col gap-2">
           {courses.map((course) => (
-            <li key={course.id} className="flex items-center gap-3 rounded-md border border-line bg-surface p-2">
+            <li key={course.id} className="flex items-center gap-3 rounded-md bg-surface-muted p-2">
               <span
                 className="size-3 shrink-0 rounded-full"
                 style={{ backgroundColor: course.color }}
@@ -226,7 +237,7 @@ export function CourseManager({
       {/* 导入课表是课程管理的子项：展开后走同一套导入流程 */}
       <details
         ref={importRef}
-        className="rounded-md border border-line bg-surface p-2"
+        className="rounded-md bg-surface-muted p-2"
         data-role="course-import"
         onToggle={(event) => setImportOpen(event.currentTarget.open)}
       >
@@ -320,7 +331,7 @@ export function CourseManager({
         description={
           removing === null
             ? ''
-            : DELETE(removing.name, [
+            : DELETE_UNDOABLE(removing.name, [
                 `${courseManagerCopy.schedulesPart} ${COUNT('schedule', removeCounts?.schedules ?? removing.schedules.length)}`,
                 `${courseManagerCopy.remindersPart} ${COUNT('reminder', removeCounts?.reminders ?? 0)}`,
               ])

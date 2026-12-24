@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
-  createSemester,
   deleteSemesterDeep,
   isValidTimeZone,
   updateSemester,
-  type AppSettings,
   type SemesterRow,
   type Storage,
 } from '@dawn-tick/core';
@@ -16,68 +14,14 @@ import { DangerDialog, FormDialog } from '../../components/ui/dialog.tsx';
 import { semestersCopy } from '../../copy/settings-semesters.ts';
 import { countForSemester, type SemesterCounts } from '../../delete-counts.ts';
 import { Field, Input } from '../../components/ui/input.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
+import { NewSemesterFields, useNewSemester, type NewSemesterInput } from './new-semester.tsx';
 
-export interface NewSemesterFormProps {
-  storage: Storage;
-  userId: string;
-  settings: AppSettings;
-  semesters: readonly SemesterRow[];
-  /** 默认沿用当前学期的节次表 */
-  activeSemesterId: string | null;
-  onChanged: () => void;
-}
-
-/** 节次表选「默认节次」时的取值；学期 id 不会是它 */
-const DEFAULT_SLOTS = 'default';
+export type NewSemesterFormProps = Omit<NewSemesterInput, 'initialWeeks' | 'onCreated'> & { onChanged: () => void };
 
 /** 新建学期：折叠表单，成功后清空名称等待下一次新建。 */
-export function NewSemesterForm({
-  storage,
-  userId,
-  settings,
-  semesters,
-  activeSemesterId,
-  onChanged,
-}: NewSemesterFormProps) {
-  const [semesterName, setSemesterName] = useState('');
-  const [semesterStart, setSemesterStart] = useState('');
-  const [semesterWeeks, setSemesterWeeks] = useState(20);
-  /** 没选过为 null，跟随当前学期 */
-  const [pickedSlots, setPickedSlots] = useState<string | null>(null);
-  const slotsSource = semesters.find((row) => row.id === (pickedSlots ?? activeSemesterId));
-  const { busy, run } = useAction();
-
-  async function addSemester(): Promise<void> {
-    if (semesterName.trim().length === 0 || semesterStart.length === 0) return;
-    await run({
-      scope: 'timetable',
-      label: semestersCopy.creatingLabel,
-      ok: semestersCopy.createdToast,
-      fail: semestersCopy.createFailed,
-      task: async () => {
-        await createSemester(storage, {
-          userId,
-          name: semesterName.trim(),
-          startDate: semesterStart,
-          totalWeeks: semesterWeeks,
-          timeZone: settings.timeZone,
-          ...(slotsSource === undefined ? {} : { timeSlotsFrom: slotsSource.id }),
-        });
-        logInfo('timetable', '学期已新建', {
-          name: semesterName.trim(),
-          startDate: semesterStart,
-          totalWeeks: semesterWeeks,
-          slotsFrom: slotsSource?.id ?? null,
-        });
-        setSemesterName('');
-        setPickedSlots(null);
-        onChanged();
-      },
-    });
-  }
-
+export function NewSemesterForm({ onChanged, ...input }: NewSemesterFormProps) {
+  const form = useNewSemester({ ...input, onCreated: onChanged });
   return (
     <details className="flex flex-col gap-2">
       <summary className="flex min-h-tap cursor-pointer items-center gap-2 text-sm text-ink">
@@ -85,41 +29,8 @@ export function NewSemesterForm({
         {semestersCopy.newSummary}
       </summary>
       <div className="flex flex-col gap-2 pt-2">
-        <Field label={semestersCopy.nameLabel}>
-          <Input value={semesterName} onChange={(event) => setSemesterName(event.target.value)} />
-        </Field>
-        <Field label={semestersCopy.startLabel}>
-          <Input type="date" value={semesterStart} onChange={(event) => setSemesterStart(event.target.value)} />
-        </Field>
-        <Field label={semestersCopy.weeksLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={30}
-            value={semesterWeeks}
-            onChange={(event) => setSemesterWeeks(Number(event.target.value))}
-          />
-        </Field>
-        {semesters.length > 0 && (
-          <Field label={semestersCopy.slotsLabel}>
-            <Select value={slotsSource?.id ?? DEFAULT_SLOTS} onValueChange={setPickedSlots}>
-              <SelectTrigger aria-label={semestersCopy.slotsLabel}>
-                <span className="truncate">
-                  {slotsSource === undefined ? semestersCopy.slotsDefault : semestersCopy.slotsFrom(slotsSource.name)}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                {semesters.map((row) => (
-                  <SelectItem key={row.id} value={row.id}>
-                    {semestersCopy.slotsFrom(row.name)}
-                  </SelectItem>
-                ))}
-                <SelectItem value={DEFAULT_SLOTS}>{semestersCopy.slotsDefault}</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        )}
-        <Button variant="primary" size="sm" loading={busy} onClick={() => void addSemester()}>
+        <NewSemesterFields form={form} semesters={input.semesters} />
+        <Button variant="primary" size="sm" loading={form.busy} onClick={() => void form.submit()}>
           {semestersCopy.createButton}
         </Button>
       </div>

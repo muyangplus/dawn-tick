@@ -14,6 +14,9 @@ export interface WeekEmptyStateProps {
   onImport: () => void;
   /** 「只有非本周课程」时的添加课程入口 */
   onAddCourse: () => void;
+  /** 学期里还没有课程时的手动添加与恢复备份 */
+  onFirstCourse: () => void;
+  onRestore: () => void;
 }
 
 /** 周视图空态：学期外 / 只有非本周课程 / 真空课表三种分开说。 */
@@ -25,6 +28,8 @@ export function WeekEmptyState({
   onNextWindow,
   onImport,
   onAddCourse,
+  onFirstCourse,
+  onRestore,
 }: WeekEmptyStateProps) {
   if (kind === 'outside-semester') {
     return (
@@ -62,16 +67,29 @@ export function WeekEmptyState({
       </div>
     );
   }
+  const firstRun = data.courses.length === 0;
   return (
     <div data-role="week-empty" data-empty-state="vacuum">
       <EmptyState
         icon={BookOpen}
-        title={weekCopy.vacuumTitle}
-        description={compact ? weekCopy.vacuumDescriptionCompact : weekCopy.vacuumDescription}
+        title={firstRun ? weekCopy.firstTitle : weekCopy.vacuumTitle}
+        description={firstRun ? weekCopy.firstDescription : compact ? weekCopy.vacuumDescriptionCompact : weekCopy.vacuumDescription}
         action={
-          <Button size="sm" variant="secondary" aria-label={weekCopy.importAction} onClick={onImport}>
-            {weekCopy.importAction}
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button size="sm" variant={firstRun ? 'primary' : 'secondary'} aria-label={weekCopy.importAction} onClick={onImport}>
+              {weekCopy.importAction}
+            </Button>
+            {firstRun && (
+              <>
+                <Button size="sm" variant="secondary" onClick={onFirstCourse}>
+                  {weekCopy.firstManual}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={onRestore}>
+                  {weekCopy.firstRestore}
+                </Button>
+              </>
+            )}
+          </div>
         }
       />
     </div>

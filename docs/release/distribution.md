@@ -19,7 +19,7 @@
 
 - 文件名只用 ASCII，因为 GitHub 会去掉 Release 文件名中的中文。
 - 标签为 `vX.Y.Z-beta.<n>` 时，`<channel>` 写作 `beta.<n>`。
-- 安卓没有通用包。应用从 0.6.12 起按设备选择安装包，更早版本的 32 位设备需要手动安装一次 arm32 包。
+- Android 没有通用包。应用从 0.6.12 起按设备选择安装包，更早版本的 32 位设备需要手动安装一次 arm32 包。
 
 ## 更新清单
 
@@ -27,7 +27,7 @@
 
 GitHub Release 与产物仓库使用同一份清单，由 `tools/release/version-json.mjs` 生成。
 
-`version.signed.json` 的 `payload` 是 `version.json` 原始字节的 Base64，`signature` 是对这些字节的 ECDSA P-256 签名，由 `tools/release/sign-manifest.mjs` 生成。公钥内置在 `apps/web/src/config/update-public-keys.json`，密钥配置见[发布流程](process.md)。
+`version.signed.json` 的 `payload` 是 `version.json` 原始字节的 Base64，`signature` 是对这些字节的 ECDSA P-256 签名，由 `tools/release/sign-manifest.mjs` 生成。公钥内置在 `apps/web/src/config/update-public-keys.json`，密钥配置见[发布流程](process.md#清单签名)。
 
 `history` 是往期已发布版本的说明，取自 `CHANGELOG.md`，最多 8 个，新的在前，不含本次版本。客户端用它列出跨过的各个版本；旧客户端忽略这个字段，条目不合格时只丢弃该条。它与其他字段一起签名。
 
@@ -61,9 +61,9 @@ node tools/release/publish-assets.mjs --dry-run
 4. 自动检查发现新版本时在入口显示圆点；手动检查或点开后显示版本、渠道与更新内容。
 5. 下载完成并通过 SHA-256 校验后才安装。
 
-检查时间为启动 1 分钟后，之后每天一次；检查或下载失败、安卓等待 Wi-Fi 时 6 小时后重试。同一版本每次运行只提示一次。
+检查时间为启动 1 分钟后，之后每天一次；检查或下载失败、Android 等待 Wi-Fi 时 6 小时后重试。同一版本每次运行只提示一次。
 
-开启「自动下载更新」时，Windows 安装版直接在后台下载；安卓先确认默认网络是 Wi-Fi 或有线，读不到网络状态时不下载。便携版与网页版只提示。
+开启「自动下载更新」时，Windows 安装版直接在后台下载；Android 先确认默认网络是 Wi-Fi 或有线，读不到网络状态时不下载。便携版与 Web 版只提示。
 
 下载好的安装包记在 `app_meta` 的 `staged_update_v1`，重启后按 SHA-256 复核。以下情况删除安装包与记录：
 
@@ -82,7 +82,7 @@ node tools/release/publish-assets.mjs --dry-run
 
 ## GitHub 镜像加速
 
-「设备与同步 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。网页版不提供此项。
+「设置 → 更新」可选择一个常用的国内镜像，或填写自定义地址。只作用于 GitHub 源，默认直连。Web 版不提供此项。
 
 内置列表是 `packages/core/src/github-mirror.ts` 的 `GITHUB_MIRRORS`。收录前在国内网络直连实测，以下几项都要通过：
 

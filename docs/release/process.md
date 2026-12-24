@@ -43,14 +43,14 @@ pnpm version:check         # 检查是否一致
 | 旧版本无法读取新数据库，或需要手动迁移 | 主版本 |
 
 - dev 构建在版本后加构建时间 `yyyyMMddHHmm`，更新检查据此判断新旧。
-- 发布时安卓 `versionCode` 取自 2024-01-01 起的分钟数，各渠道之间可以覆盖安装。
+- 发布时 Android `versionCode` 取自 2024-01-01 起的分钟数，各渠道之间可以覆盖安装。
 
 ## 变更日志
 
 - 开发时把用户能感知的变化写进 `CHANGELOG.md` 的「未发布」，按新增、变更、修复、移除分类。
 - 只写用户看得到、用得到的变化；重构、测试、构建与文档改动不写。
 - 同一版里对新功能的后续修复并入那条功能，不单独列在「修复」。
-- 每条先用加粗短语说明是什么，再用两三句写清楚变化和入口。例：`- **自动下载更新**：Windows 安装版在后台下载并校验。可在「设备与同步 → 更新」关闭。`
+- 每条先用加粗短语说明是什么，再用两三句写清楚变化和入口。例：`- **自动下载更新**：Windows 安装版在后台下载并校验。可在「设置 → 更新」关闭。`
 - 发布时，对应版本的段落成为 Release 正文，也会显示在应用内。
 - `node tools/release/changelog.mjs --check` 检查结构，`--extract=<版本>` 输出某个版本的内容。
 
@@ -89,7 +89,7 @@ node tools/release/plan.mjs --ref=refs/heads/main --event=workflow_dispatch --ch
 
 更新 `dev-latest` 时先上传新产物，再删除旧产物并移动标签。中途失败时，用户仍能下载上一版。
 
-## 安卓签名
+## Android 签名
 
 签名材料可以来自以下任一处：
 
@@ -111,7 +111,7 @@ powershell -File tools/release/set-github-secrets.ps1         # 写入仓库 Sec
 
 ## 清单签名
 
-经第三方镜像取得的更新清单靠签名防篡改，规则见[分发与更新](distribution.md)。
+经第三方镜像取得的更新清单靠签名防篡改，规则见[分发与更新](distribution.md#github-镜像加速)。
 
 首次配置：
 
@@ -138,6 +138,6 @@ gh secret set UPDATE_SIGNING_KEY -R muyangplus/dawn-tick < keys/update-signing.p
 | Secret | 用途 |
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | 密钥库文件的 Base64 |
-| `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | 安卓签名 |
+| `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | Android 签名 |
 | `UPDATE_SIGNING_KEY` | 更新清单签名私钥（PEM） |
 | `ASSETS_TOKEN` | 推送 `dawn-tick-assets`，需要该仓库的内容写权限；未配置时跳过同步 |

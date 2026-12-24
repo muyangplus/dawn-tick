@@ -7,10 +7,11 @@ import {
   type TimeSlotRow,
 } from '@dawn-tick/core';
 import {
-  SETTINGS_GROUP_IDS,
   summarizeSettings,
   type SettingsGroupSummaries,
 } from '../src/screens/settings-group-summaries.ts';
+import { deviceGroupSummaries } from '../src/screens/devices-group-summaries.ts';
+import { SETTINGS_GROUP_IDS } from '../src/screens/settings-groups.ts';
 import { aiMissing } from '../src/lib/ai-setup.ts';
 
 const SEMESTERS = [
@@ -85,6 +86,10 @@ test('分组摘要随设置实时变化', () => {
   assert.equal(next.time, 'Asia/Tokyo · 按类型');
 });
 
+test('时间摘要写出按优先级排序', () => {
+  assert.match(summarize({ todoSort: 'priority' }).time, / · 按优先级$/);
+});
+
 test('调整提醒分钟数与浅色主题时摘要跟着改', () => {
   const next = summarize({ classReminderMinutes: 30, theme: 'light' });
   assert.equal(next.reminders, '课前 30 分钟');
@@ -97,10 +102,21 @@ test('没有当前学期或节次时给出可读的空态摘要', () => {
   assert.equal(next.slots, '0 个节次');
 });
 
-test('每个分组 id 都有非空摘要', () => {
-  const summaries = summarize();
+test('每个分组 id 都有非空摘要，两份摘要合起来正好覆盖全部分组', () => {
+  const summaries: Partial<Record<string, string>> = { ...summarize() };
+  const data: Partial<Record<string, string>> = { ...deviceGroupSummaries({
+    storageKind: 'IndexedDB',
+    storageLocation: null,
+    persistent: true,
+    snapshotCount: 1,
+    version: '1.0.0',
+    channelLabel: '正式版',
+    webdavConfigured: false,
+    logLevel: 'info',
+    logEnabled: true,
+  }) };
   for (const id of SETTINGS_GROUP_IDS) {
-    assert.ok(summaries[id].trim().length > 0, `${id} 的摘要不能为空`);
+    assert.ok((summaries[id] ?? data[id] ?? '').trim().length > 0, `${id} 的摘要不能为空`);
   }
-  assert.deepEqual(Object.keys(summaries), [...SETTINGS_GROUP_IDS]);
+  assert.deepEqual([...Object.keys(summaries), ...Object.keys(data)].sort(), [...SETTINGS_GROUP_IDS].sort());
 });

@@ -1,20 +1,47 @@
 # 晓刻文档
 
-按目的查找文档。界面操作说明在应用内的帮助页。
+按读者的目的查找文档。界面操作说明在应用内的帮助页。
 
-| 想了解 | 文档 |
+## 产品
+
+| 文档 | 内容 |
 |---|---|
-| 某个功能具体怎么工作 | [功能行为](product/features.md) |
-| 做什么、不做什么，以及已定的口径 | [范围与决策](product/scope.md) |
-| 代码怎么组织，改动该放在哪里 | [架构](design/architecture.md) |
-| 数据表、时间口径与数据库迁移 | [数据模型](design/data-model.md) |
-| 数据目录、日志、备份、导入导出与 WebDAV | [存储与同步](design/storage-and-sync.md) |
-| 设计令牌、配色、布局、动效与组件 | [界面设计](design/ui.md) |
-| 搭建环境、启动与打包 | [开发环境](development/setup.md) |
-| 有哪些检查，提交前跑什么 | [测试与检查](development/testing.md) |
-| 界面文案、日志与文档怎么写 | [写作规范](development/writing.md) |
-| 渠道、版本号、发版步骤与密钥 | [发布流程](release/process.md) |
-| 产物、下载源与应用更新 | [分发与更新](release/distribution.md) |
+| [功能行为](product/features.md) | 功能文档一览，平台与渠道的差异 |
+| [课表](product/timetable.md) | 学期、周视图与日视图、调课停课、假期 |
+| [日程](product/schedule.md) | 作业、考试、实验与日程，月历与订阅日历 |
+| [导入](product/import.md) | 课表与考试安排的来源和识别规则 |
+| [AI](product/assistant.md) | 识别、生成、助手与外部服务 |
+| [提醒](product/reminders.md) | 提前提醒、每晚预告、上课静音与勿扰 |
+| [应用与界面](product/app.md) | 搜索、快捷键、桌面组件、外观、数据与更新 |
+| [范围与决策](product/scope.md) | 做什么、不做什么，已定的口径与术语 |
+
+## 设计
+
+| 文档 | 内容 |
+|---|---|
+| [架构](design/architecture.md) | 代码分层、模块职责，改动该放在哪里 |
+| [数据模型](design/data-model.md) | 数据表、时间口径与数据库迁移 |
+| [存储与同步](design/storage-and-sync.md) | 数据目录、日志、备份、导入导出、WebDAV 与凭据 |
+| [提醒调度](design/reminders.md) | 提醒的计算、投递与动作 |
+| [AI 与助手](design/ai.md) | 草稿校验、助手动作与 MCP |
+| [原生层](design/native.md) | Windows 与 Android 工程的模块、启动顺序与安全边界 |
+| [界面设计](design/ui.md) | 设计令牌、配色、布局、动效与组件 |
+
+## 开发
+
+| 文档 | 内容 |
+|---|---|
+| [开发环境](development/setup.md) | 搭建环境、启动与打包 |
+| [常见改动](development/recipes.md) | 新增设置项、原生接口、助手动作等的步骤 |
+| [测试与检查](development/testing.md) | 有哪些检查，提交前运行什么 |
+| [写作规范](development/writing.md) | 界面文案、日志、注释与文档的写法 |
+
+## 发布
+
+| 文档 | 内容 |
+|---|---|
+| [发布流程](release/process.md) | 渠道、版本号、发版步骤与密钥 |
+| [分发与更新](release/distribution.md) | 产物、下载源与应用更新 |
 
 ## 契约与工具文档
 
@@ -23,7 +50,7 @@
 | 文档 | 内容 |
 |---|---|
 | [局域网同步契约](../apps/mobile/docs/lan-sync.contract.md) | Windows、Android 与界面层共用的协议 |
-| [安卓插件契约](../apps/mobile/docs/plugins.contract.md) | 界面层与 Android 原生插件的方法和字段 |
+| [Android 插件契约](../apps/mobile/docs/plugins.contract.md) | 界面层与 Android 原生插件的方法和字段 |
 | [预设同步](../tools/presets/README.md) | 把预设仓库的快照同步为内置预设 |
 | [学校目录](../tools/schools/README.md) | 生成内置的高校检索数据 |
 

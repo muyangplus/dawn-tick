@@ -9,7 +9,7 @@
 | Node | 24 及以上 | 运行脚本与测试 |
 | pnpm | 见 `package.json` 的 `packageManager` | 依赖管理 |
 | Python | 3.13 及以上，需要 `pyyaml` | 数据模型与工作流校验 |
-| Rust | stable，Windows 需要 MSVC 工具链 | 桌面端 |
+| Rust | stable，Windows 需要 MSVC 工具链 | Windows 应用 |
 | JDK | 21 | Android |
 | Android SDK | `platforms;android-36`、`build-tools;35.0.0`、`platform-tools` | Android |
 
@@ -74,7 +74,7 @@ cd apps/mobile/android
 sh ./gradlew assembleDebug        # Windows 使用 gradlew.bat
 ```
 
-只编译 Kotlin 可运行 `gradlew :app:compileDebugKotlin`。构建签名包使用 `pnpm android:dev` 或 `pnpm android:release`，签名材料见[发布流程](../release/process.md#安卓签名)。
+只编译 Kotlin 可运行 `gradlew :app:compileDebugKotlin`。构建签名包使用 `pnpm android:dev` 或 `pnpm android:release`，签名材料见[发布流程](../release/process.md#android-签名)。
 
 ## 构建变量
 
@@ -82,8 +82,8 @@ sh ./gradlew assembleDebug        # Windows 使用 gradlew.bat
 |---|---|
 | `DT_CHANNEL` | 渠道，默认 `dev` |
 | `DT_VERSION` | 覆盖构建版本号 |
-| `DT_VERSION_CODE` | 覆盖安卓 `versionCode` |
-| `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | 安卓签名 |
+| `DT_VERSION_CODE` | 覆盖 Android `versionCode` |
+| `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | Android 签名 |
 
 ## 目录
 

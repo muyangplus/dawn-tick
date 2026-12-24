@@ -46,6 +46,18 @@ pub(crate) fn backup_name(unix_ms: i64) -> String {
     format!("dawn-tick-{}.db", local_stamp(unix_ms))
 }
 
+/// 目录里还没有的快照名：同一秒内再做一份时顺延到下一秒，避免失败清理时删掉前一份。
+pub(crate) fn unused_backup_name(dir: &std::path::Path, unix_ms: i64) -> String {
+    let mut at = unix_ms;
+    loop {
+        let name = backup_name(at);
+        if !dir.join(&name).exists() {
+            return name;
+        }
+        at += 1000;
+    }
+}
+
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -80,7 +92,7 @@ pub(crate) struct BackupTarget {
 pub fn backup_target() -> Result<BackupTarget, String> {
     let dir = backups_dir();
     create_dir_all(&dir).map_err(|error| format!("创建备份目录失败: {error}"))?;
-    let name = backup_name(now_ms());
+    let name = unused_backup_name(&dir, now_ms());
     let path = dir.join(&name);
     let literal = format!("'{}'", path.to_string_lossy().replace('\'', "''"));
     Ok(BackupTarget {
@@ -468,6 +480,27 @@ mod tests {
         ] {
             assert!(safe_backup_name(bad).is_err(), "应拒绝：{bad}");
         }
+    }
+
+    /// 同一秒内的第二份顺延一秒：不撞名，按名称排序仍是先后顺序。
+    #[test]
+    fn unused_backup_name_skips_taken_seconds() {
+        let dir = scratch_dir(&format!("dt-unused-name-{}", std::process::id()));
+        let at = 1_793_000_000_000;
+        assert_eq!(unused_backup_name(&dir, at), backup_name(at), "没有占用时用原名");
+
+        let mut names = Vec::new();
+        for step in 0..3 {
+            let name = unused_backup_name(&dir, at);
+            assert_eq!(name, backup_name(at + step * 1000));
+            std::fs::write(dir.join(&name), b"snapshot").unwrap();
+            names.push(name);
+        }
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        assert_eq!(unused_backup_name(&dir, at + 60_000), backup_name(at + 60_000), "别的时刻不受影响");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 自检不能占着数据库文件：检查完要能立刻改名留存。

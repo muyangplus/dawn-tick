@@ -4,7 +4,7 @@ import { UPDATE_RESUME_META_KEY } from './meta-keys.ts';
 
 /** 更新重启后回到原来的页面：退出前记下，下次启动用一次就清掉。 */
 
-const VIEWS = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
+const VIEWS = ['timetable', 'schedule', 'settings', 'help'] as const;
 export type ResumeView = (typeof VIEWS)[number];
 
 /** 超过这个时间才重新打开，就不算更新后的自动重启。 */
@@ -18,7 +18,8 @@ interface ResumeRecord {
 function parseResume(value: unknown): ResumeRecord | null {
   if (typeof value !== 'object' || value === null) return null;
   const { view, at } = value as Record<string, unknown>;
-  const known = VIEWS.find((item) => item === view);
+  // 0.12.0 及更早的「设备与同步」页已并入设置
+  const known = view === 'devices' ? 'settings' : VIEWS.find((item) => item === view);
   return known === undefined || typeof at !== 'number' ? null : { view: known, at };
 }
 

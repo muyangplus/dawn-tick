@@ -1,12 +1,31 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS, MemoryStorage, readSettings, writeSettings } from '@dawn-tick/core';
+import {
+  DEFAULT_SETTINGS,
+  MemoryStorage,
+  createCourse,
+  createEvent,
+  createSchedule,
+  createSemester,
+  deleteCourse,
+  deleteEvent,
+  exportBackup,
+  readSettings,
+  setReminder,
+  updateEvent,
+  validatedStorage,
+  writeSettings,
+  zipStore,
+  type Storage,
+  type StoreName,
+} from '@dawn-tick/core';
 import {
   applyPackage,
   buildPackage,
   davConfigured,
   davUploadTimeoutMs,
   downloadAndApply,
+  downloadPackage,
   maybeAutoSync,
   normalizeDavUrl,
   remoteName,
@@ -15,7 +34,9 @@ import {
   uploadPackage,
   type DavSettings,
 } from '../src/webdav.ts';
+import { readPackageEntries } from '../src/package.ts';
 import { readZipEntries } from '../src/zip-read.ts';
+import { webdavCopy } from '../src/copy/sync-webdav.ts';
 import { WEBDAV_LAST_SYNC_META_KEY } from '../src/lib/meta-keys.ts';
 import { setSecretStoreForTests, type SecretStore } from '../src/lib/credentials.ts';
 
@@ -97,6 +118,81 @@ test('远端探测与鉴权失败提示', async () => {
     assert.match(status.error ?? '', /鉴权失败/);
   } finally {
     denied.restore();
+  }
+});
+
+/** 正文一直不结束的响应；`state` 记下有没有读过、有没有取消。 */
+function endlessBody(init: ResponseInit = {}): { response: Response; state: { pulled: number; cancelled: boolean } } {
+  const state = { pulled: 0, cancelled: false };
+  const body = new ReadableStream(
+    {
+      pull: (controller) => {
+        state.pulled += 1;
+        controller.enqueue(new Uint8Array([80]));
+        return new Promise<void>(() => {});
+      },
+      cancel: () => {
+        state.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { response: new Response(body, init), state };
+}
+
+test('下载：响应头到了、正文一直不结束，到点提示服务器没有响应', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { response, state } = endlessBody({ status: 200 });
+  let signal: AbortSignal | null | undefined;
+  const { restore } = stubFetch((_url, init) => {
+    signal = init.signal;
+    return response;
+  });
+  t.after(restore);
+  let settled = false;
+  const task = downloadPackage(settings).finally(() => {
+    settled = true;
+  });
+  // 先等请求发出、正文开始读
+  for (let round = 0; round < 50 && state.pulled === 0; round += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(state.pulled > 0);
+  t.mock.timers.tick(119_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  const result = await task;
+  assert.equal(result.ok, false);
+  assert.equal(result.bytes, null);
+  assert.ok((result.error ?? '').includes(webdavCopy.serverTimeout(120)), result.error ?? '(无)');
+  assert.equal(signal?.aborted, true);
+});
+
+test('下载：服务器报错时给出状态，不读正文', async () => {
+  for (const status of [401, 404, 500]) {
+    const { response, state } = endlessBody({ status });
+    const { restore } = stubFetch(() => response);
+    try {
+      const result = await downloadPackage(settings);
+      assert.equal(result.ok, false);
+      assert.equal(result.error, webdavCopy.serverStatus(status));
+      assert.equal(state.pulled, 0);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('不支持 HEAD 时改用 Range 探测：只看响应头，正文取消不收', async () => {
+  const ranged = endlessBody({ status: 200, headers: { 'last-modified': 'Tue, 14 Oct 2026 01:05:03 GMT', 'content-length': '1234' } });
+  const { calls, restore } = stubFetch((_url, init) => (init.method === 'HEAD' ? new Response(null, { status: 405 }) : ranged.response));
+  try {
+    const status = await remoteStatus(settings);
+    assert.equal(status.ok, true);
+    assert.equal(status.size, 1234);
+    assert.deepEqual(calls.map((call) => call.method), ['HEAD', 'GET']);
+    assert.deepEqual(ranged.state, { pulled: 0, cancelled: true });
+  } finally {
+    restore();
   }
 });
 
@@ -484,4 +580,209 @@ test('B3 保留历史时固定名同步更新，恢复拿到的是最新一份',
   const target = new MemoryStorage();
   assert.equal((await downloadAndApply(target, history, 'all')).ok, true);
   assert.equal((await readSettings(target)).classReminderMinutes, 44);
+});
+
+/* ---------- 下载并合并 ---------- */
+
+type Row = Record<string, unknown>;
+
+const T0 = Date.UTC(2026, 8, 20);
+/** 写入时刻：T0 之后第 `minute` 分钟。 */
+const at = (minute: number) => ({ now: () => T0 + minute * 60_000 });
+
+async function rowOf(storage: Storage, store: StoreName, id: string): Promise<Row> {
+  const row = await storage.collection<Row>(store).get(id);
+  assert.ok(row, `${store} 没有 ${id}`);
+  return row;
+}
+
+async function titlesOf(storage: Storage): Promise<string[]> {
+  const rows = await storage.collection<Row>('events').getAll();
+  return rows.filter((row) => row['deleted_at'] === null).map((row) => String(row['title'])).sort();
+}
+
+/** 业务数据、设置与上次上传时间，用来比较前后是否有改动。 */
+async function dump(storage: Storage): Promise<unknown> {
+  const { stores, meta } = await exportBackup(storage, { now: 0 });
+  return { stores, meta, lastUpload: await storage.readMeta('webdav_last_upload') };
+}
+
+/** 两台设备从同一份数据出发：一个学期、一门带排课与提醒的课、两条待办。 */
+async function twoDevices(t: TestContext) {
+  const server = davServer();
+  t.after(server.restore);
+  const mine = validatedStorage(new MemoryStorage());
+  const other = validatedStorage(new MemoryStorage());
+  const id = async (row: Promise<Row>): Promise<string> => String((await row)['id']);
+  const semester = await id(createSemester(mine, { userId: 'u1', name: '秋季学期', startDate: '2026-09-07' }, at(0)));
+  const course = await id(createCourse(mine, { semesterId: semester, name: '高等数学' }, at(0)));
+  const schedule = await id(createSchedule(mine, { courseId: course, dayOfWeek: 1, periodStart: 1, periodEnd: 2, weeks: [1, 2] }, at(0)));
+  const courseReminder = await id(setReminder(mine, { userId: 'u1', targetType: 'course', targetId: course }, at(0)));
+  const scheduleReminder = await id(setReminder(mine, { userId: 'u1', targetType: 'schedule', targetId: schedule }, at(0)));
+  const book = await id(createEvent(mine, { userId: 'u1', type: 'todo', title: '买书', semesterId: semester }, at(0)));
+  const form = await id(createEvent(mine, { userId: 'u1', type: 'todo', title: '交表', semesterId: semester }, at(0)));
+  const upload = async (storage: Storage): Promise<void> => {
+    const result = await uploadPackage(storage, settings);
+    assert.equal(result.ok, true, result.error ?? '');
+  };
+  /** 下载并合并，返回写入条数。 */
+  const merge = async (storage: Storage): Promise<number> => {
+    const result = await downloadAndApply(storage, settings, 'merge');
+    assert.equal(result.ok, true, result.error ?? '');
+    assert.deepEqual(result.outcome?.merged?.warnings, []);
+    assert.deepEqual([result.outcome?.full, result.outcome?.settings], [null, null]);
+    return result.outcome?.merged?.imported ?? -1;
+  };
+  await upload(mine);
+  await merge(other);
+  assert.deepEqual(await titlesOf(other), ['买书', '交表'].sort());
+  return { server, mine, other, upload, merge, semester, course, schedule, courseReminder, scheduleReminder, book, form };
+}
+
+test('合并：两台设备各改不同条目，两边的改动都在', async (t) => {
+  const { mine, other, upload, merge, semester, book, form } = await twoDevices(t);
+  await updateEvent(other, book, { title: '买教材' }, at(10));
+  await createEvent(other, { userId: 'u1', type: 'todo', title: '远端新增', semesterId: semester }, at(11));
+  await updateEvent(mine, form, { title: '交申请表' }, at(12));
+  await createEvent(mine, { userId: 'u1', type: 'todo', title: '本机新增', semesterId: semester }, at(13));
+  await upload(other);
+  assert.equal(await merge(mine), 2);
+  const merged = ['买教材', '交申请表', '远端新增', '本机新增'].sort();
+  assert.deepEqual(await titlesOf(mine), merged);
+  await upload(mine);
+  assert.equal(await merge(other), 2);
+  assert.deepEqual(await titlesOf(other), merged);
+});
+
+test('合并：两边改了同一条，取修改时间较晚的一份', async (t) => {
+  const { mine, other, upload, merge, book, form } = await twoDevices(t);
+  await updateEvent(mine, book, { title: '买书（本机较早）' }, at(10));
+  await updateEvent(other, book, { title: '买书（远端较晚）' }, at(20));
+  await updateEvent(other, form, { title: '交表（远端较早）' }, at(10));
+  await updateEvent(mine, form, { title: '交表（本机较晚）' }, at(20));
+  await upload(other);
+  assert.equal(await merge(mine), 1);
+  const [first, second] = [await rowOf(mine, 'events', book), await rowOf(mine, 'events', form)];
+  assert.deepEqual([first['title'], first['updated_at']], ['买书（远端较晚）', at(20).now()]);
+  assert.deepEqual([second['title'], second['updated_at']], ['交表（本机较晚）', at(20).now()]);
+});
+
+test('合并：远端删除后本机随之删除，课程连同排课与提醒', async (t) => {
+  const { mine, other, upload, merge, course, schedule, courseReminder, scheduleReminder, book } = await twoDevices(t);
+  await deleteCourse(other, course, at(10));
+  await deleteEvent(other, book, at(10));
+  await upload(other);
+  assert.equal(await merge(mine), 5);
+  for (const [store, id] of [
+    ['courses', course],
+    ['course_schedules', schedule],
+    ['reminders', courseReminder],
+    ['reminders', scheduleReminder],
+    ['events', book],
+  ] as const) {
+    assert.equal((await rowOf(mine, store, id))['deleted_at'], at(10).now(), store);
+  }
+  assert.deepEqual(await titlesOf(mine), ['交表']);
+});
+
+test('合并：删除与修改按时间先后，本机在远端删除之后改过的保留', async (t) => {
+  const { mine, other, upload, merge, book, form } = await twoDevices(t);
+  await deleteEvent(other, book, at(10));
+  await updateEvent(mine, book, { title: '还是要买书' }, at(20));
+  await updateEvent(mine, form, { title: '删除之前改的' }, at(5));
+  await deleteEvent(other, form, at(10));
+  await upload(other);
+  assert.equal(await merge(mine), 1);
+  assert.deepEqual(await titlesOf(mine), ['还是要买书']);
+  // 保留的条目随合并结果上传，另一台设备上恢复
+  await upload(mine);
+  await merge(other);
+  assert.deepEqual(await titlesOf(other), ['还是要买书']);
+});
+
+test('合并：不改本机的设置与预设', async (t) => {
+  const { mine, other, upload, merge, book } = await twoDevices(t);
+  await writeSettings(mine, { theme: 'light', viewDays: 5 });
+  await mine.writeMeta('presets_snapshot_v1', '{"version":"本机"}');
+  await writeSettings(other, { theme: 'dark', viewDays: 7, classReminderMinutes: 44 });
+  await other.writeMeta('presets_snapshot_v1', '{"version":"远端"}');
+  await other.writeMeta('presets_content_v1', '{"schools":[]}');
+  await updateEvent(other, book, { title: '买教材' }, at(10));
+  await upload(other);
+  const before = await readSettings(mine);
+  assert.equal(await merge(mine), 1);
+  assert.deepEqual(await readSettings(mine), before);
+  assert.equal(await mine.readMeta('presets_snapshot_v1'), '{"version":"本机"}');
+  assert.equal(await mine.readMeta('presets_content_v1'), undefined);
+});
+
+test('合并：保留本机的当前学期，远端切换的学期按非当前写入', async (t) => {
+  const { mine, other, upload, merge, semester } = await twoDevices(t);
+  const spring = String((await createSemester(other, { userId: 'u1', name: '春季学期', startDate: '2027-02-22' }, at(10)))['id']);
+  assert.equal((await rowOf(other, 'semesters', semester))['is_active'], 0);
+  await upload(other);
+  await merge(mine);
+  assert.equal((await rowOf(mine, 'semesters', semester))['is_active'], 1);
+  const added = await rowOf(mine, 'semesters', spring);
+  assert.deepEqual([added['name'], added['is_active']], ['春季学期', 0]);
+});
+
+test('合并后记下远端时间：下次自动同步上传两边内容，不再提示远端更新', async (t) => {
+  const { server, mine, other, upload, merge, book, form } = await twoDevices(t);
+  await updateEvent(other, book, { title: '买教材' }, at(10));
+  await updateEvent(mine, form, { title: '交申请表' }, at(11));
+  await upload(other);
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'remote-newer');
+  await merge(mine);
+  assert.equal(await mine.readMeta('webdav_last_upload'), String(server.files.get(FIXED)?.modified));
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'uploaded');
+  const { payload } = await readPackageEntries(server.files.get(FIXED)?.bytes as Uint8Array);
+  const titles = (payload.stores.events as Row[]).map((row) => row['title']);
+  assert.deepEqual(titles.sort(), ['买教材', '交申请表'].sort());
+});
+
+test('合并：同一份再合并一次没有可写入的，数据不变', async (t) => {
+  const { mine, other, upload, merge, course, book } = await twoDevices(t);
+  await updateEvent(other, book, { title: '买教材' }, at(10));
+  await deleteCourse(other, course, at(11));
+  await createSemester(other, { userId: 'u1', name: '春季学期', startDate: '2027-02-22' }, at(12));
+  await upload(other);
+  assert.ok((await merge(mine)) > 0);
+  const before = await dump(mine);
+  assert.equal(await merge(mine), 0);
+  assert.deepEqual(await dump(mine), before);
+});
+
+test('合并：下载失败或包损坏时本机不变，仍提示远端更新', async (t) => {
+  const { server, mine, other, upload, book } = await twoDevices(t);
+  await updateEvent(other, book, { title: '买教材' }, at(10));
+  await upload(other);
+  const before = await dump(mine);
+  const expectFailed = async (label: string): Promise<void> => {
+    const result = await downloadAndApply(mine, settings, 'merge');
+    assert.equal(result.ok, false, label);
+    assert.ok((result.error ?? '').length > 0, label);
+    assert.deepEqual(await dump(mine), before, label);
+  };
+
+  const broken = stubFetch(() => new Response(null, { status: 503 }));
+  await expectFailed('服务器报错');
+  broken.restore();
+  const offline = stubFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  await expectFailed('网络不通');
+  offline.restore();
+
+  const file = server.files.get(FIXED) as { bytes: Uint8Array; modified: number };
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  for (const [label, bytes] of [
+    ['不是 zip', encode('不是 zip')],
+    ['只下到一半', file.bytes.slice(0, Math.floor(file.bytes.length / 2))],
+    ['备份正文不是 JSON', zipStore([{ name: 'backup.json', data: encode('{"format":') }])],
+  ] as const) {
+    server.files.set(FIXED, { ...file, bytes });
+    await expectFailed(label);
+  }
+  assert.equal((await maybeAutoSync(mine, AUTO, { startup: true })).action, 'remote-newer');
 });

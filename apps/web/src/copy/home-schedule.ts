@@ -40,6 +40,18 @@ export const scheduleCopy = {
   unmarkDone: '取消完成',
   deleteAdjust: '删除调课记录',
   deleteEvent: '删除日程',
+  adjustDeleted: '已删除调课记录',
+  eventDeleted: (title: string) => `已删除「${title}」`,
+
+  batchSaving: '正在保存…',
+  batchDone: (count: number) => `已完成 ${COUNT('todo', count)}`,
+  batchUndone: (count: number) => `已取消完成 ${COUNT('todo', count)}`,
+  batchMovedTo: (count: number, date: string) => `已把 ${COUNT('todo', count)}改到 ${date}`,
+  batchPostponed: (count: number, days: number) => `已把 ${COUNT('todo', count)}推迟 ${days} 天`,
+  batchMoveNone: '日期没有变化',
+  batchMoveFailed: '改期失败',
+  batchDeleting: '正在删除…',
+  batchDeleted: (count: number) => `已删除 ${COUNT('todo', count)}`,
 
   /** 写入数据库的默认标题 */
   holidayTitle: '放假',

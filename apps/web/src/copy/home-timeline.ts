@@ -1,4 +1,4 @@
-import { COUNT, DELETE } from './common.ts';
+import { COUNT, DELETE_UNDOABLE } from './common.ts';
 
 /** 日程页时间线：条目性质、日期分组与行内文案。 */
 export const timelineCopy = {
@@ -11,9 +11,13 @@ export const timelineCopy = {
     homework: '作业',
     exam: '考试',
     lab: '实验',
+    feed: '订阅',
   },
+  priority: { 1: '高优先', 2: '中优先', 3: '低优先' },
+  repeat: { day: '每天', week: '每周', month: '每月' },
   undated: '未排期',
   dateLabel: (month: number, day: number, weekday: string) => `${month} 月 ${day} 日 ${weekday}`,
+  allDay: '全天',
   makeup: '调休',
   cancelled: '停课',
   /** 停课条目副标题：原来的节次与时间 */
@@ -38,9 +42,34 @@ export const timelineCopy = {
   deleteAdjustLabel: (title: string) => `删除调整：${title}`,
   deleteButton: '删除',
   deleteAdjustTitle: '删除调课记录',
-  deleteAdjustDescription: DELETE('这次调课记录'),
+  deleteAdjustDescription: DELETE_UNDOABLE('这次调课记录'),
   deleteEventTitle: '删除待办',
   deleteEventDescription: (title: string, repeating: boolean) =>
-    DELETE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
+    DELETE_UNDOABLE(title, repeating ? ['全部周次', '关联提醒'] : ['关联提醒']),
   deleteConfirmButton: '确认删除',
+
+  /** 多选 */
+  selectButton: '多选',
+  selectToolbar: '批量操作',
+  selected: (count: number) => `已选 ${COUNT('todo', count)}`,
+  selectItem: (title: string) => `选择：${title}`,
+  selectDay: '全选当天',
+  unselectDay: '取消当天',
+  batchDone: '完成',
+  batchUndone: '取消完成',
+  batchMove: '改期',
+  batchDelete: '删除',
+  batchExit: '退出多选',
+  batchDeleteTitle: (count: number) => `删除 ${COUNT('todo', count)}`,
+  batchDeleteDescription: (count: number, repeating: number) =>
+    `将删除选中的 ${COUNT('todo', count)}及关联提醒，${
+      repeating > 0 ? `其中 ${COUNT('todo', repeating)}会重复，每一次都删除，` : ''
+    }删除后 8 秒内可撤销`,
+  moveTitle: (count: number) => `改期 ${COUNT('todo', count)}`,
+  moveDescription: '钟点不变',
+  moveSkipped: (count: number) => `重复的 ${COUNT('todo', count)}不改期`,
+  moveDate: '改到',
+  moveSubmit: '改到这天',
+  postponeDay: '推迟 1 天',
+  postponeWeek: '推迟 1 周',
 } as const;

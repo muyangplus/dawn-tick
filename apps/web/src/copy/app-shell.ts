@@ -32,7 +32,6 @@ export const appShellCopy = {
     timetable: '课表',
     schedule: '日程',
     settings: '设置',
-    devices: '设备与同步',
     help: '帮助',
     assistant: 'AI 助手',
     mainAria: '主导航',
@@ -42,6 +41,7 @@ export const appShellCopy = {
 
   toolbar: {
     semesterAria: '选择学期',
+    manageSemesters: '管理学期与课程',
     prevWindowAria: '上一屏',
     nextWindowAria: '下一屏',
     weekLabel,
@@ -86,8 +86,10 @@ export const appShellCopy = {
   remoteNewer: {
     title: '远端有较新的备份',
     description: (name: string, detail: string | null) =>
-      `${name}${detail === null ? '' : ` · ${detail}`}。「恢复全部」${OVERWRITE('远端备份', '')}。下载前先备份本机`,
+      `${name}${detail === null ? '' : ` · ${detail}`}。「恢复全部」${OVERWRITE('远端备份', '')}。「合并」保留两边较新的内容，远端已删除的也会删除，不改设置。下载前先备份本机`,
     laterButton: '稍后',
+    mergeButton: '合并',
+    mergeAria: '下载并合并',
     applySettingsButton: '只应用设置与预设',
     applySettingsAria: '下载并只应用设置与预设',
     restoreAllButton: '恢复全部',

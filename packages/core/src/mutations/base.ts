@@ -1,8 +1,8 @@
 // 写入的公共底座：上下文、插入/更新/软删除与级联辅助。只给 mutations/ 内部用，不从包入口导出。
 import { normalizeRow } from '../columns.ts';
-import type { Storage } from '../storage.ts';
+import type { Storage, StoreName } from '../storage.ts';
 import type { ReminderTargetType } from '../types.ts';
-import { assertValid, isValidatedStorage } from '../validation.ts';
+import { assertValid, assertValidBatch, isValidatedStorage } from '../validation.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -26,15 +26,24 @@ export function uuidv7(nowMs: number = Date.now()): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** 一次删除里被软删的一行。 */
+export interface RemovedRow {
+  store: StoreName;
+  id: string;
+}
+
 export interface WriteOptions {
   now?: () => number;
   id?: () => string;
+  /** 给出后，删除时把连带删掉的行依次记进来，供 `restoreRemoved` 撤销 */
+  removed?: RemovedRow[];
 }
 
 export interface Context {
   storage: Storage;
   now: () => number;
   id: () => string;
+  removed: RemovedRow[] | undefined;
 }
 
 export function context(storage: Storage, options: WriteOptions = {}): Context {
@@ -42,6 +51,7 @@ export function context(storage: Storage, options: WriteOptions = {}): Context {
     storage,
     now: options.now ?? (() => Date.now()),
     id: options.id ?? (() => uuidv7()),
+    removed: options.removed,
   };
 }
 
@@ -62,6 +72,29 @@ export async function insert(ctx: Context, store: Parameters<Storage['collection
   return values;
 }
 
+/** 一次写入一批行：整批校验，任一行不过时一行都不写。先腾出唯一键的行排在前面。 */
+export async function writeMany(ctx: Context, store: StoreName, rows: readonly Row[]): Promise<void> {
+  if (rows.length === 0) return;
+  if (!isValidatedStorage(ctx.storage)) await assertValidBatch(ctx.storage, store, rows);
+  await ctx.storage.collection<Row>(store).putMany([...rows]);
+}
+
+/** 改动后的整行，不写入。 */
+export function patchedRow(ctx: Context, store: StoreName, existing: Row, changes: Row): Row {
+  return {
+    ...existing,
+    ...normalizeRow(store, changes),
+    updated_at: ctx.now(),
+    rev: Number(existing['rev'] ?? 0) + 1,
+    dirty: 1,
+  };
+}
+
+/** 软删后的整行，不写入。 */
+export function removedRow(ctx: Context, row: Row): Row {
+  return { ...row, deleted_at: ctx.now(), updated_at: ctx.now(), rev: Number(row['rev'] ?? 0) + 1, dirty: 1 };
+}
+
 export async function patch(
   ctx: Context,
   store: Parameters<Storage['collection']>[0],
@@ -70,13 +103,7 @@ export async function patch(
 ): Promise<Row> {
   const existing = await ctx.storage.collection<Row>(store).get(id);
   if (existing === undefined) throw new Error(`${store} 不存在: ${id}`);
-  const updated: Row = {
-    ...existing,
-    ...normalizeRow(store, changes),
-    updated_at: ctx.now(),
-    rev: Number(existing['rev'] ?? 0) + 1,
-    dirty: 1,
-  };
+  const updated = patchedRow(ctx, store, existing, changes);
   await check(ctx, store, updated);
   await ctx.storage.collection(store).put(updated);
   return updated;
@@ -88,25 +115,7 @@ export async function remove(
   id: string,
 ): Promise<void> {
   const existing = await ctx.storage.collection<Row>(store).get(id);
-  if (existing === undefined) return;
-  const removed: Row = {
-    ...existing,
-    deleted_at: ctx.now(),
-    updated_at: ctx.now(),
-    rev: Number(existing['rev'] ?? 0) + 1,
-    dirty: 1,
-  };
-  await check(ctx, store, removed);
-  await ctx.storage.collection(store).put(removed);
-}
-
-export async function dropReminders(ctx: Context, targetType: ReminderTargetType, targetId: string): Promise<void> {
-  const rows = await ctx.storage.collection<Row>('reminders').getAll();
-  for (const row of rows) {
-    if (row['deleted_at'] !== null) continue;
-    if (row['target_type'] !== targetType || row['target_id'] !== targetId) continue;
-    await remove(ctx, 'reminders', String(row['id']));
-  }
+  if (existing !== undefined) await removeMany(ctx, store, [existing]);
 }
 
 /** 命中的事件连同 parent_id 链上的全部子孙事件。 */
@@ -126,24 +135,57 @@ export function withDescendants(events: readonly Row[], seed: (row: Row) => bool
   return alive.filter((row) => picked.has(String(row['id'])));
 }
 
-/** 删除一批事件及挂在它们上面的提醒。 */
+/** 软删一批行，一次写入；已删除的行跳过。 */
+export async function removeMany(ctx: Context, store: StoreName, rows: readonly Row[]): Promise<void> {
+  const alive = rows.filter(isAlive);
+  await writeMany(ctx, store, alive.map((row) => removedRow(ctx, row)));
+  for (const row of alive) ctx.removed?.push({ store, id: String(row['id']) });
+}
+
+/** 挂在这些目标上、还没删除的提醒。 */
+export async function remindersOf(
+  storage: Storage,
+  targets: Partial<Record<ReminderTargetType, ReadonlySet<string>>>,
+): Promise<Row[]> {
+  const rows = await storage.collection<Row>('reminders').getAll();
+  return rows.filter(
+    (row) => isAlive(row) && targets[row['target_type'] as ReminderTargetType]?.has(String(row['target_id'])) === true,
+  );
+}
+
+const idsOf = (rows: readonly Row[]): Set<string> => new Set(rows.map((row) => String(row['id'])));
+
+/** 删除一批事件及挂在它们上面的提醒；有事件校验不过时一条都不删。 */
 export async function removeEventsDeep(ctx: Context, rows: readonly Row[]): Promise<number> {
   if (rows.length === 0) return 0;
-  const ids = new Set(rows.map((row) => String(row['id'])));
-  for (const reminder of await ctx.storage.collection<Row>('reminders').getAll()) {
-    if (reminder['deleted_at'] !== null || reminder['target_type'] !== 'event') continue;
-    if (ids.has(String(reminder['target_id']))) await remove(ctx, 'reminders', String(reminder['id']));
-  }
-  for (const id of ids) await remove(ctx, 'events', id);
+  const ids = idsOf(rows);
+  const reminders = await remindersOf(ctx.storage, { event: ids });
+  await removeMany(ctx, 'events', rows);
+  await removeMany(ctx, 'reminders', reminders);
   return ids.size;
 }
 
-/** 删除一条排课及挂在它上面的排课级提醒与调课/停课记录（含其子事件与提醒）：不留指向已删排课的孤儿。 */
-export async function removeScheduleDeep(ctx: Context, id: string): Promise<void> {
-  await dropReminders(ctx, 'schedule', id);
-  const events = await ctx.storage.collection<Row>('events').getAll();
-  await removeEventsDeep(ctx, withDescendants(events, (row) => row['ref_schedule_id'] === id));
-  await remove(ctx, 'course_schedules', id);
+/**
+ * 删除一批排课，连同挂在上面的提醒与调课、停课记录（含其子事件与提醒），不留指向已删排课的孤儿。
+ * 整门课一起删时给出 `courseId`，课程级提醒随同一次写入删除。
+ */
+export async function removeSchedulesDeep(ctx: Context, schedules: readonly Row[], courseId?: string): Promise<void> {
+  const scheduleIds = idsOf(schedules);
+  if (scheduleIds.size === 0 && courseId === undefined) return;
+  const events =
+    scheduleIds.size === 0
+      ? []
+      : withDescendants(await ctx.storage.collection<Row>('events').getAll(), (row) =>
+          scheduleIds.has(String(row['ref_schedule_id'])),
+        );
+  const reminders = await remindersOf(ctx.storage, {
+    schedule: scheduleIds,
+    event: idsOf(events),
+    ...(courseId === undefined ? {} : { course: new Set([courseId]) }),
+  });
+  await removeMany(ctx, 'reminders', reminders);
+  await removeMany(ctx, 'events', events);
+  await removeMany(ctx, 'course_schedules', schedules);
 }
 
 export function isAlive(row: Row): boolean {

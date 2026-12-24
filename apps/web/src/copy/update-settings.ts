@@ -1,4 +1,4 @@
-/** 设备与同步 · 更新分组：检查更新、渠道开关、下载源、忽略版本、回滚与近期更新。 */
+/** 设置 · 更新分组：检查更新、渠道开关、下载源、忽略版本、回滚与近期更新。 */
 import { fail } from './common.ts';
 
 export const updateSettingsCopy = {

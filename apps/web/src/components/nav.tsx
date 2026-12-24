@@ -3,7 +3,6 @@ import {
   CalendarDays,
   CircleHelp,
   ListChecks,
-  MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -19,7 +18,7 @@ import { appShellCopy } from '../copy/app-shell.ts';
 import { shortcutsCopy } from '../copy/shortcuts.ts';
 import { Kbd } from './ui/kbd.tsx';
 
-export type NavId = 'timetable' | 'schedule' | 'settings' | 'devices' | 'help';
+export type NavId = 'timetable' | 'schedule' | 'settings' | 'help';
 
 export interface NavItem {
   id: NavId;
@@ -28,21 +27,20 @@ export interface NavItem {
 }
 
 /**
- * 桌面侧栏：导入已并入设置；「设备与同步」承载存储、同步、更新与关于；
- * 「帮助」在设置/设备同一导航体系内，移动端从设置/设备列表进入（底栏不占位）。
+ * 桌面侧栏：存储、同步、更新与关于都在「设置」里；
+ * 移动端从设置列表进入帮助（底栏不占位）。
  */
 export const DESKTOP_NAV: readonly NavItem[] = [
   { id: 'timetable', label: appShellCopy.nav.timetable, icon: CalendarDays },
   { id: 'schedule', label: appShellCopy.nav.schedule, icon: ListChecks },
   { id: 'settings', label: appShellCopy.nav.settings, icon: Settings },
-  { id: 'devices', label: appShellCopy.nav.devices, icon: MonitorSmartphone },
   { id: 'help', label: appShellCopy.nav.help, icon: CircleHelp },
 ];
 
 /** 需要圆点的入口 → 读屏文字 */
 export type NavBadges = Partial<Record<NavId, string>>;
 
-/** 移动端底栏只放四个主页面，帮助从设置/设备列表或顶部「?」进入。 */
+/** 移动端底栏只放三个主页面，帮助从设置列表或顶部「?」进入。 */
 export const MOBILE_NAV: readonly NavItem[] = DESKTOP_NAV.filter((item) => item.id !== 'help');
 
 export function AppSidebar({
@@ -73,7 +71,7 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        'flex shrink-0 flex-col gap-4 border-r border-line bg-surface p-2 transition-[width] duration-150',
+        'flex shrink-0 flex-col gap-4 dt-rail border-r border-line p-2 transition-[width] duration-150',
         collapsed ? 'w-16 items-center' : 'w-60 p-4',
       )}
       data-role="app-sidebar"
@@ -168,12 +166,21 @@ export function BottomNav({
   onSelect: (id: NavId) => void;
   badges?: NavBadges;
 }) {
+  const currentIndex = MOBILE_NAV.findIndex((item) => item.id === current);
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] dt-rail dt-rail-floating border-t border-line pb-[env(safe-area-inset-bottom)]"
       aria-label={appShellCopy.nav.mainAria}
       data-role="bottom-nav"
     >
+      {/* 各项等宽，按序号平移一格；帮助页不在底栏，指示条隐去 */}
+      <span
+        aria-hidden
+        className={cn('dt-slider absolute left-0 top-0.5 flex justify-center', currentIndex === -1 && 'opacity-0')}
+        style={{ width: `${100 / MOBILE_NAV.length}%`, transform: `translateX(${Math.max(0, currentIndex) * 100}%)` }}
+      >
+        <span className="h-[3px] w-7 rounded-full bg-primary-strong" />
+      </span>
       {MOBILE_NAV.map((item) => {
         const Icon = item.icon;
         const active = item.id === current;

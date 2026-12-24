@@ -7,7 +7,7 @@ import { shortcutsCopy } from '../copy/shortcuts.ts';
 import type { GlobalShortcutBinding } from './global-shortcuts.ts';
 
 /** Alt + 数字依次对应的页面，与桌面侧栏同序。 */
-export const PAGE_SHORTCUTS = ['timetable', 'schedule', 'settings', 'devices', 'help'] as const;
+export const PAGE_SHORTCUTS = ['timetable', 'schedule', 'settings', 'help'] as const;
 
 export type ShortcutPage = (typeof PAGE_SHORTCUTS)[number];
 

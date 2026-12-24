@@ -33,7 +33,7 @@ body:
     id: diagnostics
     attributes:
       label: 诊断信息
-      description: 在应用的「设备与同步 → 关于」点「复制诊断信息」后粘贴。打不开应用时，填写版本号。
+      description: 在应用的「设置 → 关于」点「复制诊断信息」后粘贴。打不开应用时，填写版本号。
       render: text
     validations:
       required: true
@@ -41,5 +41,5 @@ body:
     id: logs
     attributes:
       label: 诊断日志
-      description: 选填。在「设备与同步 → 诊断与维护」点「查看日志」复制。发布前请确认其中没有个人信息。
+      description: 选填。在「设置 → 诊断与维护」点「查看日志」复制。发布前请确认其中没有个人信息。
       render: text

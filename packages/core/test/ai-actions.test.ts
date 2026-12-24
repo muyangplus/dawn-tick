@@ -1234,7 +1234,7 @@ test('list_events：给了日期时重复条目按周各列一次，不给时只
 
 test('set_event_done：重复条目必须给有安排的日期，只标这一次', async () => {
   const context = await weeklyFixture();
-  await rejectsArg(context, 'set_event_done', { id: 'hw' }, '「周报」每周重复，要给出 date');
+  await rejectsArg(context, 'set_event_done', { id: 'hw' }, '「周报」会重复，要给出 date');
   await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-09-18' }, '「周报」在 2026-09-18 没有安排');
   await rejectsArg(context, 'set_event_done', { id: 'hw', date: '2026-10-01' }, '「周报」在 2026-10-01 没有安排');
   const { preview } = await call(context, 'set_event_done', { id: 'hw', date: '2026-09-17' });
@@ -1246,6 +1246,49 @@ test('set_event_done：重复条目必须给有安排的日期，只标这一次
   assert.deepEqual(await state(), [0, weeksToMask([1, 2])]);
   await call(context, 'set_event_done', { id: 'hw', date: '2026-09-10', done: false });
   assert.deepEqual(await state(), [0, weeksToMask([2])]);
+});
+
+/** 每天 07:30 的日程，2026-09-10 到 09-13，跳过 11 日、完成 12 日，不属于任何学期。 */
+async function dailyFixture(): Promise<AiCoreContext> {
+  const context = await seeded();
+  await context.storage.collection<EventRow>('events').put(
+    eventRow('run', 'temp', {
+      title: '晨跑', semester_id: null, on_date: '2026-09-10', start_at: Date.UTC(2026, 8, 9, 23, 30), priority: 1,
+      repeat_freq: 'day', repeat_until: '2026-09-13', done_dates: '2026-09-12', skip_dates: '2026-09-11',
+    }),
+  );
+  return context;
+}
+
+test('list_events：按日期重复的日程给了日期时每次一条，没有学期也展开；不给时一条并带规则', async () => {
+  const context = await dailyFixture();
+  const list = async (args: AiArgs) =>
+    ((await call(context, 'list_events', args)).result as { items: Array<Record<string, unknown>> }).items;
+  const [whole, ...rest] = await list({});
+  assert.equal(rest.length, 0);
+  assert.deepEqual(
+    [whole?.['date'], whole?.['repeat'], whole?.['repeatUntil'], whole?.['priority'], whole?.['repeatWeeks']],
+    ['2026-09-10', 'day', '2026-09-13', 1, undefined],
+  );
+  const pick = (items: Array<Record<string, unknown>>) => items.map((item) => [item['date'], item['start'], item['done']]);
+  assert.deepEqual(pick(await list({ from: '2026-09-01' })), [['2026-09-10', '07:30', false], ['2026-09-13', '07:30', false]]);
+  assert.deepEqual(pick(await list({ from: '2026-09-11', to: '2026-09-12', includeDone: true })), [['2026-09-12', '07:30', true]]);
+});
+
+test('set_event_done：按日期重复的日程只标这一次，跳过的日期没有安排', async () => {
+  const context = await dailyFixture();
+  await rejectsArg(context, 'set_event_done', { id: 'run' }, '「晨跑」会重复，要给出 date');
+  await rejectsArg(context, 'set_event_done', { id: 'run', date: '2026-09-11' }, '「晨跑」在 2026-09-11 没有安排');
+  await rejectsArg(context, 'set_event_done', { id: 'run', date: '2026-09-14' }, '「晨跑」在 2026-09-14 没有安排');
+  const { preview } = await call(context, 'set_event_done', { id: 'run', date: '2026-09-13' });
+  assert.equal(preview, '「晨跑」2026-09-13 这一次标为已完成');
+  const state = async () => {
+    const saved = await row<EventRow>(context.storage, 'events', 'run');
+    return [saved.done, saved.done_dates];
+  };
+  assert.deepEqual(await state(), [0, '2026-09-12,2026-09-13']);
+  await call(context, 'set_event_done', { id: 'run', date: '2026-09-10' });
+  assert.deepEqual(await state(), [1, '2026-09-10,2026-09-12,2026-09-13']);
 });
 
 // ---- 提醒 ----

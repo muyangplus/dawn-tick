@@ -1,4 +1,4 @@
-import { formatDate, loadSemester, setEventDone, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
+import { formatDate, loadSemester, repeatDateAt, setEventDone, type EventRow, type ReminderOccurrence, type Storage } from '@dawn-tick/core';
 import { isAndroidApp, isDesktopApp } from './lib/capabilities.ts';
 import { errorMessage } from './lib/errors.ts';
 import {
@@ -251,12 +251,15 @@ export class ReminderScheduler {
       return;
     }
     try {
-      // 和日程卡片上的「完成」同一套写入，重复条目只标这一周
+      // 和日程卡片上的「完成」同一套写入，重复条目只标这一次
       const { eventId, startsAt } = plan.write;
       const { storage, semesterId, timeZone } = this.options;
       // 周次按学期时区算，显示时区可能差一天
-      const zone = (await loadSemester(storage, semesterId))?.time_zone ?? timeZone;
-      const date = startsAt === null ? null : formatDate(startsAt, zone);
+      const semester = await loadSemester(storage, semesterId);
+      const zone = semester?.time_zone ?? timeZone;
+      const row = await storage.collection<EventRow>('events').get(eventId);
+      const date =
+        startsAt === null ? null : row === undefined ? formatDate(startsAt, zone) : repeatDateAt(row, startsAt, semester, zone);
       await setEventDone(storage, eventId, true, date);
     } catch (cause: unknown) {
       logError('reminder', '完成状态写回失败', {
@@ -421,13 +424,9 @@ export class ReminderScheduler {
       }
     }
 
-    // 本轮结果里已不存在（删除、改时间、被抑制）的定时投递要撤掉
-    const current = new Set(this.lastScan.map((item) => item.key));
-    for (const [key, handle] of this.pending) {
-      if (current.has(key)) continue;
-      this.clock.clearTimeout(handle);
-      this.pending.delete(key);
-    }
+    // 定时投递每轮重排：删除、改时间、被抑制的提醒不会按旧时刻再响
+    for (const handle of this.pending.values()) this.clock.clearTimeout(handle);
+    this.pending.clear();
 
     for (const item of this.lastScan) {
       this.memory.deliveries.set(item.key, item);
@@ -440,11 +439,11 @@ export class ReminderScheduler {
       }
       // Android 的未来提醒统一由下方对账排定（覆盖完整前瞻窗口，应用关闭后也能按时响）
       if (isAndroidApp()) continue;
-      if (item.triggerAt - now <= SCAN_INTERVAL_MS && !this.pending.has(item.key)) {
+      if (item.triggerAt - now <= SCAN_INTERVAL_MS) {
         const handle = this.clock.setTimeout(() => {
           this.pending.delete(item.key);
           void this.deliverOnce(item);
-        }, item.triggerAt - now);
+        }, Math.max(0, item.triggerAt - this.clock.now()));
         this.pending.set(item.key, handle);
       }
     }

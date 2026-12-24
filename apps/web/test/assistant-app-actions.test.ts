@@ -25,6 +25,7 @@ import type {
   AssistantNavTarget,
   AssistantSnapshot,
 } from '../src/assistant/host.ts';
+import { SETTINGS_GROUP_IDS } from '../src/screens/settings-groups.ts';
 
 const NOW = Date.UTC(2026, 10, 21, 2, 0);
 
@@ -175,6 +176,13 @@ test('update_settings 接受布尔、枚举与整数范围内的值', async () =
   assert.equal(action('update_settings').risk, 'write');
 });
 
+test('update_settings 的 todoSort 接受按优先级', async () => {
+  const host = fakeHost();
+  assert.deepEqual(await parse('update_settings', { todoSort: 'priority' }, host), { todoSort: 'priority' });
+  assert.ok((await previewOf('update_settings', { todoSort: 'priority' }, host)).includes('start → priority'));
+  await assert.rejects(parse('update_settings', { todoSort: 'title' }, host), argError(/start \/ type \/ priority/));
+});
+
 test('update_settings 的 receiveBeta 接受 true / false / null', async () => {
   assert.deepEqual(await parse('update_settings', { receiveBeta: true }, fakeHost()), { receiveBeta: true });
   assert.deepEqual(await parse('update_settings', { receiveBeta: false }, fakeHost()), { receiveBeta: false });
@@ -261,6 +269,20 @@ test('update_settings 可改每晚预告的开关与时间', async () => {
   assert.deepEqual([current['nightlyPreview'], current['nightlyPreviewTime']], [false, '21:00']);
 });
 
+test('update_settings 可改预告闹钟的开关与提前量，越界时拒绝', async () => {
+  const host = fakeHost();
+  for (const patch of [{ nightlyAlarm: true, nightlyAlarmMinutes: 0 }, { nightlyAlarmMinutes: 240 }]) {
+    assert.deepEqual(await parse('update_settings', patch, host), patch);
+  }
+  await assert.rejects(parse('update_settings', { nightlyAlarm: 'on' }, host), argError(/nightlyAlarm 应为 true 或 false/));
+  for (const minutes of [-1, 241]) {
+    await assert.rejects(parse('update_settings', { nightlyAlarmMinutes: minutes }, host), argError(/nightlyAlarmMinutes 应在 0-240 之间/), String(minutes));
+  }
+  await assert.rejects(parse('update_settings', { nightlyAlarmMinutes: 30.5 }, host), argError(/nightlyAlarmMinutes 应为整数/));
+  const current = (await invoke('get_settings', {}, host)) as Record<string, unknown>;
+  assert.deepEqual([current['nightlyAlarm'], current['nightlyAlarmMinutes']], [false, 60]);
+});
+
 test('update_settings 可改上课静音与进度，按课程关闭的名单不开放', async () => {
   const host = fakeHost();
   const patch = { classMute: true, classProgress: true };
@@ -302,6 +324,11 @@ test('update_settings 的 fontSize 只接受三档，预览写出字号', async 
   await assert.rejects(parse('update_settings', { fontSize: 'huge' }, fakeHost()), argError(/fontSize 只能是 standard \/ large \/ xlarge/));
   await assert.rejects(parse('update_settings', { fontSize: 14 }, fakeHost()), argError(/fontSize 应为文本/));
   assert.ok((await previewOf('update_settings', { fontSize: 'large' }, fakeHost())).includes('字号：standard → large'));
+});
+
+test('update_settings 的 uiStyle 只接受两种风格', async () => {
+  assert.deepEqual(await parse('update_settings', { uiStyle: 'glass' }, fakeHost()), { uiStyle: 'glass' });
+  await assert.rejects(parse('update_settings', { uiStyle: 'neon' }, fakeHost()), argError(/uiStyle 只能是 soft \/ glass/));
 });
 
 test('update_settings 拒绝未知设置项', async () => {
@@ -495,16 +522,31 @@ test('webdav_upload 是写入，run 调 webdavUpload', async () => {
   assert.deepEqual(host.calls, [['webdavUpload']]);
 });
 
-test('webdav_download 是高危，mode 默认 all', async () => {
+test('webdav_download 是高危，mode 默认 merge', async () => {
   assert.equal(action('webdav_download').risk, 'danger');
   const host = fakeHost({ webdav: true });
-  assert.equal(await parse('webdav_download', {}, host), 'all');
-  assert.equal(await parse('webdav_download', { mode: 'settings' }, host), 'settings');
+  assert.equal(await parse('webdav_download', {}, host), 'merge');
+  for (const mode of ['merge', 'all', 'settings']) {
+    assert.equal(await parse('webdav_download', { mode }, host), mode);
+  }
   await assert.rejects(parse('webdav_download', { mode: 'partial' }, host), AiArgError);
   await invoke('webdav_download', {}, host);
+  await invoke('webdav_download', { mode: 'all' }, host);
   await invoke('webdav_download', { mode: 'settings' }, host);
-  assert.deepEqual(host.calls, [['webdavDownload', 'all'], ['webdavDownload', 'settings']]);
-  assert.notEqual(await previewOf('webdav_download', {}, host), await previewOf('webdav_download', { mode: 'settings' }, host));
+  assert.deepEqual(host.calls, [['webdavDownload', 'merge'], ['webdavDownload', 'all'], ['webdavDownload', 'settings']]);
+});
+
+test('webdav_download 三种 mode 的预览各不相同，默认按合并预览', async () => {
+  const host = fakeHost({ webdav: true });
+  const merge = await previewOf('webdav_download', { mode: 'merge' }, host);
+  const all = await previewOf('webdav_download', { mode: 'all' }, host);
+  const settings = await previewOf('webdav_download', { mode: 'settings' }, host);
+  assert.equal(new Set([merge, all, settings]).size, 3);
+  assert.equal(await previewOf('webdav_download', {}, host), merge);
+  assert.match(merge, /合并.*远端已删除的也会删除.*不改设置/);
+  assert.match(all, /覆盖本机全部数据/);
+  assert.match(settings, /只应用设置/);
+  assert.equal(host.calls.length, 0, '预览不下载');
 });
 
 const DEVICES: AssistantLanDevice[] = [
@@ -572,25 +614,34 @@ test('check_update 是查询，返回 host.checkUpdate()', async () => {
 
 // ---- 界面 ----
 
-test('open_page：settings / devices 带分组，其余页面只给 page', async () => {
+test('open_page：settings 可带任一分组，其余页面只给 page', async () => {
   assert.equal(action('open_page').risk, 'query');
-  assert.deepEqual(await parse('open_page', { page: 'settings', group: 'reminders' }, fakeHost()), { kind: 'settings', group: 'reminders' });
+  assert.equal(SETTINGS_GROUP_IDS.length, 15);
+  for (const group of SETTINGS_GROUP_IDS) {
+    assert.deepEqual(await parse('open_page', { page: 'settings', group }, fakeHost()), { kind: 'settings', group });
+  }
   assert.deepEqual(await parse('open_page', { page: 'settings' }, fakeHost()), { kind: 'settings', group: null });
-  assert.deepEqual(await parse('open_page', { page: 'devices', group: 'webdav' }, fakeHost()), { kind: 'devices', group: 'webdav' });
-  assert.deepEqual(await parse('open_page', { page: 'devices' }, fakeHost()), { kind: 'devices', group: null });
-  assert.deepEqual(await parse('open_page', { page: 'timetable' }, fakeHost()), { kind: 'page', page: 'timetable' });
-  assert.deepEqual(await parse('open_page', { page: 'help' }, fakeHost()), { kind: 'page', page: 'help' });
-  // devices 的分组不能用在 settings 上，反之亦然
-  await assert.rejects(parse('open_page', { page: 'settings', group: 'webdav' }, fakeHost()), AiArgError);
-  await assert.rejects(parse('open_page', { page: 'devices', group: 'reminders' }, fakeHost()), AiArgError);
+  for (const page of ['timetable', 'schedule', 'help']) {
+    assert.deepEqual(await parse('open_page', { page }, fakeHost()), { kind: 'page', page });
+  }
+  await assert.rejects(parse('open_page', { page: 'settings', group: 'devices' }, fakeHost()), AiArgError);
+  // 「设备与同步」页已并入设置
+  await assert.rejects(parse('open_page', { page: 'devices' }, fakeHost()), AiArgError);
+  await assert.rejects(parse('open_page', { page: 'devices', group: 'webdav' }, fakeHost()), AiArgError);
   await assert.rejects(parse('open_page', { page: 'profile' }, fakeHost()), AiArgError);
   await assert.rejects(parse('open_page', {}, fakeHost()), AiArgError);
 });
 
+test('open_page 的参数说明列出全部设置分组，不再有 devices', () => {
+  const described = JSON.stringify([action('open_page').description, action('open_page').parameters]);
+  for (const group of SETTINGS_GROUP_IDS) assert.ok(described.includes(group), group);
+  assert.ok(!described.includes('devices') && !described.includes('设备与同步'), described);
+});
+
 test('open_page 的 run 直接跳转', async () => {
   const host = fakeHost();
-  await invoke('open_page', { page: 'devices', group: 'lan' }, host);
-  assert.deepEqual(host.calls, [['navigate', { kind: 'devices', group: 'lan' }]]);
+  await invoke('open_page', { page: 'settings', group: 'lan' }, host);
+  assert.deepEqual(host.calls, [['navigate', { kind: 'settings', group: 'lan' }]]);
 });
 
 test('show_date：mode 默认 week，日期不合法时拒绝', async () => {

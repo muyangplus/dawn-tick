@@ -1,4 +1,5 @@
 // 课表页面数据的形状。
+import type { CalendarFeed } from '../lib/calendar-feeds.ts';
 import {
   dayOfWeek,
   type CourseRow,
@@ -83,7 +84,7 @@ export interface AppData {
   slots: TimeSlotRow[];
   grid: Map<string, LessonCell[]>;
   todayLessons: Occurrence[];
-  /** 待办排序方式：按开始时间 / 按类型 */
+  /** 待办排序方式：按开始时间 / 按类型 / 按优先级 */
   todoSort: TodoSort;
   /** 首页时间线是否列出停课条目 */
   showCancelled: boolean;
@@ -100,9 +101,11 @@ export interface AppData {
   countdowns: EventRow[];
   /** 条目 id → 它的步骤，按添加先后 */
   steps: Map<string, EventRow[]>;
-  /** 每周重复的条目 id → 库里的原行；todos 与 countdowns 里是逐周展开的行 */
+  /** 重复条目 id → 库里的原行；todos 与 countdowns 里是展开后一次一行 */
   repeats: Map<string, EventRow>;
   reschedules: EventRow[];
+  /** 订阅的日历，只读显示在日程时间线 */
+  feeds?: readonly CalendarFeed[];
 }
 
 export interface CourseDetail {

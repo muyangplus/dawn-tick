@@ -9,7 +9,7 @@ export { hasMobileWidgets };
 
 /** 手机端小组件：id 与 Android 端注册的 receiver 一一对应。 */
 export interface MobileWidget {
-  id: 'next' | 'today' | 'week' | 'exam';
+  id: 'next' | 'today' | 'week' | 'exam' | 'todo';
   label: string;
   size: string;
   description: string;
@@ -20,6 +20,7 @@ export const MOBILE_WIDGETS: readonly MobileWidget[] = [
   { id: 'today', size: '4×2', ...appSystemCopy.widget.today },
   { id: 'week', size: '4×4', ...appSystemCopy.widget.week },
   { id: 'exam', size: '2×2', ...appSystemCopy.widget.exam },
+  { id: 'todo', size: '4×3', ...appSystemCopy.widget.todo },
 ];
 
 /** 一键添加的结果：把「系统不支持 / 被停用 / 已添加 / 取消或没弹窗 / 成功」分开。 */

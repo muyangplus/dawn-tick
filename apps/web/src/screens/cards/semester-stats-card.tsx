@@ -32,11 +32,23 @@ export interface SemesterStatsCardProps {
   onAddTodo: () => void;
 }
 
+/** 统计要展开整个学期的课次：同一份数据、同一分钟内切走再切回时沿用上次的结果 */
+const cached = new WeakMap<AppData, { minute: number; stats: SemesterStats }>();
+
+function semesterStatsOf(data: AppData, now: number): SemesterStats {
+  const minute = Math.floor(now / 60_000);
+  const hit = cached.get(data);
+  if (hit !== undefined && hit.minute === minute) return hit.stats;
+  const stats = buildSemesterStats(data, now);
+  cached.set(data, { minute, stats });
+  return stats;
+}
+
 /** 卡片正文：每秒不需要刷新，分钟级节拍够用；数字随数据加载与日期变化更新。 */
 export function SemesterStatsCard({ data, onAddTodo }: SemesterStatsCardProps) {
   const now = useNowTick(60_000);
   const addActions = useAddActions();
-  const stats = buildSemesterStats(data, now);
+  const stats = semesterStatsOf(data, now);
   const addCourse = addActions?.course ?? onAddTodo;
 
   if (stats.empty) {

@@ -21,17 +21,20 @@
 
 | `type` | 含义 | 特有字段 |
 |---|---|---|
-| `temp` | 日程 | `start_at`、`end_at`、`all_day` |
+| `temp` | 日程 | `start_at`、`end_at`、`all_day`、`repeat_freq`、`repeat_until` |
 | `homework` | 作业 | `due_at`、`subject`、`weeks_mask` |
 | `exam` | 考试 | `subject`、`seat_no`、`location`、`start_at` |
 | `lab` | 实验 | `period_start`、`period_end`、`weeks_mask`、`nature` |
-| `todo` | 待办 | `priority`、`due_at`、`done`、`parent_id` |
+| `todo` | 待办 | `due_at`、`done`、`parent_id`、`repeat_freq`、`repeat_until` |
 | `reschedule` | 调课与停课 | `ref_schedule_id`、`action`、`on_date`、`new_date`、`new_period_start` |
 | `holiday` | 放假 | `on_date`、`source` |
 | `makeup` | 调休补课 | `on_date`、`as_day_of_week`、`source` |
 | `workday` | 上课日 | `on_date`、`source` |
 
 - 作业与实验带 `weeks_mask` 时每周重复，星期取 `as_day_of_week`。`done_mask` 记已完成的周次；`done` 为 1 表示全部周次已完成。读取某一次用 `isDoneOn`，写入用 `setEventDone`。
+- 日程与待办带 `repeat_freq`（`day`、`week`、`month`）时按日期重复，从 `on_date` 到 `repeat_until` 当天，最长两年，不受学期限制。每月重复跳过没有这一天的月份。
+- 按日期重复的条目只存一行：`done_dates` 记已完成的日期，`skip_dates` 记跳过的日期，均为升序、逗号分隔的 `YYYY-MM-DD`。`done` 为 1 表示每一次都已完成。跳过某一次用 `setEventSkipped`，展开日期用 `ruleDates`。
+- `priority` 取 1（高）、2（中）、3（低）或空，用于日程、待办、作业、考试与实验。
 - 作业的步骤是 `parent_id` 指向该作业的 `todo` 行，只用 `title` 与 `done`。读取条目时用 `isStepRow` 排除。
 - 调课动作写入时只使用 `move` 与 `cancel`；`move` 必须有 `new_date`。
 - 假期来源的优先级为 `manual`、`from_school`、`builtin`。
@@ -98,6 +101,7 @@
 | `006_schema_version` | 统一三端的版本记录 |
 | `007_reminder_advance` | 提醒提前量上限从 1 天放宽到 7 天，重建提醒表 |
 | `008_weekly_done` | 作业也能每周重复，重复条目按周记完成，重建条目表 |
+| `009_event_repeat` | 日程可按日期重复，优先级放宽到各类条目，重建条目表 |
 
 - Windows 由 `tauri-plugin-sql` 执行迁移；Web 与 Android 每次启动时调用 `migrate`。
 - 已执行到的迁移记录在 `app_meta.schema_version`。
@@ -109,6 +113,6 @@
 
 1. 在 `packages/core/src/schema/` 追加编号递增的 SQL 文件。
 2. 在 `packages/core/package.json` 的 `exports` 登记。
-3. 在 `apps/desktop/src-tauri/src/lib.rs` 加入迁移列表。
+3. 加入两份迁移列表：Windows 在 `apps/desktop/src-tauri/src/lib.rs`，Web 与 Android 在 `apps/web/src/db/platform.ts` 的 `MIGRATIONS`。
 4. 更新 `tools/schema-check/validate_schema.py`。
 5. 运行[数据模型校验](../development/testing.md#单独运行)，并补充迁移测试。

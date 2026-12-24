@@ -9,8 +9,14 @@ import {
   insert,
   isAlive,
   patch,
+  patchedRow,
+  remindersOf,
   remove,
+  removeMany,
+  removedRow,
   withDescendants,
+  writeMany,
+  type Context,
   type Row,
   type WriteOptions,
 } from './base.ts';
@@ -110,30 +116,24 @@ export async function replaceTimeSlots(
 ): Promise<Row[]> {
   assertPeriods(periods);
   const ctx = context(storage, options);
-  const existing = (await storage.collection<Row>('time_slots').getAll()).filter(
-    (row) => isAlive(row) && row['semester_id'] === semesterId,
-  );
-  for (const row of existing) await remove(ctx, 'time_slots', String(row['id']));
-
-  const rows: Row[] = [];
-  for (const period of periods) {
-    rows.push(
-      await insert(ctx, 'time_slots', {
-        id: ctx.id(),
-        semester_id: semesterId,
-        period_no: period.periodNo,
-        start_time: period.startTime,
-        end_time: period.endTime,
-        label: period.label ?? null,
-        section: period.section,
-        created_at: ctx.now(),
-        updated_at: ctx.now(),
-        deleted_at: null,
-        rev: 0,
-        dirty: 1,
-      }),
-    );
-  }
+  const existing = await aliveTimeSlots(storage, semesterId);
+  const rows = periods.map((period): Row => ({
+    id: ctx.id(),
+    semester_id: semesterId,
+    period_no: period.periodNo,
+    start_time: period.startTime,
+    end_time: period.endTime,
+    label: period.label ?? null,
+    section: period.section,
+    created_at: ctx.now(),
+    updated_at: ctx.now(),
+    deleted_at: null,
+    rev: 0,
+    dirty: 1,
+  }));
+  // 旧节次先删，腾出节次编号；一次写入，中途失败时原表不动
+  await writeMany(ctx, 'time_slots', [...existing.map((row) => removedRow(ctx, row)), ...rows]);
+  for (const row of existing) ctx.removed?.push({ store: 'time_slots', id: String(row['id']) });
   return rows;
 }
 
@@ -278,6 +278,23 @@ async function periodsOf(storage: Storage, semesterId: string): Promise<PeriodIn
   }));
 }
 
+/** 取消当前标记后的学期行，不写入；`exceptId` 不动。 */
+async function deactivatedRows(ctx: Context, userId: string, exceptId?: string): Promise<Row[]> {
+  return (await ctx.storage.collection<Row>('semesters').getAll())
+    .filter((row) => isAlive(row) && row['user_id'] === userId && row['is_active'] === 1 && row['id'] !== exceptId)
+    .map((row) => patchedRow(ctx, 'semesters', row, { is_active: 0 }));
+}
+
+/** 切换当前学期：取消旧的与设为新的一次写入，中途失败时仍是原来的学期。 */
+export async function activateSemester(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {
+  const ctx = context(storage, options);
+  const target = await storage.collection<Row>('semesters').get(id);
+  if (target === undefined || !isAlive(target)) throw new Error(`semesters 不存在: ${id}`);
+  const rows = await deactivatedRows(ctx, String(target['user_id']), id);
+  if (target['is_active'] !== 1) rows.push(patchedRow(ctx, 'semesters', target, { is_active: 1 }));
+  await writeMany(ctx, 'semesters', rows);
+}
+
 export async function createSemester(
   storage: Storage,
   input: CreateSemesterInput,
@@ -286,14 +303,7 @@ export async function createSemester(
   const ctx = context(storage, options);
   const periods = input.timeSlotsFrom === undefined ? [] : await periodsOf(storage, input.timeSlotsFrom);
   await ensureUser(storage, input.userId, '我', options);
-  if (input.isActive !== false) {
-    const rows = await storage.collection<Row>('semesters').getAll();
-    for (const row of rows) {
-      if (row['deleted_at'] !== null || row['user_id'] !== input.userId || row['is_active'] !== 1) continue;
-      await patch(ctx, 'semesters', String(row['id']), { is_active: 0 });
-    }
-  }
-  const created = await insert(ctx, 'semesters', {
+  const created: Row = {
     id: ctx.id(),
     user_id: input.userId,
     name: input.name,
@@ -306,7 +316,9 @@ export async function createSemester(
     deleted_at: null,
     rev: 0,
     dirty: 1,
-  });
+  };
+  const deactivated = input.isActive === false ? [] : await deactivatedRows(ctx, input.userId);
+  await writeMany(ctx, 'semesters', [...deactivated, created]);
 
   if (periods.length > 0) {
     await replaceTimeSlots(storage, String(created['id']), periods, options);
@@ -323,10 +335,6 @@ export async function updateSemester(
   options: WriteOptions = {},
 ): Promise<Row> {
   return patch(context(storage, options), 'semesters', id, changes);
-}
-
-export async function deleteSemester(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {
-  await remove(context(storage, options), 'semesters', id);
 }
 
 export interface SemesterDeleteReport {
@@ -361,43 +369,35 @@ export async function deleteSemesterDeep(
     (row) => isAlive(row) && courseIds.has(String(row['course_id'])),
   );
   const scheduleIds = new Set(schedules.map((row) => String(row['id'])));
-  const slots = (await storage.collection<Row>('time_slots').getAll()).filter(
-    (row) => isAlive(row) && row['semester_id'] === id,
-  );
+  const slots = await aliveTimeSlots(storage, id);
   // 本学期的事件、挂在本学期排课上的调课/停课（semester_id 可能为空），以及它们的子孙事件
   const events = withDescendants(
     await storage.collection<Row>('events').getAll(),
     (row) => row['semester_id'] === id || scheduleIds.has(String(row['ref_schedule_id'])),
   );
-  const eventIds = new Set(events.map((row) => String(row['id'])));
-  const reminders = (await storage.collection<Row>('reminders').getAll()).filter((row) => {
-    if (!isAlive(row)) return false;
-    const target = String(row['target_id']);
-    if (row['target_type'] === 'course') return courseIds.has(target);
-    if (row['target_type'] === 'schedule') return scheduleIds.has(target);
-    if (row['target_type'] === 'event') return eventIds.has(target);
-    return false;
+  const reminders = await remindersOf(storage, {
+    course: courseIds,
+    schedule: scheduleIds,
+    event: new Set(events.map((row) => String(row['id']))),
   });
 
-  for (const row of reminders) await remove(ctx, 'reminders', String(row['id']));
-  for (const row of schedules) await remove(ctx, 'course_schedules', String(row['id']));
-  for (const row of courses) await remove(ctx, 'courses', String(row['id']));
-  for (const row of slots) await remove(ctx, 'time_slots', String(row['id']));
-  for (const row of events) await remove(ctx, 'events', String(row['id']));
+  await removeMany(ctx, 'reminders', reminders);
+  await removeMany(ctx, 'course_schedules', schedules);
+  await removeMany(ctx, 'courses', courses);
+  await removeMany(ctx, 'time_slots', slots);
+  await removeMany(ctx, 'events', events);
 
-  const wasActive = semester['is_active'] === 1;
-  const userId = semester['user_id'];
-  await remove(ctx, 'semesters', id);
-
-  if (wasActive) {
-    const rest = (await storage.collection<Row>('semesters').getAll())
-      .filter((row) => isAlive(row) && row['user_id'] === userId)
-      .sort((left, right) => String(right['start_date']).localeCompare(String(left['start_date'])));
-    const next = rest[0];
-    if (next !== undefined) {
-      await patch(ctx, 'semesters', String(next['id']), { is_active: 1 });
-    }
-  }
+  const next =
+    semester['is_active'] !== 1
+      ? undefined
+      : (await storage.collection<Row>('semesters').getAll())
+          .filter((row) => isAlive(row) && row['id'] !== id && row['user_id'] === semester['user_id'])
+          .sort((left, right) => String(right['start_date']).localeCompare(String(left['start_date'])))[0];
+  await writeMany(ctx, 'semesters', [
+    removedRow(ctx, semester),
+    ...(next === undefined ? [] : [patchedRow(ctx, 'semesters', next, { is_active: 1 })]),
+  ]);
+  ctx.removed?.push({ store: 'semesters', id });
 
   return {
     courses: courses.length,

@@ -60,7 +60,7 @@ export async function runSystemCalendarCases(check: Check): Promise<void> {
   const show = (semesterOf: string | null) =>
     mount(
       <>
-        <TimeCard settings={DEFAULT_SETTINGS} onPatch={async () => {}} storage={storage} semesterId={semesterOf} />
+        <TimeCard onChanged={() => undefined} settings={DEFAULT_SETTINGS} onPatch={async () => {}} storage={storage} semesterId={semesterOf} />
         <Toaster mode="light" />
       </>,
     );

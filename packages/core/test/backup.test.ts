@@ -10,12 +10,35 @@ import {
   summarizeBackup,
   type ImportBackupOptions,
 } from '../src/backup.ts';
-import { createSemester, setEventDone } from '../src/mutations.ts';
+import {
+  createEvent,
+  createSemester,
+  deleteCourse,
+  deleteEvent,
+  deleteSchedule,
+  setEventDone,
+  setReminder,
+  updateCourse,
+  updateEvent,
+} from '../src/mutations.ts';
 import { isDoneOn } from '../src/event-repeats.ts';
 import type { EventRow } from '../src/types.ts';
 import { EXPORT_EXCLUDED_KEYS, LAN_EXCLUDED_KEYS, SETTING_META_KEYS, readSettings, writeSettings } from '../src/settings.ts';
 import { activeSemester, weekView } from '../src/repository.ts';
-import { START_DATE, USER_ID, createStorage, eventRow, semesterRow, timeSlotRow, userRow, weekRange } from './kit/index.ts';
+import {
+  NOW,
+  SEMESTER_ID,
+  START_DATE,
+  USER_ID,
+  courseRow,
+  createStorage,
+  eventRow,
+  scheduleRow,
+  semesterRow,
+  timeSlotRow,
+  userRow,
+  weekRange,
+} from './kit/index.ts';
 import { validatedStorage } from '../src/validation.ts';
 import { addDays } from '../src/time.ts';
 import type { Storage } from '../src/storage.ts';
@@ -122,6 +145,117 @@ test('非法行被跳过并给出警告', async () => {
   const result = await importBackup(target, payload);
   assert.equal(result.skipped, 1);
   assert.ok(result.warnings.some((warning) => warning.includes('color')));
+});
+
+test('不存在的时刻与写法不对的日期：导入时跳过并给出警告', async () => {
+  const { storage, semesterId } = await seedStorage();
+  const payload = await exportBackup(storage);
+  payload.stores.semesters = [
+    ...(payload.stores.semesters ?? []),
+    semesterRow({ id: 'sem-slash', is_active: 0, start_date: '2026/02/30' }),
+  ];
+  payload.stores.time_slots = [...(payload.stores.time_slots ?? []), { ...timeSlotRow(30, '99:99', '99:99'), semester_id: semesterId }];
+  payload.stores.course_schedules = [
+    ...(payload.stores.course_schedules ?? []),
+    scheduleRow('s-bad', 'c-1', [1], { start_time: '99:00', end_time: '99:30' }),
+  ];
+  payload.stores.events = [eventRow('lab-bad', 'lab', { semester_id: semesterId, on_date: '2026-02-30' })];
+
+  for (const target of [createStorage(), validatedStorage(createStorage())]) {
+    const result = await importBackup(target, payload);
+    assert.equal(result.skipped, 4);
+    for (const rule of ['semesters: start_date', 'time_slots: start_time', 'course_schedules: start_time', 'events: on_date']) {
+      assert.ok(result.warnings.some((warning) => warning.startsWith(rule)), `${rule}：${result.warnings.join(' / ')}`);
+    }
+    assert.deepEqual((await target.collection<{ id: string }>('semesters').getAll()).map((row) => row.id), [semesterId]);
+    assert.equal(await target.collection('time_slots').get('ts-30'), undefined);
+    assert.deepEqual((await target.collection<{ id: string }>('course_schedules').getAll()).map((row) => row.id), ['s-1']);
+    assert.equal(await target.collection('events').get('lab-bad'), undefined);
+  }
+});
+
+const REPAIRED_WARNING = 'semesters: 时区或开学日期无效，已改正';
+
+/** 一个学期连同节次、两门课与排课。 */
+function semesterStores(overrides: Parameters<typeof semesterRow>[0]) {
+  return {
+    users: [userRow()],
+    semesters: [semesterRow(overrides)],
+    time_slots: [timeSlotRow(1, '08:00', '08:45'), timeSlotRow(2, '08:55', '09:40')],
+    courses: [courseRow('c-1', '高等数学'), courseRow('c-2', '大学物理')],
+    course_schedules: [scheduleRow('s-1', 'c-1', [1, 2]), scheduleRow('s-2', 'c-2', [1, 2], { day_of_week: 3 })],
+  };
+}
+
+const backupOf = (stores: ReturnType<typeof semesterStores>) => ({
+  format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: 0, stores, meta: {},
+}) as const;
+
+test('学期的时区无效或日期不存在：改正后连同节次、课程与排课导入空库', async () => {
+  for (const [bad, fixed] of [
+    [{ time_zone: 'Mars/X' }, { time_zone: 'Asia/Shanghai', start_date: START_DATE }],
+    [{ start_date: '2026-02-30', time_zone: 'Asia/Tokyo' }, { time_zone: 'Asia/Tokyo', start_date: '2026-03-02' }],
+    [{ start_date: '2026-02-30', time_zone: 'Mars/X' }, { time_zone: 'Asia/Shanghai', start_date: '2026-03-02' }],
+  ] as const) {
+    for (const target of [createStorage(), validatedStorage(createStorage())]) {
+      const result = await importBackup(target, backupOf(semesterStores(bad)));
+      assert.equal(result.skipped, 0);
+      assert.deepEqual(result.warnings, [REPAIRED_WARNING]);
+      const semester = await activeSemester(target, USER_ID);
+      assert.deepEqual({ time_zone: semester?.time_zone, start_date: semester?.start_date }, fixed);
+      for (const store of ['time_slots', 'courses', 'course_schedules'] as const) {
+        assert.equal((await target.collection(store).getAll()).length, 2, store);
+      }
+    }
+  }
+});
+
+test('库里有坏学期时导出再清空导入：课程与排课都还在', async () => {
+  const storage = validatedStorage(createStorage());
+  for (const [store, rows] of Object.entries(semesterStores({ start_date: '2026-02-30', time_zone: 'Mars/X' }))) {
+    await storage.collection<{ id: string }>(store as keyof ReturnType<typeof semesterStores>).putMany(rows);
+  }
+
+  const payload = parseBackup(JSON.stringify(await exportBackup(storage)));
+  const result = await importBackup(storage, payload, { mode: 'clear' });
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.warnings, [REPAIRED_WARNING]);
+  assert.equal((await activeSemester(storage, USER_ID))?.start_date, '2026-03-02');
+  for (const store of ['time_slots', 'courses', 'course_schedules'] as const) {
+    assert.equal((await storage.collection(store).getAll()).length, 2, store);
+  }
+});
+
+test('有效的学期原样导入，没有警告', async () => {
+  const target = createStorage();
+  const source = { start_date: '2028-02-29', time_zone: 'America/New_York' };
+  const result = await importBackup(target, backupOf(semesterStores(source)));
+  assert.deepEqual(result.warnings, []);
+  const semester = await activeSemester(target, USER_ID);
+  assert.deepEqual({ start_date: semester?.start_date, time_zone: semester?.time_zone }, source);
+});
+
+test('已删除的坏学期不改正，也不警告', async () => {
+  const target = createStorage();
+  const source = { start_date: '2026-02-30', time_zone: 'Mars/X', deleted_at: NOW };
+  const result = await importBackup(target, backupOf(semesterStores(source)));
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.warnings, []);
+  const row = await target.collection<ReturnType<typeof semesterRow>>('semesters').get(SEMESTER_ID);
+  assert.deepEqual({ start_date: row?.start_date, time_zone: row?.time_zone, deleted_at: row?.deleted_at }, source);
+});
+
+test('备份里不是字符串的设置值被丢掉，meta 不是对象时当作没有', async () => {
+  const payload = await exportBackup((await seedStorage()).storage);
+  const parse = (meta: unknown) => parseBackup(JSON.stringify({ ...payload, meta }));
+  assert.deepEqual(parse({ theme: 'dark', view_days: 7, language: null, theme_preset: { a: 1 }, sound: true }).meta, { theme: 'dark' });
+  for (const meta of [null, undefined, [], [1, 2], 3, 'theme', false]) assert.deepEqual(parse(meta).meta, {}, JSON.stringify(meta));
+
+  const target = createStorage();
+  await importBackup(target, parse({ theme: 'dark', view_days: 7 }));
+  const settings = await readSettings(target);
+  assert.equal(settings.theme, 'dark');
+  assert.equal(await target.readMeta('view_days'), undefined);
 });
 
 test('备份文件格式校验', async () => {
@@ -638,10 +772,193 @@ test('重复作业与按周完成随备份还原；比当前更新的版本拒�
   await source.collection('semesters').put(semesterRow());
   await source.collection('events').put(eventRow('hw', 'homework', { on_date: '2026-09-10', weeks_mask: 0b111, as_day_of_week: 4, done_mask: 0b010 }));
   const payload = await exportBackup(source);
-  assert.equal(payload.version, 2);
+  assert.equal(payload.version, BACKUP_VERSION);
   const target = createStorage();
   assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
   const row = await target.collection<EventRow>('events').get('hw');
   assert.deepEqual([row?.weeks_mask, row?.done, row?.done_mask], [0b111, 0, 0b010]);
   assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: BACKUP_VERSION + 1 })), /高于当前支持/);
+});
+
+test('格式 2 的备份没有重复与跳过的列：补默认值，本机同一条的旧值不留下', async () => {
+  const old = eventRow('run', 'temp', { title: '晨跑', on_date: '2026-09-10', updated_at: 9_000_000_000_000 });
+  const payload = parseBackup(JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: 2,
+    exportedAt: 1,
+    stores: { users: [userRow()], semesters: [semesterRow()], events: [old, eventRow('new', 'todo', { priority: 2 })] },
+    meta: {},
+  }));
+  const storage = validatedStorage(createStorage());
+  await storage.collection('users').put(userRow());
+  await storage.collection('semesters').put(semesterRow());
+  await storage.collection('events').put(
+    eventRow('run', 'temp', { on_date: '2026-09-10', repeat_freq: 'day', repeat_until: '2026-09-12', done_dates: '2026-09-10', skip_dates: '2026-09-11', updated_at: 1 }),
+  );
+  assert.deepEqual((await importBackup(storage, payload, { mode: 'merge' })).warnings, []);
+  for (const [id, title] of [['run', '晨跑'], ['new', 'new']] as const) {
+    const row = await storage.collection<EventRow>('events').get(id);
+    assert.deepEqual(
+      [row?.title, row?.done_mask, row?.repeat_freq, row?.repeat_until, row?.done_dates, row?.skip_dates],
+      [title, 0, null, null, '', ''],
+    );
+  }
+});
+
+test('格式 3：重复日程的规则、完成、跳过与优先级往返一致', async () => {
+  const source = createStorage();
+  await source.collection('users').put(userRow());
+  await source.collection('semesters').put(semesterRow());
+  const row = eventRow('run', 'temp', {
+    on_date: '2026-09-10', priority: 1, done_mask: 0, repeat_freq: 'month', repeat_until: '2027-01-10', done_dates: '2026-09-10', skip_dates: '2026-10-10,2026-11-10',
+  });
+  await source.collection('events').put(row);
+  const payload = await exportBackup(source);
+  assert.equal(payload.version, 3);
+  const target = validatedStorage(createStorage());
+  assert.deepEqual((await importBackup(target, parseBackup(JSON.stringify(payload)))).warnings, []);
+  assert.deepEqual({ ...(await target.collection<EventRow>('events').get('run')) }, { ...row, dirty: 1 });
+  assert.throws(() => parseBackup(JSON.stringify({ ...payload, version: 4 })), /高于当前支持/);
+});
+
+/** 每次取值前进 1 毫秒：级联删除的各行时刻相近而不相同 */
+function clockFrom(at: number): { now: () => number } {
+  let next = at;
+  return { now: () => next++ };
+}
+
+/** 两台内容相同的设备：课程 c（排课 s、停课 off、三者的提醒）与作业 hw（步骤 step、二者的提醒） */
+async function twoDevices(): Promise<[Storage, Storage]> {
+  const source = validatedStorage(createStorage());
+  await source.collection('users').put(userRow());
+  await source.collection('semesters').put(semesterRow());
+  await source.collection('courses').put(courseRow('c', '高等数学'));
+  await source.collection('course_schedules').put(scheduleRow('s', 'c', [1, 2, 3]));
+  const at = (id: string) => ({ id: () => id, now: () => NOW });
+  const base = { userId: USER_ID, semesterId: SEMESTER_ID };
+  await source.collection('events').put(eventRow('off', 'reschedule', { ref_schedule_id: 's', on_date: START_DATE, action: 'cancel' }));
+  await createEvent(source, { ...base, type: 'homework', title: '习题一', onDate: '2026-09-10' }, at('hw'));
+  await createEvent(source, { ...base, type: 'todo', title: '第一步', parentId: 'hw' }, at('step'));
+  await setReminder(source, { userId: USER_ID, targetType: 'course', targetId: 'c' }, at('r-c'));
+  await setReminder(source, { userId: USER_ID, targetType: 'schedule', targetId: 's' }, at('r-s'));
+  for (const id of ['off', 'hw', 'step']) {
+    await setReminder(source, { userId: USER_ID, targetType: 'event', targetId: id }, at(`r-${id}`));
+  }
+  const payload = await exportBackup(source);
+  const devices: [Storage, Storage] = [validatedStorage(createStorage()), validatedStorage(createStorage())];
+  for (const device of devices) assert.deepEqual((await importBackup(device, payload)).warnings, []);
+  return devices;
+}
+
+const COURSE_GROUP = ['c', 's', 'off', 'r-c', 'r-s', 'r-off'];
+const HOMEWORK_GROUP = ['hw', 'step', 'r-hw', 'r-step'];
+
+/** 课程、排课、条目与提醒的全部行，按表与 id 排好；`dirty` 只在本机有意义，不比较 */
+async function contentRows(storage: Storage): Promise<Array<Record<string, unknown>>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const store of ['courses', 'course_schedules', 'events', 'reminders'] as const) {
+    const rows = await storage.collection<Record<string, unknown>>(store).getAll();
+    rows.sort((left, right) => (String(left['id']) < String(right['id']) ? -1 : 1));
+    out.push(...rows.map((row) => ({ ...row, dirty: 0 })));
+  }
+  return out;
+}
+
+/** `ids` 中未删除的行 */
+async function aliveOf(storage: Storage, ids: readonly string[]): Promise<string[]> {
+  const alive = new Set((await contentRows(storage)).filter((row) => row['deleted_at'] === null).map((row) => row['id']));
+  return ids.filter((id) => alive.has(id));
+}
+
+async function mergeFrom(target: Storage, source: Storage): Promise<number> {
+  const result = await importBackup(target, await exportBackup(source), { mode: 'merge' });
+  assert.deepEqual(result.warnings, []);
+  return result.imported;
+}
+
+/** 互相合并后两边一致，再合并一次没有改动 */
+async function assertConverged(a: Storage, b: Storage): Promise<void> {
+  assert.deepEqual(await contentRows(a), await contentRows(b));
+  assert.deepEqual([await mergeFrom(a, b), await mergeFrom(b, a)], [0, 0]);
+}
+
+test('合并：来源删除课程后本机又改了课程名，课程、排课、停课与提醒都保留', async () => {
+  const [local, remote] = await twoDevices();
+  await deleteCourse(remote, 'c', clockFrom(NOW + 60_000));
+  assert.deepEqual(await aliveOf(remote, COURSE_GROUP), []);
+  await updateCourse(local, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+
+  assert.equal(await mergeFrom(local, remote), 0);
+  assert.deepEqual(await aliveOf(local, COURSE_GROUP), COURSE_GROUP);
+  assert.equal((await local.collection<Record<string, unknown>>('courses').get('c'))?.['name'], '高数 A');
+});
+
+test('合并：本机删除课程后来源又改了课程名，课程、排课、停课与提醒都恢复', async () => {
+  const [local, remote] = await twoDevices();
+  await deleteCourse(local, 'c', clockFrom(NOW + 60_000));
+  await updateCourse(remote, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+
+  assert.equal(await mergeFrom(local, remote), COURSE_GROUP.length);
+  assert.deepEqual(await aliveOf(local, COURSE_GROUP), COURSE_GROUP);
+  assert.equal((await local.collection<Record<string, unknown>>('courses').get('c'))?.['name'], '高数 A');
+});
+
+test('合并：一台删除课程、另一台更晚修改，先后顺序不影响结果，再合并一次没有改动', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, COURSE_GROUP), COURSE_GROUP);
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：作业删除后另一台又改了标题，步骤与提醒一起保留或恢复，两台一致', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    assert.deepEqual(await aliveOf(a, HOMEWORK_GROUP), []);
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    assert.deepEqual(await aliveOf(first, HOMEWORK_GROUP), HOMEWORK_GROUP);
+    await mergeFrom(second, first);
+    assert.equal((await a.collection<EventRow>('events').get('hw'))?.title, '习题二');
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：早已单独删除的排课与步骤不随课程、作业恢复', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await deleteSchedule(a, 's', clockFrom(NOW + 54_000));
+    await deleteEvent(a, 'step', clockFrom(NOW + 54_000));
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 120_000));
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 120_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, [...COURSE_GROUP, ...HOMEWORK_GROUP]), ['c', 'r-c', 'hw', 'r-hw']);
+    await assertConverged(a, b);
+  }
+});
+
+test('合并：删除后没有人再改时，课程与作业整组删除', async () => {
+  for (const deletedFirst of [true, false]) {
+    const [a, b] = await twoDevices();
+    await updateCourse(b, 'c', { name: '高数 A' }, clockFrom(NOW + 30_000));
+    await updateEvent(b, 'hw', { title: '习题二' }, clockFrom(NOW + 30_000));
+    await deleteCourse(a, 'c', clockFrom(NOW + 60_000));
+    await deleteEvent(a, 'hw', clockFrom(NOW + 60_000));
+    const [first, second] = deletedFirst ? [a, b] : [b, a];
+    await mergeFrom(first, second);
+    await mergeFrom(second, first);
+    assert.deepEqual(await aliveOf(a, [...COURSE_GROUP, ...HOMEWORK_GROUP]), []);
+    await assertConverged(a, b);
+  }
 });
