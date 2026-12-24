@@ -1,4 +1,5 @@
 import { readMetaMany, type Collection, type Storage, type StoreName } from './storage.ts';
+import { isDateText, isValidTimeZone } from './time.ts';
 import { MAX_PERIODS } from './timetable.ts';
 
 const EVENT_TYPES = ['exam', 'todo', 'temp', 'homework', 'lab', 'reschedule', 'holiday', 'makeup', 'workday'] as const;
@@ -55,11 +56,20 @@ function inRange(value: unknown, min: number, max: number): boolean {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
+const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const LOOSE_TIME_RE = /^\d{2}:\d{2}$/;
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
+function isDate(strict: boolean, value: unknown): value is string {
+  return isText(value) && (strict ? isDateText(value) : DATE_RE.test(value));
+}
+
+function isTime(strict: boolean, value: unknown): value is string {
+  return isText(value) && (strict ? TIME_RE : LOOSE_TIME_RE).test(value);
+}
+
 /** 按日期重复：只有日程能用，起止日期都要有；日期清单是逗号分隔的 YYYY-MM-DD。 */
-function checkRepeat(out: Violation[], store: StoreName, key: string | null, row: Row): void {
+function checkRepeat(out: Violation[], store: StoreName, key: string | null, row: Row, strict: boolean): void {
   const freq = row['repeat_freq'] ?? null;
   const until = row['repeat_until'] ?? null;
   if (freq === null) {
@@ -68,14 +78,14 @@ function checkRepeat(out: Violation[], store: StoreName, key: string | null, row
     const start = row['on_date'];
     if (!REPEAT_FREQS.includes(freq as never)) push(out, store, key, 'repeat_freq', '必须是 day / week / month');
     if (row['type'] !== 'todo' && row['type'] !== 'temp') push(out, store, key, 'repeat_freq', '仅日程可设置');
-    if (!isText(start) || !DATE_RE.test(start)) push(out, store, key, 'on_date', '重复的日程必须给出日期');
-    if (!isText(until) || !DATE_RE.test(until)) push(out, store, key, 'repeat_until', '必须是 YYYY-MM-DD');
+    if (!isDate(strict, start)) push(out, store, key, 'on_date', '重复的日程必须给出日期');
+    if (!isDate(strict, until)) push(out, store, key, 'repeat_until', '必须是 YYYY-MM-DD');
     else if (isText(start) && until < start) push(out, store, key, 'repeat_until', '不能早于首次日期');
   }
   for (const field of ['done_dates', 'skip_dates']) {
     const value = row[field];
     if (value === undefined || value === '') continue;
-    if (!isText(value) || !value.split(',').every((date) => DATE_RE.test(date))) push(out, store, key, field, '必须是逗号分隔的日期');
+    if (!isText(value) || !value.split(',').every((date) => isDate(strict, date))) push(out, store, key, field, '必须是逗号分隔的日期');
   }
 }
 
@@ -84,7 +94,7 @@ function push(out: Violation[], store: StoreName, key: string | null, rule: stri
 }
 
 /** 自定义时间：两个要么都空，要么都是 HH:MM 且结束晚于开始。 */
-function pushClockRange(out: Violation[], store: StoreName, key: string | null, row: Row): void {
+function pushClockRange(out: Violation[], store: StoreName, key: string | null, row: Row, strict: boolean): void {
   const start = row['start_time'];
   const end = row['end_time'];
   const hasStart = start !== null && start !== undefined;
@@ -94,16 +104,21 @@ function pushClockRange(out: Violation[], store: StoreName, key: string | null, 
     push(out, store, key, 'start_time', '自定义时间需要同时给出开始与结束');
     return;
   }
-  if (!isText(start) || !TIME_RE.test(start)) push(out, store, key, 'start_time', '必须是 HH:MM');
-  if (!isText(end) || !TIME_RE.test(end)) push(out, store, key, 'end_time', '必须是 HH:MM');
-  if (isText(start) && isText(end) && TIME_RE.test(start) && TIME_RE.test(end) && end <= start) {
+  if (!isTime(strict, start)) push(out, store, key, 'start_time', '必须是 HH:MM');
+  if (!isTime(strict, end)) push(out, store, key, 'end_time', '必须是 HH:MM');
+  if (isTime(strict, start) && isTime(strict, end) && end <= start) {
     push(out, store, key, 'end_time', '结束时间必须晚于开始时间');
   }
 }
 
-/** 逐条校验，唯一性通过既有数据比对。规则与 001_init.sql 的约束对齐。 */
-export function validateRow(store: StoreName, row: Row): Violation[] {
+/**
+ * 逐条校验，唯一性通过既有数据比对。规则与 001_init.sql 的约束对齐。
+ * `strict` 另外要求日期真实存在、时刻不超过 23:59、时区有效，用于外来数据；已删除的行不查这几项。
+ * 存储写入时只看格式：库里早先的坏行仍要能改正、停用和删除。
+ */
+export function validateRow(store: StoreName, row: Row, options: { strict?: boolean } = {}): Violation[] {
   const out: Violation[] = [];
+  const strict = options.strict !== false && alive(row);
   const rawKey = row['id'] ?? row['key'];
   const key = typeof rawKey === 'string' ? rawKey : null;
 
@@ -127,12 +142,14 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
     case 'semesters': {
       if (!isText(row['user_id']) || row['user_id'].length === 0) push(out, store, key, 'user_id', '必须是非空字符串');
       if (!isText(row['name']) || row['name'].length === 0) push(out, store, key, 'name', '必须是非空字符串');
-      if (!isText(row['start_date']) || !DATE_RE.test(row['start_date'])) {
+      if (!isDate(strict, row['start_date'])) {
         push(out, store, key, 'start_date', '必须是 YYYY-MM-DD');
       }
       if (!inRange(row['total_weeks'], 1, 30)) push(out, store, key, 'total_weeks', '必须在 1..30');
       if (!isText(row['time_zone']) || row['time_zone'].length === 0) {
         push(out, store, key, 'time_zone', '必须是非空字符串');
+      } else if (strict && !isValidTimeZone(row['time_zone'])) {
+        push(out, store, key, 'time_zone', '不是有效的时区');
       }
       if (row['is_active'] !== 0 && row['is_active'] !== 1) push(out, store, key, 'is_active', '必须是 0 或 1');
       break;
@@ -141,10 +158,10 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
     case 'time_slots': {
       if (!isText(row['semester_id'])) push(out, store, key, 'semester_id', '必须是非空字符串');
       if (!inRange(row['period_no'], 1, MAX_PERIODS)) push(out, store, key, 'period_no', `必须在 1..${MAX_PERIODS}`);
-      if (!isText(row['start_time']) || !TIME_RE.test(row['start_time'])) {
+      if (!isTime(strict, row['start_time'])) {
         push(out, store, key, 'start_time', '必须是 HH:MM');
       }
-      if (!isText(row['end_time']) || !TIME_RE.test(row['end_time'])) {
+      if (!isTime(strict, row['end_time'])) {
         push(out, store, key, 'end_time', '必须是 HH:MM');
       }
       if (row['section'] !== null && row['section'] !== undefined && !SECTIONS.includes(row['section'] as never)) {
@@ -179,7 +196,7 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
       if (!isInt(row['weeks_mask']) || row['weeks_mask'] <= 0) {
         push(out, store, key, 'weeks_mask', '必须是正整数');
       }
-      pushClockRange(out, store, key, row);
+      pushClockRange(out, store, key, row, strict);
       break;
     }
 
@@ -255,14 +272,14 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
       if (row['done_mask'] !== undefined && (!isInt(row['done_mask']) || row['done_mask'] < 0)) {
         push(out, store, key, 'done_mask', '必须是非负整数');
       }
-      checkRepeat(out, store, key, row);
-      if (type === 'lab' && (!isText(row['on_date']) || !DATE_RE.test(row['on_date']))) {
+      checkRepeat(out, store, key, row, strict);
+      if (type === 'lab' && !isDate(strict, row['on_date'])) {
         push(out, store, key, 'on_date', '实验必须给出日期');
       }
       if (type === 'lab' && row['period_start'] === null) {
         push(out, store, key, 'period_start', '实验必须给出节次');
       }
-      pushClockRange(out, store, key, row);
+      pushClockRange(out, store, key, row, strict);
       if (row['source'] !== null && row['source'] !== undefined && !SOURCES.includes(row['source'] as never)) {
         push(out, store, key, 'source', '必须是 builtin / manual / from_school');
       }
@@ -287,7 +304,7 @@ export function validateRow(store: StoreName, row: Row): Violation[] {
         }
       }
       if (DAY_KINDS.includes(type as never)) {
-        if (!isText(row['on_date']) || !DATE_RE.test(row['on_date'])) {
+        if (!isDate(strict, row['on_date'])) {
           push(out, store, key, 'on_date', '假期与调休必须给出 YYYY-MM-DD');
         }
       }
@@ -426,7 +443,7 @@ export async function validateUniqueness(storage: Storage, store: StoreName, row
 }
 
 export async function collectViolations(storage: Storage, store: StoreName, row: Row): Promise<Violation[]> {
-  return [...validateRow(store, row), ...(await validateUniqueness(storage, store, row))];
+  return [...validateRow(store, row, { strict: false }), ...(await validateUniqueness(storage, store, row))];
 }
 
 export async function assertValid(storage: Storage, store: StoreName, row: Row): Promise<void> {
@@ -437,7 +454,7 @@ export async function assertValid(storage: Storage, store: StoreName, row: Row):
 /** 一批行一起校验：逐行字段规则 + 一次读表的唯一性。 */
 export async function assertValidBatch(storage: Storage, store: StoreName, rows: readonly Row[]): Promise<void> {
   const violations = [
-    ...rows.flatMap((row) => validateRow(store, row)),
+    ...rows.flatMap((row) => validateRow(store, row, { strict: false })),
     ...(await validateUniquenessBatch(storage, store, rows)),
   ];
   if (violations.length > 0) throw new ValidationError(violations);

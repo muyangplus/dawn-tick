@@ -147,6 +147,117 @@ test('非法行被跳过并给出警告', async () => {
   assert.ok(result.warnings.some((warning) => warning.includes('color')));
 });
 
+test('不存在的时刻与写法不对的日期：导入时跳过并给出警告', async () => {
+  const { storage, semesterId } = await seedStorage();
+  const payload = await exportBackup(storage);
+  payload.stores.semesters = [
+    ...(payload.stores.semesters ?? []),
+    semesterRow({ id: 'sem-slash', is_active: 0, start_date: '2026/02/30' }),
+  ];
+  payload.stores.time_slots = [...(payload.stores.time_slots ?? []), { ...timeSlotRow(30, '99:99', '99:99'), semester_id: semesterId }];
+  payload.stores.course_schedules = [
+    ...(payload.stores.course_schedules ?? []),
+    scheduleRow('s-bad', 'c-1', [1], { start_time: '99:00', end_time: '99:30' }),
+  ];
+  payload.stores.events = [eventRow('lab-bad', 'lab', { semester_id: semesterId, on_date: '2026-02-30' })];
+
+  for (const target of [createStorage(), validatedStorage(createStorage())]) {
+    const result = await importBackup(target, payload);
+    assert.equal(result.skipped, 4);
+    for (const rule of ['semesters: start_date', 'time_slots: start_time', 'course_schedules: start_time', 'events: on_date']) {
+      assert.ok(result.warnings.some((warning) => warning.startsWith(rule)), `${rule}：${result.warnings.join(' / ')}`);
+    }
+    assert.deepEqual((await target.collection<{ id: string }>('semesters').getAll()).map((row) => row.id), [semesterId]);
+    assert.equal(await target.collection('time_slots').get('ts-30'), undefined);
+    assert.deepEqual((await target.collection<{ id: string }>('course_schedules').getAll()).map((row) => row.id), ['s-1']);
+    assert.equal(await target.collection('events').get('lab-bad'), undefined);
+  }
+});
+
+const REPAIRED_WARNING = 'semesters: 时区或开学日期无效，已改正';
+
+/** 一个学期连同节次、两门课与排课。 */
+function semesterStores(overrides: Parameters<typeof semesterRow>[0]) {
+  return {
+    users: [userRow()],
+    semesters: [semesterRow(overrides)],
+    time_slots: [timeSlotRow(1, '08:00', '08:45'), timeSlotRow(2, '08:55', '09:40')],
+    courses: [courseRow('c-1', '高等数学'), courseRow('c-2', '大学物理')],
+    course_schedules: [scheduleRow('s-1', 'c-1', [1, 2]), scheduleRow('s-2', 'c-2', [1, 2], { day_of_week: 3 })],
+  };
+}
+
+const backupOf = (stores: ReturnType<typeof semesterStores>) => ({
+  format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: 0, stores, meta: {},
+}) as const;
+
+test('学期的时区无效或日期不存在：改正后连同节次、课程与排课导入空库', async () => {
+  for (const [bad, fixed] of [
+    [{ time_zone: 'Mars/X' }, { time_zone: 'Asia/Shanghai', start_date: START_DATE }],
+    [{ start_date: '2026-02-30', time_zone: 'Asia/Tokyo' }, { time_zone: 'Asia/Tokyo', start_date: '2026-03-02' }],
+    [{ start_date: '2026-02-30', time_zone: 'Mars/X' }, { time_zone: 'Asia/Shanghai', start_date: '2026-03-02' }],
+  ] as const) {
+    for (const target of [createStorage(), validatedStorage(createStorage())]) {
+      const result = await importBackup(target, backupOf(semesterStores(bad)));
+      assert.equal(result.skipped, 0);
+      assert.deepEqual(result.warnings, [REPAIRED_WARNING]);
+      const semester = await activeSemester(target, USER_ID);
+      assert.deepEqual({ time_zone: semester?.time_zone, start_date: semester?.start_date }, fixed);
+      for (const store of ['time_slots', 'courses', 'course_schedules'] as const) {
+        assert.equal((await target.collection(store).getAll()).length, 2, store);
+      }
+    }
+  }
+});
+
+test('库里有坏学期时导出再清空导入：课程与排课都还在', async () => {
+  const storage = validatedStorage(createStorage());
+  for (const [store, rows] of Object.entries(semesterStores({ start_date: '2026-02-30', time_zone: 'Mars/X' }))) {
+    await storage.collection<{ id: string }>(store as keyof ReturnType<typeof semesterStores>).putMany(rows);
+  }
+
+  const payload = parseBackup(JSON.stringify(await exportBackup(storage)));
+  const result = await importBackup(storage, payload, { mode: 'clear' });
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.warnings, [REPAIRED_WARNING]);
+  assert.equal((await activeSemester(storage, USER_ID))?.start_date, '2026-03-02');
+  for (const store of ['time_slots', 'courses', 'course_schedules'] as const) {
+    assert.equal((await storage.collection(store).getAll()).length, 2, store);
+  }
+});
+
+test('有效的学期原样导入，没有警告', async () => {
+  const target = createStorage();
+  const source = { start_date: '2028-02-29', time_zone: 'America/New_York' };
+  const result = await importBackup(target, backupOf(semesterStores(source)));
+  assert.deepEqual(result.warnings, []);
+  const semester = await activeSemester(target, USER_ID);
+  assert.deepEqual({ start_date: semester?.start_date, time_zone: semester?.time_zone }, source);
+});
+
+test('已删除的坏学期不改正，也不警告', async () => {
+  const target = createStorage();
+  const source = { start_date: '2026-02-30', time_zone: 'Mars/X', deleted_at: NOW };
+  const result = await importBackup(target, backupOf(semesterStores(source)));
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.warnings, []);
+  const row = await target.collection<ReturnType<typeof semesterRow>>('semesters').get(SEMESTER_ID);
+  assert.deepEqual({ start_date: row?.start_date, time_zone: row?.time_zone, deleted_at: row?.deleted_at }, source);
+});
+
+test('备份里不是字符串的设置值被丢掉，meta 不是对象时当作没有', async () => {
+  const payload = await exportBackup((await seedStorage()).storage);
+  const parse = (meta: unknown) => parseBackup(JSON.stringify({ ...payload, meta }));
+  assert.deepEqual(parse({ theme: 'dark', view_days: 7, language: null, theme_preset: { a: 1 }, sound: true }).meta, { theme: 'dark' });
+  for (const meta of [null, undefined, [], [1, 2], 3, 'theme', false]) assert.deepEqual(parse(meta).meta, {}, JSON.stringify(meta));
+
+  const target = createStorage();
+  await importBackup(target, parse({ theme: 'dark', view_days: 7 }));
+  const settings = await readSettings(target);
+  assert.equal(settings.theme, 'dark');
+  assert.equal(await target.readMeta('view_days'), undefined);
+});
+
 test('备份文件格式校验', async () => {
   const { storage } = await seedStorage();
   const payload = await exportBackup(storage);
