@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { updateSemester, type AppSettings, type SemesterRow, type Storage, type TimeSlotRow } from '@dawn-tick/core';
+import { activateSemester, type AppSettings, type SemesterRow, type Storage, type TimeSlotRow } from '@dawn-tick/core';
 import { useAction } from '../../lib/action.ts';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -51,12 +51,7 @@ export function SemestersCard({
       ok: semestersCopy.switchedToast,
       fail: semestersCopy.switchFailed,
       task: async () => {
-        for (const semester of semesters) {
-          if (semester.is_active === 1 && semester.id !== id) {
-            await updateSemester(storage, semester.id, { is_active: 0 });
-          }
-        }
-        await updateSemester(storage, id, { is_active: 1 });
+        await activateSemester(storage, id);
         onChanged();
       },
     });

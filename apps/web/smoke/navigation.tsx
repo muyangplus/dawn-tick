@@ -38,6 +38,7 @@ import {
   clickMenu,
   clickTab,
   flush,
+  installLanDesktop,
   mount,
   openAddAction,
   openSettingsPage,
@@ -675,8 +676,6 @@ async function shareCases(check: Check): Promise<void> {
 }
 
 async function scanCase(check: Check): Promise<void> {
-  const PAIRINGS = 'dt.lan.pairings.v1';
-  globalThis.localStorage?.removeItem(PAIRINGS);
   const realFetch = globalThis.fetch;
   let pairs = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -687,6 +686,7 @@ async function scanCase(check: Check): Promise<void> {
   }) as typeof fetch;
   setPairScannerForTests({ scan: async () => formatPairPayload({ host: '192.168.1.80', port: 8765, code: '333333', name: '扫到的电脑' }), available: true });
   const app = await openApp(await newStorage({ course: true }));
+  const uninstall = installLanDesktop();
   try {
     byLabel(scanCopy.entryAria)?.click();
     const paired = await waitFor(() => app.container.querySelector('[data-role="lan-paired-item"]') !== null, 80);
@@ -703,9 +703,9 @@ async function scanCase(check: Check): Promise<void> {
     );
   } finally {
     await closeApp(app);
+    uninstall();
     setPairScannerForTests(null);
     globalThis.fetch = realFetch;
-    globalThis.localStorage?.removeItem(PAIRINGS);
   }
 }
 

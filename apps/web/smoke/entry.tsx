@@ -65,6 +65,7 @@ import { importImageCopy } from '../src/copy/import-image.ts';
 import { HELP_CATEGORIES, HELP_ENTRY_COUNT, findHelpEntry } from '../src/help/help-content.ts';
 import { appRecoveryCopy } from '../src/copy/app-recovery.ts';
 import { lanSyncCopy } from '../src/copy/sync-lan.ts';
+import { lanSyncPanelCopy } from '../src/copy/sync-lan-panel.ts';
 import { updateTaskCopy } from '../src/copy/update-task.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
@@ -116,6 +117,7 @@ import { markStorageFallback } from '../src/db/fallback.ts';
 import { isCorruptLocked, reportCorrupt, resetCorruptGuardForTests } from '../src/db/corrupt-guard.ts';
 import { DatabaseCorruptDialog } from '../src/components/database-corrupt-dialog.tsx';
 import { setStorageOpenerForTests } from '../src/db/platform.ts';
+import { LAN_PAIRINGS_META_KEY } from '../src/lib/meta-keys.ts';
 import { setLanDiscoveryScannerForTests } from '../src/lan-sync-discovery.ts';
 import { formatPairPayload } from '../src/lan-pair-payload.ts';
 import { setPairScannerForTests } from '../src/lan-pair-scan.ts';
@@ -168,6 +170,7 @@ import {
   flush,
   hasLabel,
   installCanvas2dStub,
+  installLanDesktop,
   mount,
   activeSettingsGroup,
   openAddAction,
@@ -4793,6 +4796,17 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
 
   await openSettingsGroup(view.container, '局域网同步');
+  const lanBrowserBlock = view.container.querySelector<HTMLElement>('[data-role="lan-sync"]');
+  check(
+    '网页版的局域网同步只有说明与帮助入口',
+    lanBrowserBlock?.querySelector('[data-role="lan-sync-server-hint"]')?.textContent === lanSyncPanelCopy.browserUnsupported &&
+      [...lanBrowserBlock.querySelectorAll('button, input, a')].map((item) => item.getAttribute('data-help-target')).join() === 'lan-web',
+    (lanBrowserBlock?.textContent ?? '(无)').slice(0, 60),
+  );
+  // 配对面板只在桌面与安卓显示：装成桌面端，重新进入这一组
+  let uninstallLanDesktop = installLanDesktop();
+  await openSettingsPage(view.container);
+  await openSettingsGroup(view.container, '局域网同步');
   check(
     '设置页有局域网同步：对方地址、配对码与范围勾选',
     view.container.querySelector('[data-role="lan-sync"]') !== null &&
@@ -4807,10 +4821,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (view.container.querySelector('[data-role="lan-sync"]')?.textContent ?? '').slice(0, 60),
   );
   check(
-    '浏览器端只做局域网同步发起方，不显示开启配对',
-    view.container.querySelector('[data-role="lan-sync-server"]') === null &&
-      view.container.querySelector('[data-role="lan-sync-server-hint"]') !== null &&
-      (view.container.querySelector('[data-role="lan-sync"]')?.textContent ?? '').includes('浏览器端'),
+    '桌面端的局域网同步有开启配对，不显示网页版的说明',
+    view.container.querySelector('[data-role="lan-sync-server"]') !== null &&
+      view.container.querySelector('[data-role="lan-sync-server-hint"]') === null,
     '',
   );
   // —— 多网络识别：候选排序 / 默认选择 / 切换地址（纯逻辑，不依赖真实网卡） ——
@@ -4926,11 +4939,11 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     return new Response('{}', { status: 200 });
   }) as typeof fetch;
   const lanStorage = validatedStorage(await openIndexedDbStorage());
-  try {
-    window.localStorage.removeItem('dt.lan.pairings.v1');
-  } catch {
-    // localStorage 不可用：不影响断言
-  }
+  // 桌面端的配对记录存在 app_meta
+  const savedLanPairings = async (): Promise<string> => (await lanStorage.readMeta(LAN_PAIRINGS_META_KEY)) ?? '';
+  const saveLanPairings = (records: readonly object[]): Promise<void> =>
+    lanStorage.writeMeta(LAN_PAIRINGS_META_KEY, JSON.stringify(records));
+  await saveLanPairings([]);
   const lanView = mount(
     <LanSyncBlock storage={lanStorage} onSettingsReplaced={async () => {}} onChanged={() => {}} />,
   );
@@ -4954,7 +4967,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const pairedItem = lanView.container.querySelector<HTMLElement>('[data-role="lan-paired-item"]');
   const lanPeerField = lanView.container.querySelector<HTMLInputElement>('[data-role="lan-sync-peer"]');
   const lanCodeField = lanView.container.querySelector<HTMLInputElement>('[data-role="lan-sync-pair-code"]');
-  const storedPairings = window.localStorage.getItem('dt.lan.pairings.v1') ?? '';
+  const storedPairings = await savedLanPairings();
   check(
     '扫码后自动填入地址与配对码并发起配对，已配对列表出现设备',
     pairedShown &&
@@ -4977,20 +4990,15 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   );
   check(
     '已配对设备可移除，移除后列表回到空状态',
-    pairingRemoved && !(window.localStorage.getItem('dt.lan.pairings.v1') ?? '').includes('192.168.1.5'),
+    pairingRemoved && !(await savedLanPairings()).includes('192.168.1.5'),
     removePairing?.getAttribute('aria-label') ?? '(无移除按钮)',
   );
   lanView.root.unmount();
   globalThis.fetch = originalLanFetch;
   setPairScannerForTests(null);
-  try {
-    window.localStorage.removeItem('dt.lan.pairings.v1');
-  } catch {
-    // localStorage 不可用：无需清理
-  }
+  await saveLanPairings([]);
 
   // —— 局域网同步：持久化配对 → 换 IP / 换端口靠 UDP 发现自动重连、离线退避 ——
-  const lanPersistedKey = 'dt.lan.pairings.v1';
   const lanOldHost = '192.168.1.9';
   const lanOldPort = 37993;
   const lanNewPort = 38739;
@@ -5009,7 +5017,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const lanOldRequests: string[] = [];
   let lanRecoveredView: ReturnType<typeof mount> | null = null;
   try {
-    window.localStorage.setItem(lanPersistedKey, JSON.stringify([lanPairingRecord]));
+    await saveLanPairings([lanPairingRecord]);
     setLanDiscoveryScannerForTests(async () => [
       { name: '书房电脑', host: '10.0.0.8', port: lanNewPort, deviceId: 'pc-smoke', seenAt: Date.now() },
     ]);
@@ -5035,18 +5043,12 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     );
     lanRecoveredView = view;
     const lanRecovered = await waitFor(
-      () => {
-        const persisted = window.localStorage.getItem(lanPersistedKey) ?? '';
-        return (
-          view.container.querySelector('[data-role="lan-paired-item"]')?.getAttribute('data-state') ===
-            'online' &&
-          persisted.includes('"host":"10.0.0.8"') &&
-          persisted.includes(`"port":${lanNewPort}`)
-        );
-      },
+      () => view.container.querySelector('[data-role="lan-paired-item"]')?.getAttribute('data-state') === 'online',
       80,
     );
-    const recoveredRecord = (JSON.parse(window.localStorage.getItem(lanPersistedKey) ?? '[]') as {
+    // 状态先变、记录后写：等新地址落库
+    for (let round = 0; round < 40 && !(await savedLanPairings()).includes('c'.repeat(32)); round += 1) await flush(1);
+    const recoveredRecord = (JSON.parse((await savedLanPairings()) || '[]') as {
       id?: string;
       deviceId?: string;
       name?: string;
@@ -5075,11 +5077,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     lanRecoveredView?.root.unmount();
     globalThis.fetch = originalLanFetch;
     setLanDiscoveryScannerForTests(null);
-    try {
-      window.localStorage.removeItem(lanPersistedKey);
-    } catch {
-      // localStorage 不可用：无需清理
-    }
+    await saveLanPairings([]);
   }
 
   // 发现不到新地址：显示离线 + 退避提示，提供「重新配对 / 移除」，且不对旧地址反复重试
@@ -5093,7 +5091,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const lanOfflineRequests: string[] = [];
   let lanOfflineView: ReturnType<typeof mount> | null = null;
   try {
-    window.localStorage.setItem(lanPersistedKey, JSON.stringify([lanOfflineRecord]));
+    await saveLanPairings([lanOfflineRecord]);
     setLanDiscoveryScannerForTests(async () => []);
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
@@ -5144,12 +5142,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     lanOfflineView?.root.unmount();
     globalThis.fetch = originalLanFetch;
     setLanDiscoveryScannerForTests(null);
-    try {
-      window.localStorage.removeItem(lanPersistedKey);
-    } catch {
-      // localStorage 不可用：无需清理
-    }
+    await saveLanPairings([]);
   }
+
+  uninstallLanDesktop();
 
   // —— Android 网络空态：原生 status 区分「Wi-Fi 无 IPv4」/「只有移动数据」/ 其它 ——
   const wifiNoIpv4Status = {
@@ -5420,11 +5416,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   switchNetworkView.root.unmount();
 
   // —— 通用扫一扫：主界面入口 → 扫到配对信息 → 跳到局域网同步并自动配对 ——
-  try {
-    window.localStorage.removeItem('dt.lan.pairings.v1');
-  } catch {
-    // localStorage 不可用：不影响断言
-  }
+  await saveLanPairings([]);
   const universalPairText = formatPairPayload({
     host: '192.168.1.77',
     port: 8765,
@@ -5452,6 +5444,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     return new Response('{}', { status: 200 });
   }) as typeof fetch;
   setPairScannerForTests({ scan: async () => universalPairText, available: true });
+  uninstallLanDesktop = installLanDesktop();
   if (clickByText(view.container, '课表')) await flush(12);
   const universalScanButton = view.container.querySelector<HTMLElement>('button[aria-label="扫一扫"]');
   check(
@@ -5467,7 +5460,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   const universalPeer = view.container.querySelector<HTMLInputElement>('[data-role="lan-sync-peer"]');
   const universalCode = view.container.querySelector<HTMLInputElement>('[data-role="lan-sync-pair-code"]');
   const universalPairedItem = view.container.querySelector<HTMLElement>('[data-role="lan-paired-item"]');
-  const universalPairings = window.localStorage.getItem('dt.lan.pairings.v1') ?? '';
+  const universalPairings = await savedLanPairings();
   check(
     '扫一扫识别配对信息：跳到设置「局域网同步」并自动填入 / 配对',
     universalPaired &&
@@ -5502,13 +5495,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     .querySelector<HTMLElement>('button[aria-label="关闭扫码结果"]')
     ?.click();
   await flush(6);
+  uninstallLanDesktop();
   globalThis.fetch = originalUniversalFetch;
   setPairScannerForTests(null);
-  try {
-    window.localStorage.removeItem('dt.lan.pairings.v1');
-  } catch {
-    // localStorage 不可用：无需清理
-  }
+  await saveLanPairings([]);
   await openSettingsPage(view.container);
   check(
     'Web / 桌面不显示通用扫一扫入口',

@@ -25,6 +25,7 @@ import {
   davConfigured,
   davUploadTimeoutMs,
   downloadAndApply,
+  downloadPackage,
   maybeAutoSync,
   normalizeDavUrl,
   remoteName,
@@ -35,6 +36,7 @@ import {
 } from '../src/webdav.ts';
 import { readPackageEntries } from '../src/package.ts';
 import { readZipEntries } from '../src/zip-read.ts';
+import { webdavCopy } from '../src/copy/sync-webdav.ts';
 import { WEBDAV_LAST_SYNC_META_KEY } from '../src/lib/meta-keys.ts';
 import { setSecretStoreForTests, type SecretStore } from '../src/lib/credentials.ts';
 
@@ -116,6 +118,81 @@ test('远端探测与鉴权失败提示', async () => {
     assert.match(status.error ?? '', /鉴权失败/);
   } finally {
     denied.restore();
+  }
+});
+
+/** 正文一直不结束的响应；`state` 记下有没有读过、有没有取消。 */
+function endlessBody(init: ResponseInit = {}): { response: Response; state: { pulled: number; cancelled: boolean } } {
+  const state = { pulled: 0, cancelled: false };
+  const body = new ReadableStream(
+    {
+      pull: (controller) => {
+        state.pulled += 1;
+        controller.enqueue(new Uint8Array([80]));
+        return new Promise<void>(() => {});
+      },
+      cancel: () => {
+        state.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { response: new Response(body, init), state };
+}
+
+test('下载：响应头到了、正文一直不结束，到点提示服务器没有响应', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { response, state } = endlessBody({ status: 200 });
+  let signal: AbortSignal | null | undefined;
+  const { restore } = stubFetch((_url, init) => {
+    signal = init.signal;
+    return response;
+  });
+  t.after(restore);
+  let settled = false;
+  const task = downloadPackage(settings).finally(() => {
+    settled = true;
+  });
+  // 先等请求发出、正文开始读
+  for (let round = 0; round < 50 && state.pulled === 0; round += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(state.pulled > 0);
+  t.mock.timers.tick(119_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  const result = await task;
+  assert.equal(result.ok, false);
+  assert.equal(result.bytes, null);
+  assert.ok((result.error ?? '').includes(webdavCopy.serverTimeout(120)), result.error ?? '(无)');
+  assert.equal(signal?.aborted, true);
+});
+
+test('下载：服务器报错时给出状态，不读正文', async () => {
+  for (const status of [401, 404, 500]) {
+    const { response, state } = endlessBody({ status });
+    const { restore } = stubFetch(() => response);
+    try {
+      const result = await downloadPackage(settings);
+      assert.equal(result.ok, false);
+      assert.equal(result.error, webdavCopy.serverStatus(status));
+      assert.equal(state.pulled, 0);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('不支持 HEAD 时改用 Range 探测：只看响应头，正文取消不收', async () => {
+  const ranged = endlessBody({ status: 200, headers: { 'last-modified': 'Tue, 14 Oct 2026 01:05:03 GMT', 'content-length': '1234' } });
+  const { calls, restore } = stubFetch((_url, init) => (init.method === 'HEAD' ? new Response(null, { status: 405 }) : ranged.response));
+  try {
+    const status = await remoteStatus(settings);
+    assert.equal(status.ok, true);
+    assert.equal(status.size, 1234);
+    assert.deepEqual(calls.map((call) => call.method), ['HEAD', 'GET']);
+    assert.deepEqual(ranged.state, { pulled: 0, cancelled: true });
+  } finally {
+    restore();
   }
 });
 

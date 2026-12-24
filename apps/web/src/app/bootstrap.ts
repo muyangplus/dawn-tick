@@ -210,7 +210,7 @@ export function startDailyMaintenance(input: {
       if (snapshot !== null) {
         logDebug('backup', '每日自动备份完成', { name: snapshot.id, kind: snapshot.kind, bytes: snapshot.bytes });
       }
-    });
+    }).catch((cause: unknown) => logWarn('backup', '每日自动备份失败', { message: describeError(cause) }));
     void maybeAutoSync(input.storage, input.settings, { startup: false }).then((outcome) => {
       if (outcome.action === 'remote-newer') {
         input.onRemoteNewer({ name: outcome.name, detail: outcome.detail });
@@ -219,7 +219,7 @@ export function startDailyMaintenance(input: {
       } else if (outcome.action === 'error') {
         logWarn('sync', '每日自动同步失败', { detail: textForLog(outcome.detail ?? '') });
       }
-    });
+    }).catch((cause: unknown) => logWarn('sync', '每日自动同步失败', { detail: textForLog(describeError(cause)) }));
   }, DAILY_BACKUP_CHECK_MS);
   return {
     stop: () => globalThis.clearInterval(timer),
