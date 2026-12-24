@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AppSettings, Storage, TodoSort } from '@dawn-tick/core';
+import { resolveTimeZone, type AppSettings, type Storage, type TodoSort } from '@dawn-tick/core';
 import { Combobox } from '../../components/ui/combobox.tsx';
 import { Field } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
@@ -91,7 +91,7 @@ export function TimeCard({ settings, onPatch, storage, semesterId, onChanged }: 
       {systemCalendarAvailable() && semesterId !== null && (
         <SystemCalendarField storage={storage} semesterId={semesterId} timeZone={settings.timeZone} />
       )}
-      {supportsCalendarFeeds() && <CalendarFeedsField storage={storage} timeZone={settings.timeZone} onChanged={onChanged} />}
+      {supportsCalendarFeeds() && <CalendarFeedsField storage={storage} timeZone={resolveTimeZone(settings.timeZone, settings.autoTimeZone)} onChanged={onChanged} />}
     </>
   );
 }

@@ -77,8 +77,18 @@ function parseFeeds(value: unknown): CalendarFeed[] | null {
   });
 }
 
+/** 上次读出的原文与结果：每次载入课表都要读，内容没变时不重复解析 */
+let lastRead: { text: string; feeds: CalendarFeed[] } | null = null;
+
+/** 返回值可能被多处共用，只读。 */
 export async function readCalendarFeeds(storage: Pick<Storage, 'readMeta'>): Promise<CalendarFeed[]> {
-  return readMetaJson(storage, CALENDAR_FEEDS_META_KEY, { parse: parseFeeds, fallback: [], scope: 'timetable' });
+  const reading = storage.readMeta(CALENDAR_FEEDS_META_KEY);
+  // 读失败由 readMetaJson 记日志并兜底
+  const text = await reading.catch(() => undefined);
+  if (text !== undefined && text === lastRead?.text) return lastRead.feeds;
+  const feeds = await readMetaJson({ readMeta: () => reading }, CALENDAR_FEEDS_META_KEY, { parse: parseFeeds, fallback: [], scope: 'timetable' });
+  lastRead = text === undefined ? null : { text, feeds };
+  return feeds;
 }
 
 /** 改动排队执行：更新期间增删订阅，不会被旧列表盖掉。 */

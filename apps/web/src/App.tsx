@@ -136,7 +136,7 @@ export function App() {
   const effects = useAppEffects({ storage, screenStorage: session.uiStorage, settings, data });
   useClassSessions(data, settings, session.fallback);
   useTrayTooltip(data);
-  useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, settings.timeZone, session.refresh);
+  useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, data?.timeZone ?? settings.timeZone, session.refresh);
   useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { settings: updateNoticeCopy.badge };
@@ -191,11 +191,15 @@ export function App() {
       ) {
         return;
       }
+      // 标签页、单选组等控件已经用掉的方向键不再当快捷键
+      if (event.defaultPrevented) return;
       const action = matchShortcut(event);
       if (action === null || busySnapshot() !== null) return;
       // 弹窗打开时背景不动：/ 不叠第二层搜索、←/→ 与 T 不翻背景
       // Esc 归 `lib/back-dispatch.ts` 统一处理
       if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]') !== null) return;
+      // ←/→ 与 T 只管课表：在其他页按下不能悄悄翻动它
+      if (view !== 'timetable' && (action.kind === 'prev' || action.kind === 'next' || action.kind === 'today')) return;
       // 日模式 ←/→ 翻一天；周模式平移一屏（设置里的天数）。T 回到今天
       if (action.kind === 'prev') {
         if (dayMode) session.stepDayBy(-1);
@@ -215,6 +219,7 @@ export function App() {
     return () => globalThis.removeEventListener('keydown', onKeyDown);
   }, [
     settings.viewDays,
+    view,
     dayMode,
     // 这些命令都是 useCallback 化的稳定引用：翻页能力变了才重装监听
     session.stepDayBy,

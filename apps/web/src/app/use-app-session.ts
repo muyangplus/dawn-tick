@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
-import { canSetSystemAlarm, supportsNightlyPreview } from '../lib/capabilities.ts';
+import { canSetSystemAlarm, hasMobileWidgets, supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
 import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
@@ -193,12 +193,15 @@ export function useAppSession(): AppSession {
       // 翻页只换查看窗口，数据没变：不重写小组件快照、不惊动悬浮窗；停在别的周改数据时照常更新。
       // 临时回退库只读，不写快照
       if (!reuseSnapshot && !isFallbackStorage(target)) {
-        await writeWidgetSnapshot(
-          target,
-          await currentWeekData(target, current, next),
-          current,
-          await nextWeekData(target, current, next),
-        );
+        // 快照只有安卓的主屏小组件读，其他平台不必为它再载入两周的数据
+        if (hasMobileWidgets()) {
+          await writeWidgetSnapshot(
+            target,
+            await currentWeekData(target, current, next),
+            current,
+            await nextWeekData(target, current, next),
+          );
+        }
         await notifyWidgetWindows();
         // 不等它写完：系统日历慢也不拖住界面
         if (systemCalendarAvailable()) void refreshSystemCalendar(target, next.semester?.id ?? null);
