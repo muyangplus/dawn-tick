@@ -80,6 +80,7 @@ For Windows and Android builds, see [Development setup](docs/development/setup.m
 | Goal | Document |
 |---|---|
 | Find any document | [Documentation index](docs/en/README.md) |
+| Report a problem or suggest a feature | [Reporting a problem](CONTRIBUTING.en.md#reporting-a-problem) |
 | Contribute | [Contributing](CONTRIBUTING.en.md) |
 | Report a security issue | [Security policy](SECURITY.en.md) |
 | See what changed in each version | [Changelog](CHANGELOG.md) (in Chinese) |

@@ -23,7 +23,7 @@ The app interface is in Chinese only, so these pages quote interface labels in C
 
 | Document | Content |
 |---|---|
-| [Contributing](../../CONTRIBUTING.en.md) | Rules for commits, branches and reviews |
+| [Contributing](../../CONTRIBUTING.en.md) | Reporting problems, suggesting features and submitting code |
 | [Security policy](../../SECURITY.en.md) | How to report vulnerabilities, and data handling |
 
 ## Available in Chinese only

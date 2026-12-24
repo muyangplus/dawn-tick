@@ -78,6 +78,7 @@ Windows 与 Android 的构建方法见[开发环境](docs/development/setup.md)�
 | 目的 | 文档 |
 |---|---|
 | 查找全部文档 | [文档索引](docs/README.md) |
+| 反馈问题或提建议 | [反馈问题](CONTRIBUTING.md#反馈问题) |
 | 参与开发 | [贡献指南](CONTRIBUTING.md) |
 | 报告安全问题 | [安全策略](SECURITY.md) |
 | 查看版本变化 | [变更日志](CHANGELOG.md) |
