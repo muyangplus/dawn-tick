@@ -1,6 +1,4 @@
 export const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
-export const META_TIME_ZONE = 'time_zone';
-export const META_AUTO_TIME_ZONE = 'auto_time_zone';
 
 /**
  * 星期短名：下标 = dayOfWeek - 1，即 1=周一 … 7=周日。

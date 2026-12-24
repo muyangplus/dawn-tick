@@ -1,8 +1,10 @@
 import { DEFAULT_COURSE_COLOR, DEFAULT_COURSE_COLORS } from '../colors.ts';
 import { describeWeeks, weeksToMask } from '../weeks.ts';
-import { createCourse, createSchedule, type WriteOptions } from '../mutations.ts';
+import { context, writeMany, type Row, type WriteOptions } from '../mutations/base.ts';
+import { courseRow, scheduleRow } from '../mutations/courses.ts';
 import type { Storage } from '../storage.ts';
 import type { CourseRow, CourseScheduleRow } from '../types.ts';
+import { ValidationError, validateRow } from '../validation.ts';
 
 export interface ImportedSchedule {
   courseName: string;
@@ -103,10 +105,11 @@ export async function applyImport(
   const schedules = await storage.collection<CourseScheduleRow>('course_schedules').getAll();
   const existingSchedules = schedules.filter((row) => row.deleted_at === null);
 
-  const byName = new Map(existingCourses.map((row) => [row.name.trim(), row]));
+  const ctx = context(storage, options);
+  const idByName = new Map(existingCourses.map((row) => [row.name.trim(), row.id]));
+  const newCourses: Row[] = [];
+  const newSchedules: Row[] = [];
   const seen = existingDuplicateKeys(existingSchedules);
-  let createdCourses = 0;
-  let createdSchedules = 0;
   let skippedSchedules = 0;
 
   for (const item of incoming) {
@@ -116,26 +119,17 @@ export async function applyImport(
       continue;
     }
 
-    let course = byName.get(name);
-    if (course === undefined) {
-      const created = await createCourse(
-        storage,
-        {
-          semesterId,
-          name,
-          teacher: item.teacher,
-          location: item.room,
-          color: palette[byName.size % palette.length] ?? DEFAULT_COURSE_COLOR,
-        },
-        options,
-      );
-      course = created as unknown as CourseRow;
-      byName.set(name, course);
-      createdCourses += 1;
+    let courseId = idByName.get(name);
+    if (courseId === undefined) {
+      const color = palette[idByName.size % palette.length] ?? DEFAULT_COURSE_COLOR;
+      const course = courseRow(ctx, { semesterId, name, teacher: item.teacher, location: item.room, color });
+      courseId = String(course['id']);
+      idByName.set(name, courseId);
+      newCourses.push(course);
     }
 
     const mask = weeksToMask(item.weeks);
-    const key = duplicateKey(course.id, item.dayOfWeek, item.periodStart, item.periodEnd, mask);
+    const key = duplicateKey(courseId, item.dayOfWeek, item.periodStart, item.periodEnd, mask);
     if (seen.has(key)) {
       skippedSchedules += 1;
       continue;
@@ -143,21 +137,24 @@ export async function applyImport(
     // 本次写入的排课也要进集合：同一批里重复的条目随后同样被跳过
     seen.add(key);
 
-    await createSchedule(
-      storage,
-      {
-        courseId: course.id,
+    newSchedules.push(
+      scheduleRow(ctx, {
+        courseId,
         dayOfWeek: item.dayOfWeek,
         periodStart: item.periodStart,
         periodEnd: item.periodEnd,
         weeks: item.weeks,
         weeksRaw: describeWeeks(mask, 30),
         room: item.room,
-      },
-      options,
+      }),
     );
-    createdSchedules += 1;
   }
 
-  return { createdCourses, createdSchedules, skippedSchedules, warnings };
+  // 排课先校验再写课程：有一条不对就整批不写，不留下没有排课的课程
+  const violations = newSchedules.flatMap((row) => validateRow('course_schedules', row));
+  if (violations.length > 0) throw new ValidationError(violations);
+  await writeMany(ctx, 'courses', newCourses);
+  await writeMany(ctx, 'course_schedules', newSchedules);
+
+  return { createdCourses: newCourses.length, createdSchedules: newSchedules.length, skippedSchedules, warnings };
 }

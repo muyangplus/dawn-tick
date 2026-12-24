@@ -20,6 +20,7 @@ import {
   insert,
   patch,
   remove,
+  removeMany,
   removeEventsDeep,
   withDescendants,
   type Row,
@@ -438,7 +439,7 @@ export async function setReminders(
       }),
     );
   }
-  for (const row of spare) await remove(ctx, 'reminders', String(row['id']));
+  await removeMany(ctx, 'reminders', spare);
   return saved;
 }
 

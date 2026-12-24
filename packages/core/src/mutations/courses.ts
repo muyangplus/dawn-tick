@@ -4,12 +4,14 @@ import { MAX_WEEKS, describeWeeks, maskToWeeks, weeksToMask } from '../weeks.ts'
 import type { Storage } from '../storage.ts';
 import {
   context,
-  dropReminders,
   insert,
   isAlive,
   patch,
+  patchedRow,
   remove,
-  removeScheduleDeep,
+  removeSchedulesDeep,
+  writeMany,
+  type Context,
   type Row,
   type WriteOptions,
 } from './base.ts';
@@ -38,7 +40,12 @@ export async function createCourse(
   options: WriteOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
-  return insert(ctx, 'courses', {
+  return insert(ctx, 'courses', courseRow(ctx, input));
+}
+
+/** 新课程的整行，不写入。 */
+export function courseRow(ctx: Context, input: CreateCourseInput): Row {
+  return {
     id: ctx.id(),
     semester_id: input.semesterId,
     name: requireCourseName(input.name),
@@ -53,7 +60,7 @@ export async function createCourse(
     deleted_at: null,
     rev: 0,
     dirty: 1,
-  });
+  };
 }
 
 /**
@@ -74,12 +81,10 @@ export async function updateCourse(
 
 export async function deleteCourse(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {
   const ctx = context(storage, options);
-  const schedules = await storage.collection<Row>('course_schedules').getAll();
-  for (const schedule of schedules) {
-    if (schedule['deleted_at'] !== null || schedule['course_id'] !== id) continue;
-    await removeScheduleDeep(ctx, String(schedule['id']));
-  }
-  await dropReminders(ctx, 'course', id);
+  const schedules = (await storage.collection<Row>('course_schedules').getAll()).filter(
+    (row) => isAlive(row) && row['course_id'] === id,
+  );
+  await removeSchedulesDeep(ctx, schedules, id);
   await remove(ctx, 'courses', id);
 }
 
@@ -102,7 +107,12 @@ export async function createSchedule(
   options: WriteOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
-  return insert(ctx, 'course_schedules', {
+  return insert(ctx, 'course_schedules', scheduleRow(ctx, input));
+}
+
+/** 新排课的整行，不写入。 */
+export function scheduleRow(ctx: Context, input: CreateScheduleInput): Row {
+  return {
     id: ctx.id(),
     course_id: input.courseId,
     day_of_week: input.dayOfWeek,
@@ -118,7 +128,7 @@ export async function createSchedule(
     deleted_at: null,
     rev: 0,
     dirty: 1,
-  });
+  };
 }
 
 export async function updateSchedule(
@@ -131,7 +141,8 @@ export async function updateSchedule(
 }
 
 export async function deleteSchedule(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {
-  await removeScheduleDeep(context(storage, options), id);
+  const row = await storage.collection<Row>('course_schedules').get(id);
+  if (row !== undefined) await removeSchedulesDeep(context(storage, options), [row]);
 }
 
 export interface ScheduleInput {
@@ -207,23 +218,22 @@ export async function setSchedules(
     };
     const match = matches.get(item) ?? claimByPeriod(item);
     if (match !== undefined) {
-      rows.push(await patch(ctx, 'course_schedules', String(match['id']), fields));
+      rows.push(patchedRow(ctx, 'course_schedules', match, fields));
       continue;
     }
-    rows.push(
-      await insert(ctx, 'course_schedules', {
-        id: ctx.id(),
-        course_id: courseId,
-        ...fields,
-        created_at: ctx.now(),
-        updated_at: ctx.now(),
-        deleted_at: null,
-        rev: 0,
-        dirty: 1,
-      }),
-    );
+    rows.push({
+      id: ctx.id(),
+      course_id: courseId,
+      ...fields,
+      created_at: ctx.now(),
+      updated_at: ctx.now(),
+      deleted_at: null,
+      rev: 0,
+      dirty: 1,
+    });
   }
-  for (const id of unclaimed.keys()) await removeScheduleDeep(ctx, id);
+  await writeMany(ctx, 'course_schedules', rows);
+  await removeSchedulesDeep(ctx, [...unclaimed.values()]);
   return rows;
 }
 

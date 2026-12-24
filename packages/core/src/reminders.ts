@@ -58,12 +58,19 @@ function active(reminder: ReminderRow): boolean {
   return reminder.enabled === 1 && reminder.deleted_at === null;
 }
 
-function findRules(
-  reminders: readonly ReminderRow[],
-  targetType: ReminderTargetType,
-  targetId: string,
-): ReminderRow[] {
-  return reminders.filter((row) => active(row) && row.target_type === targetType && row.target_id === targetId);
+type RuleLookup = (targetType: ReminderTargetType, targetId: string) => readonly ReminderRow[];
+
+/** 按目标分组的生效提醒：课次多时不必每次扫一遍全部提醒。 */
+function ruleLookup(reminders: readonly ReminderRow[]): RuleLookup {
+  const byTarget = new Map<string, ReminderRow[]>();
+  for (const row of reminders) {
+    if (!active(row)) continue;
+    const key = `${row.target_type}|${row.target_id}`;
+    const rules = byTarget.get(key);
+    if (rules === undefined) byTarget.set(key, [row]);
+    else rules.push(row);
+  }
+  return (targetType, targetId) => byTarget.get(`${targetType}|${targetId}`) ?? [];
 }
 
 function holidayDates(dayKinds: readonly ExpandDayKind[]): Set<string> {
@@ -152,11 +159,12 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
     for (const item of byTrigger.values()) out.push(withDate(item));
   };
 
+  const findRules = ruleLookup(input.reminders);
   for (const occurrence of input.occurrences) {
     if (occurrence.cancelled) continue;
-    const own = findRules(input.reminders, 'schedule', occurrence.scheduleId);
+    const own = findRules('schedule', occurrence.scheduleId);
     const source: ReminderOccurrence['source'] = own.length > 0 ? 'schedule' : 'course';
-    const rules = own.length > 0 ? own : findRules(input.reminders, 'course', occurrence.courseId);
+    const rules = own.length > 0 ? own : findRules('course', occurrence.courseId);
     const detail = [occurrence.room, `第 ${occurrence.periodStart} 节`]
       .filter((part) => part !== null && part.length > 0)
       .join(' · ');
@@ -169,7 +177,7 @@ export function computeReminders(input: ReminderInput): ReminderOccurrence[] {
   for (const event of input.events) {
     if (event.deleted_at !== null) continue;
     if (!REMINDABLE_EVENT_TYPES.has(event.type)) continue;
-    const rules = findRules(input.reminders, 'event', event.id);
+    const rules = findRules('event', event.id);
     if (rules.length === 0) continue;
     const detail = event.location ?? EVENT_DETAIL[event.type] ?? '日程';
     const anchors = eventAnchors(event, input, timeZone);
