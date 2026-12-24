@@ -1,41 +1,35 @@
 # Android 插件契约
 
-Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**跨语言手写同构**的：TS 侧拼错或 Android 侧改名，运行时会静默拿到 `undefined`，不会编译报错。这份文档是两端唯一的对照表。
+规定界面层与 Android 原生插件之间的方法名、参数与返回字段。两端各写一份，拼错或改名不会编译报错，运行时只会得到 `undefined`，改动时必须同步这份文档。
 
-- TS 侧唯一定义：`apps/web/src/lib/plugins.ts`（插件名 `PLUGIN_NAMES`、方法清单 `PLUGIN_METHODS`、接口 `*Plugin`）。
-- 加载唯一入口：`loadPlugin()`（`apps/web/src/lib/plugins.ts`）→ `loadCapacitorPlugin()`（`apps/web/src/lib/native.ts`）→ Capacitor `registerPlugin`。
-- Android 侧实现：
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/system/SystemActionsPlugin.java`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/school/SchoolWindowPlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/widget/WidgetPinPlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/widget/WidgetRefreshPlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/install/ApkInstallerPlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/share/FileSharePlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/lan/LanSyncPlugin.kt`
-    （局域网同步的传输层在 `.../lan/LanSyncServer.kt`，网络枚举在 `.../lan/LanNetworks.kt`，
-    网络状态在 `.../lan/LanNetworkStatus.kt`，
-    UDP 发现在 `.../lan/LanDiscovery.kt`；`share/` 与 `install/` 共用的路径校验与 FileProvider 换算在 `.../app/files/LocalFile.kt`）
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/reminder/ReminderActionsPlugin.kt`
-    （提醒投递在 `.../reminder/ReminderNotifier.kt`、`.../reminder/ReminderAlarms.kt`，动作按钮与离线队列在 `.../reminder/ReminderReceivers.kt`、`.../reminder/ReminderStore.kt`）
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/secret/SecretStorePlugin.kt`
-    （AndroidKeyStore AES-GCM 实现在 `.../secret/SecretVault.kt`；Windows 对应实现在 `apps/desktop/src-tauri/src/secret_store.rs`）
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/ai/AiStreamPlugin.kt`
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/quick/QuickActionsPlugin.kt`
-    （动作取值在 `.../quick/QuickActions.kt`，图标快捷方式的中转页在 `.../quick/ShortcutActivity.kt`，快捷设置磁贴在 `.../quick/QuickTiles.kt`）
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/share/ShareTargetPlugin.kt`
-    （Intent 解析在 `.../share/ShareIntent.kt`，接受的类型在 `AndroidManifest.xml` 的 intent-filter）
-  - `apps/mobile/android/app/src/main/java/com/dawntick/app/calendar/SystemCalendarPlugin.kt`
-    （日历读写在 `.../calendar/LocalCalendar.kt`）
-  - 原生诊断日志：`apps/mobile/android/app/src/main/java/com/dawntick/app/diag/NativeLog.kt`
-    （教务窗口、外部链接、小组件读取的失败原因都写 `filesDir/diag/native.log`；由 `SystemActions.readNativeLog` 读出）
-- TS 接线（`PLUGIN_NAMES`、`PLUGIN_METHODS`、接口）已覆盖第 1–13 节，`plugins.test.ts` 与其余插件一并对齐。
-- 静态核对：`apps/web/test/plugins.test.ts` 逐项比对 `PLUGIN_METHODS`、Java/Kotlin 的 `@PluginMethod` 与本文件；本仓库用 `gradlew.bat :app:compileDebugKotlin --no-daemon` 做 Android 编译检查，真机验证在打包机上执行 `pnpm android:dev`。
+- 界面层的定义在 `apps/web/src/lib/plugins.ts`：插件名 `PLUGIN_NAMES`、方法清单 `PLUGIN_METHODS` 与各插件的接口。
+- 插件只经 `loadPlugin()` 加载。
+- `apps/web/test/plugins.test.ts` 比对方法清单、原生的 `@PluginMethod` 与这份文档。
+
+Android 实现在 `apps/mobile/android/app/src/main/java/com/dawntick/app/`：
+
+| 插件 | 实现 | 相关文件 |
+|---|---|---|
+| [SystemActions](#1-systemactions) | `system/SystemActionsPlugin.java` | 原生日志在 `diag/NativeLog.kt` |
+| [SchoolWindow](#2-schoolwindow) | `school/SchoolWindowPlugin.kt` | 页面在 `SchoolWebActivity.kt` |
+| [DawnTickWidget](#3-dawntickwidget) | `widget/WidgetPinPlugin.kt` | — |
+| [WidgetRefresh](#4-widgetrefresh) | `widget/WidgetRefreshPlugin.kt` | 勾选存放在 `WidgetTodoStore.kt` |
+| [ApkInstaller](#5-apkinstaller) | `install/ApkInstallerPlugin.kt` | 路径校验在 `files/LocalFile.kt` |
+| [FileShare](#6-fileshare) | `share/FileSharePlugin.kt` | 路径校验在 `files/LocalFile.kt` |
+| [LanSync](#7-lansync) | `lan/LanSyncPlugin.kt` | 服务、网卡、网络状态与发现在同一个包 |
+| [ReminderActions](#8-reminderactions) | `reminder/ReminderActionsPlugin.kt` | 通知、闹钟与离线队列在同一个包 |
+| [SecretStore](#9-secretstore) | `secret/SecretStorePlugin.kt` | 加解密在 `SecretVault.kt` |
+| [AiStream](#10-aistream) | `ai/AiStreamPlugin.kt` | — |
+| [QuickActions](#11-quickactions) | `quick/QuickActionsPlugin.kt` | 快捷方式与磁贴在同一个包 |
+| [ShareTarget](#12-sharetarget) | `share/ShareTargetPlugin.kt` | Intent 解析在 `ShareIntent.kt` |
+| [SystemCalendar](#13-systemcalendar) | `calendar/SystemCalendarPlugin.kt` | 日历读写在 `LocalCalendar.kt` |
+| [ClassSession](#14-classsession) | `session/ClassSessionPlugin.kt` | 勿扰、闹钟与通知在同一个包 |
 
 ## 维护规则
 
 1. 插件名与 `@CapacitorPlugin(name = "…")` 逐字一致。
 2. 方法名在 TS 接口、`PLUGIN_METHODS`、Android `@PluginMethod` 与本文件四处逐字一致。
-3. 参数与返回字段用 camelCase；Android 侧可以不 `put` 可选字段，TS 侧必须按可选处理。
+3. 参数与返回字段用 camelCase；原生侧可以不 `put` 可选字段，界面层必须按可选处理。
 4. 返回字段只增不改名；新增字段先加到 TS 接口与本文件，再改 Android 实现。
 5. 页面导入协议（`<<<DAWNTICK>>>` / 诊断字段）不属于插件契约，见 `packages/core/src/import/page-tables.ts` 的 `PAGE_DIAGNOSTICS_FIELDS`。
 
@@ -57,52 +51,26 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | `readNativeLog` | `maxBytes?: number` | `text?: string`、`path?: string`、`bytes?: number` | 读 `filesDir/diag/native.log` 最近约 200 行；默认读尾部 256KB，`maxBytes` 限制读取字节数 |
 | `clearNativeLog` | 无 | `cleared: boolean` | 清空当前日志与滚动文件 `native.log.1` |
 | `setNativeLogLevel` | `level: string` | 无 | 设置原生日志级别门槛（`error` / `warn` / `info` / `debug` / `trace`），存于 `dawn_tick_diag` 偏好，重启后仍生效；未知值忽略 |
-| `abi` | 无 | `primary?: string`、`abis?: string[]` | Android 更新拆包的设备 ABI：`Build.SUPPORTED_ABIS` 原序返回，`primary` 取第一个；客户端据此在 arm64-v8a / armeabi-v7a 包中选择（见 `apps/web/src/lib/android-abi.ts`）。旧安装包没有本方法时调用失败，Web 层按 arm64-v8a 回退 |
+| `abi` | 无 | `primary?: string`、`abis?: string[]` | Android 更新拆包的设备 ABI：`Build.SUPPORTED_ABIS` 原序返回，`primary` 取第一个；客户端据此在 arm64-v8a / armeabi-v7a 包中选择（见 `apps/web/src/lib/android-abi.ts`）。旧安装包没有本方法时调用失败，界面层按 arm64-v8a 回退 |
 
 ### 1.1 原生诊断日志
 
-真机没有 logcat 时，用这段日志排查「内嵌教务窗口打不开 / 外部链接确认后没反应 / 小组件空白 / 局域网配对失败」：
+没有 logcat 时，用这份日志排查教务窗口、外部链接、小组件与局域网配对的问题。
 
-- 位置：`<app files>/diag/native.log`（应用私有目录，卸载即清除）。
-- 格式：`时间 [级别] 范围: 消息`，与 Web、桌面同一口径，例如
-  `2026-11-07 14:20:10.123 [info] import: SchoolWindow.open 打开教务窗口 url=https://…/path length=64`。
-  消息先写一句事实，上下文以 `key=value` 跟在后面；消息里带类名或方法名（如 `WidgetStore.load`）便于搜索；
-  换行折成空格，一条事件一行。
-- 级别（从严到详）：
-  - `error`：影响用户或数据的失败；
-  - `warn`：已降级或已自动恢复；
-  - `info`：关键流程节点，一次用户操作最多 1–2 条；
-  - `debug`：排查用的中间状态；
-  - `trace`：高频细节。
-- 级别门槛：默认 `info`；Web 端经 `SystemActions.setNativeLogLevel` 同步，原生侧持久化在 `dawn_tick_diag` 偏好里，
-  后台任务（小组件刷新等）也按它过滤。
-- 范围：只用 `NativeLog.SCOPES` 登记的 16 个值，三端共用（`apps/web/src/lib/log-scopes.ts`、桌面 `LOG_SCOPES`）：
-  `app`（启动、运行时、窗口）、`storage`（数据库、本地存储）、`backup`（备份与导出）、`sync`（局域网同步）、
-  `reminder`（提醒与通知）、`permission`（系统权限）、`widget`（桌面小组件）、`update`（应用更新）、
-  `preset`（预设）、`import`（课表导入与教务 WebView 窗口）、`timetable`（课表）、`todo`（待办）、
-  `settings`（设置）、`credentials`（凭据）、`link`（外部链接）、`log`（日志本身）。未登记的范围只在 logcat 告警。
-- 滚动：单文件约 512KB，写满后改名为 `native.log.1`（旧的 `.1` 丢弃）。
-- 读取：`SystemActions.readNativeLog`（应用内「导出诊断日志」使用）→ 返回文本与绝对路径；
-  `clearNativeLog` 清空。
-- 记录点（按范围）：
-  - `app`：`MainActivity` 启动版本（info）、插件自检（通过 debug，缺插件 error）、自检异常（warn）。
-  - `import`：`SchoolWindow.open` 打开与窗口关闭（info）、缺地址 / 构造 Intent / `startActivityForResult` 失败（error）；
-    `SchoolWebActivity` 的 `onCreate` / `onPageStarted` / `onPageFinished`（debug）、主框架 `onReceivedError`（error，
-    子资源 warn）、拦截非 http(s) 跳转 / 教务页控制台 ERROR / `onCreateWindow` 拿不到子窗口（warn）。
-  - `link`：`SystemActions.openExternal` 入口与交给浏览器（info）、scheme 校验（debug）、缺地址 / scheme 不支持 /
-    `startActivity` 失败（error）。
-  - `permission`：电池优化设置页、通知设置页打不开（error）。
-  - `log`：`setNativeLogLevel` 同步级别、`clearNativeLog` 清空（info）。
-  - `widget`：`WidgetStore.load` 候选库与快照读取（debug / trace）、单个候选库打开或解析失败（warn）、
-    最终读不出快照（error）；`WidgetRefresher.refreshAll` 开始（trace）与结果（debug）；
-    `WidgetPinPlugin.requestPin` 入口与结束（info）、不支持 / 停用 / 未弹出确认（warn）、未知组件（error）。
-  - `sync`：`LanSync` 的 `start`（入口与监听成功 info，超时 / 失败 error）、`stop`（info）、`networks`
-    （候选摘要 info，回退链路地址或候选为空 warn，失败 error）、`scanDiscovery`（结果 info，失败 error）、
-    `respond` 回写失败与指定地址失效（warn）；`LanNetworkStatusReader` 读取失败、UDP 广播 / 发现端口 bind /
-    multicast lock 失败（warn，不影响开配对）。
-- 隐私：URL 只记 scheme + host + path（`NativeLog.redactUrl`，查询串可能带登录 token）；令牌、配对码、密码、
-  Cookie 一律不写日志。
+| 项 | 规则 |
+|---|---|
+| 位置 | `filesDir/diag/native.log`，卸载时一并清除 |
+| 格式 | `时间 [级别] 范围: 消息`，一条一行，换行折成空格。先写事实，再写 `key=value` |
+| 级别 | 默认 `info`，由 `setNativeLogLevel` 同步，保存在 `dawn_tick_diag` 偏好中，后台任务也按它过滤 |
+| 范围 | 只用 `NativeLog.SCOPES` 登记的名称，与 `apps/web/src/lib/log-scopes.ts` 和 Windows 端的 `LOG_SCOPES` 一致。未登记的只在 logcat 告警 |
+| 滚动 | 约 512 KB，写满后改名为 `native.log.1`，只保留一份 |
+| 读取 | `readNativeLog` 返回文本与路径，`clearNativeLog` 清空 |
 
+例：`2026-11-07 14:20:10.123 [info] import: SchoolWindow.open 打开教务窗口 url=https://…/path length=64`
+
+- 级别的用法见[写作规范](../../../docs/development/writing.md#日志)。
+- 失败分支都要写日志，由 `tools/verify/check-android-logs.mjs` 检查。
+- 网址经 `NativeLog.redactUrl` 处理，只保留协议、主机与路径。令牌、配对码、密码与 Cookie 不写入日志。
 
 ## 2. SchoolWindow
 
@@ -114,8 +82,8 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由 Web 层解析。内容经进程内的 `SchoolPayloadHolder` 交接（不走 Activity 结果，避开约 1 MB 的传输上限），取走即清空；`target=_blank` 的 http(s) 地址转到当前窗口打开，其他协议拦截。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
-| `available` | 无 | `platform?: string`、`supported?: boolean` | 当前平台是否支持内嵌窗口；安卓恒为 `{ platform: "android", supported: true }` |
+| `open` | `url: string` | `payload?: string` | 打开内嵌教务窗口；用户取消或失败时 `payload` 为空串，页面内容带 `<<<DAWNTICK>>>` 标记时由界面层解析。内容经进程内的 `SchoolPayloadHolder` 交接（不走 Activity 结果，避开约 1 MB 的传输上限），取走即清空；`target=_blank` 的 http(s) 地址转到当前窗口打开，其他协议拦截。入口、Intent 构造与 `startActivityForResult` 异常都写 `native.log` 并 reject 原始 message |
+| `available` | 无 | `platform?: string`、`supported?: boolean` | 当前平台是否支持内嵌窗口；Android 恒为 `{ platform: "android", supported: true }` |
 
 ## 3. DawnTickWidget
 
@@ -128,7 +96,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
 | `readStates` | 无 | `supported?: boolean`、`widgets?: { provider?: string; added?: boolean; enabled?: boolean }[]` | 每种尺寸一行；`enabled === false` 表示被系统或启动器停用 |
-| `requestPin` | `provider: string`（`next` / `today` / `week` / `exam`） | `status?: string`、`reason?: string` | `status` 取值 `added` / `already-added` / `cancelled` / `unsupported` / `disabled` / `rejected`；`reason` 只用于排查 |
+| `requestPin` | `provider: string`（`next` / `today` / `week` / `exam` / `todo`） | `status?: string`、`reason?: string` | `status` 取值 `added` / `already-added` / `cancelled` / `unsupported` / `disabled` / `rejected`；`reason` 只用于排查 |
 
 ## 4. WidgetRefresh
 
@@ -140,7 +108,11 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `refresh` | 无 | 无（resolve 空） | Web 层写完小组件快照后请求立即重绘 |
+| `refresh` | 无 | 无（resolve 空） | 界面层写完小组件快照后请求立即重绘 |
+| `pendingTodos` | 无 | `todos?: { id: string; date: string }[]` | 待办小组件里勾选、还没写进数据库的条目；取后仍保留。`date` 是条目日期，没有为空串，重复条目据此认出是哪一周 |
+| `clearTodos` | `todos: { id: string; date: string }[]` | 无（resolve 空） | 界面层写完后清掉这些勾选，不触发重绘 |
+
+待办小组件的勾选：`WidgetTodoReceiver` 把勾选存进 `WidgetTodoStore` 并立即重绘，应用在运行时再发 `notifyListeners("todoMarked")`（不带内容）。原生侧不写课表数据库；界面层在启动、回到前台和收到事件时取走写入（`apps/web/src/lib/widget-todos.ts`）。写入前，`ReminderAlarmReceiver` 不再弹这一项的提醒。
 
 快照（`app_meta.widget_snapshot`，结构见 `apps/web/src/widget-snapshot.ts`）与重绘：
 
@@ -148,7 +120,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 - 小组件显示时由 `WidgetClock` 按当前时刻与 `timeZone` 选今天、正在上与下一节，7 天内没课时用 `next`；
 - `current` / `next` / `today` 是写入时刻的结果，供旧版 APK 读取；新版读到没有 `days` 的旧快照时，`today` 只在写入当天有效；
 - 当天不在 `days` 内时提示「打开晓刻更新课表」；
-- `WidgetAlarm` 在下一次上课、下课、零点或考试消失时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
+- `WidgetAlarm` 在下一次上课、下课、零点、考试消失或待办过期时排一个不精确、不唤醒的闹钟，触发后重绘并排下一次。
 
 ## 5. ApkInstaller
 
@@ -179,10 +151,7 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 
 ## 7. LanSync
 
-局域网同步的 Android 服务端。插件只做监听、排队、取请求与回响应；
-配对码、长期令牌（只落哈希）、范围与数据导出导入全在 TS，协议见
-`apps/mobile/docs/lan-sync.contract.md`。socket **绑定通配地址**（`ServerSocket(0)` 不指定网卡），
-对外广播/展示的是选中网卡的局域网 IPv4；每个请求仍校验来源必须是局域网地址。
+局域网同步的 Android 服务端。插件只负责监听、排队、取请求与写回响应，协议、路径与限制见[局域网同步契约](lan-sync.contract.md)。
 
 | 项 | 内容 |
 |---|---|
@@ -199,13 +168,9 @@ Web 层通过 Capacitor 调用 Android 原生插件。方法名与字段名是**
 | `respond` | `id: number`、`status: number`、`body: string` | 无（resolve 空） | 写回 HTTP 响应；请求已超时（10 秒）时 reject |
 | `scanDiscovery` | `timeoutMs?: number` | `peers?: { name?: string; host?: string; port?: number; deviceId?: string }[]` | UDP 短超时扫描同网设备；返回设备名 / 地址 / 端口 / 稳定 `deviceId`，按 host:port 去重。旧版本广播没有 `deviceId`，字段可缺省 |
 
-HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、`/pair`、`/pair/refresh`、
-`/pair/revoke`、`/export`、`/import`，另有 `OPTIONS` 预检。
-
 ### 7.1 相机扫码依赖与权限
 
-应用内扫码不是自研插件，而是第三方 Capacitor 插件；方法名与字段以该包自身契约为准，
-本仓库在 `apps/web/src/lib/scan.ts` 里动态加载（配对面板经 `lan-pair-scan.ts` 转发）：
+扫码使用第三方插件，方法名与字段以它的文档为准，由 `apps/web/src/lib/scan.ts` 按需加载：
 
 | 项 | 内容 |
 |---|---|
@@ -213,7 +178,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 | Android 插件类 | `io.capawesome.capacitorjs.plugins.mlkit.barcodescanning.BarcodeScannerPlugin`（`cap sync android` 后写入 `capacitor.plugins.json`） |
 | 权限 | `AndroidManifest.xml`：`android.permission.CAMERA`；`<uses-feature android:name="android.hardware.camera" android:required="false"/>` |
 | 使用的方法 | `isSupported` / `requestPermissions` / `startScan` / `stopScan` / `addListener('barcodesScanned')` / `addListener('scanError')` |
-| 为什么不用 `scan()` | `scan()` 依赖 Google Play 服务的条码模块，无 GMS / 国产 ROM 会直接失败；`startScan()` 用打包进 APK 的 ML Kit 模型 |
+| 不使用 `scan()` 的原因 | `scan()` 依赖 Google Play 服务的条码模块，无 GMS / 国产 ROM 会直接失败；`startScan()` 用打包进 APK 的 ML Kit 模型 |
 
 ### 7.2 返回键
 
@@ -227,7 +192,7 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 
 ## 8. ReminderActions
 
-提醒动作：课前/日程提醒的定时、投递与通知按钮。插件只接管提醒投递，`LocalNotifications` 的其它用途保持原样；动作语义（贪睡 10 分钟 / 完成 / 勿扰 1 小时）与纯函数在 TS `apps/web/src/lib/reminder-actions.ts`，Android 只负责排定、展示通知、回传动作，并在进程不在线时把动作排队。
+提醒动作：课前/日程提醒的定时、投递与通知按钮。插件只接管提醒投递，`LocalNotifications` 的其它用途保持原样；动作语义（贪睡 10 分钟、完成、勿扰 1 小时）在 `apps/web/src/lib/reminder-actions.ts`，Android 只负责排定、展示通知、回传动作，并在进程不在线时把动作排队。
 
 | 项 | 内容 |
 |---|---|
@@ -237,13 +202,13 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `schedule` | `id: number`、`title: string`、`body?: string`、`at: number`、`kind: string`、`targetId?: string` | 无（resolve 空） | `at` 是 epoch 毫秒；`kind` 决定动作集合（见下表）；同一 `id` 重复调用按最后一次覆盖 |
+| `schedule` | `id: number`、`title: string`、`body?: string`、`at: number`、`kind: string`、`targetId?: string`、`alarmAt?: number` | 无（resolve 空） | `at` 是 epoch 毫秒；`alarmAt` 只用于 `preview`，见下；`kind` 决定动作集合（见下表）；同一 `id` 重复调用按最后一次覆盖 |
 | `cancel` | `id: number` | 无（resolve 空） | 取消闹钟并清掉已展示的通知 |
-| `pending` | 无 | `reminders?: { id?: number; at?: number; snoozed?: boolean }[]` | 持久化里的全部提醒（含已展示、等待动作回传的）；前端按 `at > now` 过滤后与扫描结果对账。`snoozed` 为 true 时 `at` 是贪睡后的时刻，对账不撤销也不改回；旧记录缺省为 false，再次 `schedule` 同一 id 后清除 |
+| `pending` | 无 | `reminders?: { id?: number; at?: number; snoozed?: boolean }[]` | 持久化里的全部提醒（含已展示、等待动作回传的）；界面层按 `at > now` 过滤后与扫描结果对账。`snoozed` 为 true 时 `at` 是贪睡后的时刻，对账不撤销也不改回；旧记录缺省为 false，再次 `schedule` 同一 id 后清除 |
 | `requestPermissionInfo` | 无 | `notifications?: string`、`exactAlarm?: string` | 只报告不弹窗；取值 `granted` / `denied` |
 | `pollActions` | 无 | `actions?: { id?: number; action?: string; targetId?: string; kind?: string }[]` | 取走进程不在线时堆积的动作；队列空时为空数组 |
 
-动作集合（与 TS `reminder-actions.ts`、Rust `reminder_actions.rs` 逐项一致）：
+动作集合（与界面层 `reminder-actions.ts`、Rust `reminder_actions.rs` 逐项一致）：
 
 | `kind` | 通知动作 |
 |---|---|
@@ -251,15 +216,17 @@ HTTP 路径白名单（原生层只放行这些，其余 404/405）：`/ping`、
 | `todo` / `homework` / `exam` / `lab`（日程提醒） | `snooze`、`done`、`mute` |
 | `preview`（每晚预告） | 无；不进 Windows 托盘菜单 |
 
-动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给 JS；进程重启后由前端 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），JS 负责写回 `events.done` 与维护勿扰窗口。
+`preview` 带 `alarmAt`（epoch 毫秒）且还没过时，通知上多一个「设闹钟」：由 `reminder/AlarmClockActivity.kt` 用 `ACTION_SET_ALARM` 交给系统时钟，不回传界面层。
+
+动作回传：插件在线时通过 `notifyListeners("actionPerformed", { id, action, targetId, kind })` 交给界面层；进程重启后由界面层 `pollActions()` 补取。原生会先按同一语义执行一次（贪睡重排、完成/勿扰取消闹钟与通知），界面层负责写回 `events.done` 与维护勿扰窗口。
 
 开机或应用更新后，`ReminderBootReceiver` 重新排定持久化里的提醒：已错过的只补最近 15 分钟内的，超过 2 小时（动作时效）的记录直接清除。
 
 ## 9. SecretStore
 
-本机密钥库（WebDAV 密码加密）。Android 用 AndroidKeyStore 里的 AES-256-GCM 密钥，
-Win 端对应 DPAPI（`apps/desktop/src-tauri/src/secret_store.rs`，Tauri 命令 `secret_encrypt` / `secret_decrypt`）。
-插件只收发 Base64 密文；`enc:v1:` 信封与旧明文迁移在 TS `apps/web/src/lib/credentials.ts`。
+加密保存 WebDAV 密码、AI 密钥，以及外部服务（MCP）的令牌与环境变量。Android 使用 Android Keystore 中的 AES-256-GCM 密钥，Windows 对应 DPAPI（`apps/desktop/src-tauri/src/secret_store.rs`）。
+
+插件只收发 Base64 密文。`enc:v1:` 前缀与旧明文的迁移由 `apps/web/src/lib/credentials.ts` 处理。
 
 | 项 | 内容 |
 |---|---|
@@ -269,14 +236,15 @@ Win 端对应 DPAPI（`apps/desktop/src-tauri/src/secret_store.rs`，Tauri 命�
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `encrypt` | `value: string` | `ciphertext?: string` | 返回 Base64(12 字节 IV + GCM 密文与标签)；空串由 Web 层拦截，不走原生 |
+| `encrypt` | `value: string` | `ciphertext?: string` | 返回 Base64(12 字节 IV + GCM 密文与标签)；空串由界面层拦截，不走原生 |
 | `decrypt` | `ciphertext: string` | `value?: string` | 密钥丢失、密文被改动或来自别的设备时 reject |
-| `isAvailable` | 无 | `available?: boolean` | 密钥库不可用时 Web 层回退明文并在设置页显式提示 |
+| `isAvailable` | 无 | `available?: boolean` | 密钥库不可用时界面层回退明文并在设置页显式提示 |
 
 ## 10. AiStream
 
-AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 接管的全局 fetch 会把响应整段缓冲，SSE 逐字输出走这条通道；
-TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`lib/ai.ts` 在 Android 上优先用它，插件加载不到时退回全局 fetch。
+AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 会把响应整段缓冲，逐字输出要走这条通道。
+
+界面层把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`lib/ai.ts` 在 Android 上优先用它，插件加载不到时退回全局 `fetch`。
 
 | 项 | 内容 |
 |---|---|
@@ -358,7 +326,7 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 
 ## 14. ClassSession
 
-上课自动静音与进度通知。前端给出正在上的和未来 14 天的课次（`apps/web/src/class-sessions.ts`），原生侧存下来，在每个上下课时刻重算状态。
+上课自动静音与进度通知。界面层给出正在上的和未来 14 天的课次（`apps/web/src/class-sessions.ts`），原生侧存下来，在每个上下课时刻重算状态。
 
 | 项 | 内容 |
 |---|---|
@@ -372,16 +340,13 @@ TS 侧把事件拼回 `AiFetch` 响应（`apps/web/src/lib/ai-stream.ts`），`l
 | `policyAccess` | 无 | `granted?: boolean` | 是否有勿扰权限；已授权时顺带重算一次，正在上的课立即静音 |
 | `openPolicySettings` | 无 | `opened?: boolean` | 打开系统的勿扰权限页 |
 
-- 安卓 15 起，系统给每个应用单独的勿扰规则，下课只关闭晓刻自己的。更早的系统只有一个开关：上课时用户已开着勿扰就不接管，也不会在下课时关掉。
+- Android 15 起，系统给每个应用单独的勿扰规则，下课只关闭晓刻自己的。更早的系统只有一个开关：上课时用户已开着勿扰就不接管，也不会在下课时关掉。
 - 用户在上课中途关掉勿扰后，同一次课不再打开；划掉进度通知后，内容没变就不再弹出。
 - 开机、应用更新和修改系统时间后由 `ClassSessionReceiver` 重算。
 
-## 15. 变更检查清单
+## 15. 修改契约
 
-改插件契约时按顺序过一遍：
-
-- [ ] `apps/web/src/lib/plugins.ts`：接口、`PLUGIN_METHODS`、必要时 `PLUGIN_NAMES`
-- [ ] Android 实现：`@PluginMethod` 方法名与 `JSObject` 返回字段
-- [ ] 本文件的插件名 / 方法 / 参数 / 返回字段表
-- [ ] `pnpm -C apps/web test`（或仓库根 `node --test apps/web/test/plugins.test.ts`）
-- [ ] 打包机上 `pnpm android:dev`，在真机走一遍对应入口
+1. 按[常见改动](../../../docs/development/recipes.md#新增-android-插件方法)修改界面层与原生实现。
+2. 更新本文件对应的表格。
+3. 运行 `node --test apps/web/test/plugins.test.ts`。
+4. 用 `pnpm android:dev` 打包，在真机上走一遍对应入口。

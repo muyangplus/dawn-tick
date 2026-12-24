@@ -15,6 +15,7 @@ import {
   type Storage,
   type StoreName,
 } from '@dawn-tick/core';
+import { RemoteNewerDialog } from '../src/components/app-dialogs.tsx';
 import { GlobalShortcutSettings } from '../src/components/global-shortcut-settings.tsx';
 import { lazyScreen } from '../src/components/lazy-screen.tsx';
 import { toast } from '../src/components/ui/toaster.tsx';
@@ -22,6 +23,7 @@ import { appShellCopy } from '../src/copy/app-shell.ts';
 import { courseFormCopy } from '../src/copy/timetable-course-form.ts';
 import { importPasteCopy } from '../src/copy/import-paste.ts';
 import { lanSyncPanelCopy } from '../src/copy/sync-lan-panel.ts';
+import { webdavCopy } from '../src/copy/sync-webdav.ts';
 import { globalShortcutsCopy } from '../src/copy/settings-global-shortcuts.ts';
 import { storageCopy } from '../src/copy/backup-storage.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
@@ -35,7 +37,7 @@ import { LanSyncBlock } from '../src/screens/settings/lan-sync-block.tsx';
 import { StorageCard } from '../src/screens/settings/storage-card.tsx';
 import { WebdavBlock } from '../src/screens/settings/webdav-block.tsx';
 import { TodoForm } from '../src/screens/todo-form.tsx';
-import { blurInput, clickByText, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
+import { blurInput, clickByText, flush, installLanDesktop, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -221,7 +223,32 @@ async function webdavAddressCase(check: Check): Promise<void> {
     early === 0 && patches.length === 1 && (await readSettings(storage)).webdavUrl === 'https://dav.example.com/dav',
     `输入时=${early} 写入=${patches.length}`,
   );
+  const labels = (): string[] =>
+    [...document.querySelectorAll('[role="dialog"] button')].map((button) => button.getAttribute('aria-label') ?? '');
+  view.container.querySelector<HTMLElement>(`button[aria-label="${webdavCopy.downloadLabel}"]`)?.click();
+  await waitFor(() => labels().length > 0);
+  check(
+    'WebDAV 下载对话框可选合并、只应用设置与恢复整库',
+    ['下载并合并', webdavCopy.applySettingsLabel, webdavCopy.restoreAllLabel].every((label) => labels().includes(label)),
+    labels().join('|'),
+  );
   view.root.unmount();
+  await flush(4);
+
+  const applied: string[] = [];
+  const newer = mount(
+    <RemoteNewerDialog info={{ name: 'DawnTick-backup.zip', detail: null }} onClose={() => {}} onApply={(mode) => applied.push(mode)} />,
+  );
+  await waitFor(() => labels().length > 0);
+  const offered = labels();
+  document.querySelector<HTMLElement>('[role="dialog"] button[aria-label="下载并合并"]')?.click();
+  check(
+    '「远端有较新的备份」有「下载并合并」，点击按合并应用',
+    offered.includes('下载并合并') && applied.join() === 'merge',
+    `按钮=${offered.join('|')} 应用=${applied.join()}`,
+  );
+  newer.root.unmount();
+  await flush(4);
 }
 
 async function lanSessionCase(check: Check): Promise<void> {
@@ -252,7 +279,7 @@ async function lanSessionCase(check: Check): Promise<void> {
     seen.push(`${url.pathname} ${reply.status}`);
     return new Response(reply.body, { status: reply.status });
   }) as typeof fetch;
-  window.localStorage.removeItem('dt.lan.pairings.v1');
+  const uninstall = installLanDesktop();
   try {
     // 扫码带来对方的真实设备 id：记录 id 不再是「地址:端口」
     const view = mount(
@@ -279,8 +306,8 @@ async function lanSessionCase(check: Check): Promise<void> {
     );
     view.root.unmount();
   } finally {
+    uninstall();
     globalThis.fetch = original;
-    window.localStorage.removeItem('dt.lan.pairings.v1');
     toast.dismiss();
     await flush(4);
   }

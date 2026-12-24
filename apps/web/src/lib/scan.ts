@@ -201,7 +201,7 @@ export type ScannedPayload =
     };
 
 /**
- * 从扫一扫跨页交给「设备与同步」的一次配对请求。
+ * 从扫一扫跨页交给「局域网同步」分组的一次配对请求。
  * `id` 每次递增，组件据此只消费一次，避免重渲染时重复发起配对。
  */
 export interface ScannedPairRequest {

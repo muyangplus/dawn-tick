@@ -29,8 +29,8 @@ export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
 
 /** 待办排序方式：按开始时间、或按类型。 */
-export type TodoSort = 'start' | 'type';
-export const TODO_SORTS: readonly TodoSort[] = ['start', 'type'];
+export type TodoSort = 'start' | 'type' | 'priority';
+export const TODO_SORTS: readonly TodoSort[] = ['start', 'type', 'priority'];
 
 /** 数据库日志模式：auto 随存储位置（便携关、安装开），on 用 WAL，off 用单文件 DELETE。 */
 export type WalMode = 'auto' | 'on' | 'off';
@@ -54,6 +54,14 @@ export const MOTION_LABEL: Record<MotionMode, string> = {
   off: '关闭动效',
 };
 
+/** 主窗口界面风格：soft 不透明卡片配浅阴影，glass 渐变背景配半透明卡片；与配色、深浅模式各自独立。 */
+export type UiStyle = 'soft' | 'glass';
+export const UI_STYLES: readonly UiStyle[] = ['soft', 'glass'];
+export const UI_STYLE_LABEL: Record<UiStyle, string> = {
+  soft: '柔和卡片',
+  glass: '渐变玻璃',
+};
+
 /** 主窗口字号：只放大文字，不影响悬浮窗与安卓小组件。 */
 export type FontSizeMode = 'standard' | 'large' | 'xlarge';
 export const FONT_SIZE_MODES: readonly FontSizeMode[] = ['standard', 'large', 'xlarge'];
@@ -73,6 +81,8 @@ export interface AppSettings {
   hideWeekends: boolean;
   theme: ThemeMode;
   themePreset: ThemePreset;
+  /** 主窗口界面风格 */
+  uiStyle: UiStyle;
   /** 界面动效：跟随系统 / 始终播放 / 关闭 */
   motion: MotionMode;
   /** 主窗口字号 */
@@ -102,6 +112,10 @@ export interface AppSettings {
   nightlyPreview: boolean;
   /** 每晚预告的时间（HH:MM，按显示时区） */
   nightlyPreviewTime: string;
+  /** 预告通知上给出「设闹钟」，按第一节课设系统闹钟（安卓） */
+  nightlyAlarm: boolean;
+  /** 闹钟比第一节课提前几分钟 */
+  nightlyAlarmMinutes: number;
   /** 上课自动静音：上课开启系统勿扰，下课恢复（安卓） */
   classMute: boolean;
   /** 不自动静音的课程 id */
@@ -177,6 +191,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideWeekends: true,
   theme: 'system',
   themePreset: 'vivid',
+  uiStyle: 'soft',
   motion: 'system',
   fontSize: 'standard',
   widgetBackground: 'light',
@@ -192,6 +207,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quietHours: DEFAULT_QUIET_HOURS,
   nightlyPreview: false,
   nightlyPreviewTime: '21:00',
+  nightlyAlarm: false,
+  nightlyAlarmMinutes: 60,
   classMute: false,
   classMuteExcluded: [],
   classProgress: false,
@@ -338,6 +355,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   hideWeekends: flag('hide_weekends'),
   theme: oneOf<ThemeMode>('theme', ['light', 'dark', 'system'], '主题'),
   themePreset: oneOf('theme_preset', THEME_PRESETS, '配色'),
+  uiStyle: oneOf('ui_style', UI_STYLES, '界面风格'),
   motion: oneOf('motion', MOTION_MODES, '动效'),
   fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
@@ -353,6 +371,8 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   quietHours: { key: 'quiet_hours', parse: parseQuietHours, encode: encodeQuietHours, check: checkQuietHours },
   nightlyPreview: flag('nightly_preview'),
   nightlyPreviewTime: clock('nightly_preview_time', '每晚预告时间'),
+  nightlyAlarm: flag('nightly_alarm'),
+  nightlyAlarmMinutes: intRange('nightly_alarm_minutes', 0, 240, '闹钟提前分钟数需要在 0 到 240 之间'),
   classMute: flag('class_mute'),
   classMuteExcluded: idList('class_mute_excluded'),
   classProgress: flag('class_progress'),

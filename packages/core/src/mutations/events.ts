@@ -1,15 +1,26 @@
 // 事件（日程、待办、调课、假期）与提醒。
 import type { Storage } from '../storage.ts';
-import { doneAfterRepeatChange, doneColumns, doneMaskOf, isRepeating } from '../event-repeats.ts';
+import { dateList, dateListText, ruleDates } from '../event-dates.ts';
+import {
+  doneAfterRepeatChange,
+  doneColumns,
+  doneDateColumns,
+  doneDatesOf,
+  doneMaskOf,
+  isDateRepeat,
+  isRepeating,
+  rowAfterRuleChange,
+} from '../event-repeats.ts';
 import { isStepRow } from '../event-steps.ts';
 import { weekOfDate } from '../time.ts';
 import { clearWeek, hasWeek, setWeek } from '../weeks.ts';
-import type { EventNature, EventRow, EventType, HolidaySource, ReminderTargetType, SemesterRow } from '../types.ts';
+import type { EventNature, EventRow, EventType, HolidaySource, ReminderTargetType, RepeatFreq, SemesterRow } from '../types.ts';
 import {
   context,
   insert,
   patch,
   remove,
+  removeMany,
   removeEventsDeep,
   withDescendants,
   type Row,
@@ -26,6 +37,7 @@ export interface CreateEventInput {
   endAt?: number | null;
   location?: string | null;
   note?: string | null;
+  /** 1 高、2 中、3 低 */
   priority?: number | null;
   dueAt?: number | null;
   subject?: string | null;
@@ -45,6 +57,9 @@ export interface CreateEventInput {
   periodEnd?: number | null;
   /** 实验与作业的重复周次位图；为空表示只这一次 */
   weeksMask?: number | null;
+  /** 日程按日期重复：从 onDate 起到 repeatUntil 当天，两项一起给 */
+  repeatFreq?: RepeatFreq | null;
+  repeatUntil?: string | null;
   /** 自定义时间（HH:MM）：非空时该条按真实时间展示，不按节次 */
   startTime?: string | null;
   endTime?: string | null;
@@ -86,6 +101,10 @@ export async function createEvent(
     end_time: input.endTime ?? null,
     show_in_timetable: input.showInTimetable === true ? 1 : 0,
     done_mask: 0,
+    repeat_freq: input.repeatFreq ?? null,
+    repeat_until: input.repeatUntil ?? null,
+    done_dates: '',
+    skip_dates: '',
     ref_schedule_id: null,
     action: null,
     new_date: null,
@@ -102,6 +121,9 @@ export async function createEvent(
   });
 }
 
+/** 改了其中任一项，按日期重复的完成与跳过要重新换算 */
+const RULE_KEYS = ['repeat_freq', 'repeat_until', 'on_date'] as const;
+
 export async function updateEvent(
   storage: Storage,
   id: string,
@@ -109,6 +131,13 @@ export async function updateEvent(
   options: WriteOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
+  if (RULE_KEYS.some((key) => key in changes) && !('done' in changes)) {
+    const row = await storage.collection<EventRow>('events').get(id);
+    const next = { ...row, ...changes } as unknown as EventRow;
+    if (row !== undefined && (isDateRepeat(row) || isDateRepeat(next))) {
+      return patch(ctx, 'events', id, { ...changes, ...rowAfterRuleChange(row, next, await semesterOfEvent(storage, row)) });
+    }
+  }
   if (!('weeks_mask' in changes)) return patch(ctx, 'events', id, changes);
   // 改重复周次时一并换算完成状态，避免新加的周被当成已完成
   const before = await storage.collection<EventRow>('events').get(id);
@@ -121,12 +150,35 @@ export async function updateEvent(
   return patch(ctx, 'events', id, { ...changes, ...doneAfterRepeatChange(before, { weeksMask, onDate }, semester) });
 }
 
-async function semesterOfEvent(storage: Storage, row: EventRow): Promise<SemesterRow | undefined> {
+export async function semesterOfEvent(storage: Storage, row: EventRow): Promise<SemesterRow | undefined> {
   return row.semester_id === null ? undefined : storage.collection<SemesterRow>('semesters').get(row.semester_id);
 }
 
+/** 勾选或取消完成要改的列；重复条目只改 `date` 那一次。 */
+export function eventDoneColumns(
+  row: EventRow,
+  done: boolean,
+  date: string | null,
+  semester: SemesterRow | undefined,
+): Partial<Pick<EventRow, 'done' | 'done_mask' | 'done_dates'>> {
+  if (isDateRepeat(row)) {
+    if (date === null) throw new Error('重复的条目要指明是哪一天');
+    if (!(ruleDates(row) ?? []).includes(date)) throw new Error(`${date} 不在重复日期内`);
+    const dates = doneDatesOf(row).filter((item) => item !== date);
+    return doneDateColumns(row, done ? [...dates, date] : dates);
+  }
+  const weeksMask = row.weeks_mask;
+  if (weeksMask === null || !isRepeating(row)) return { done: done ? 1 : 0 };
+  if (date === null) throw new Error('每周重复的条目要指明是哪一天');
+  if (semester === undefined) return doneColumns(weeksMask, done ? weeksMask : 0);
+  const week = weekOfDate(date, semester.start_date);
+  if (!hasWeek(weeksMask, week)) throw new Error(`${date} 不在重复周次内`);
+  const mask = doneMaskOf(row);
+  return doneColumns(weeksMask, done ? setWeek(mask, week) : clearWeek(mask, week));
+}
+
 /**
- * 勾选或取消完成。重复条目只改 `date` 所在那一周，必须给日期。
+ * 勾选或取消完成。重复条目只改 `date` 那一次（按周次重复的为所在那一周），必须给日期。
  */
 export async function setEventDone(
   storage: Storage,
@@ -138,15 +190,35 @@ export async function setEventDone(
   const ctx = context(storage, options);
   const row = await storage.collection<EventRow>('events').get(id);
   if (row === undefined) throw new Error(`events 不存在: ${id}`);
-  const weeksMask = row.weeks_mask;
-  if (weeksMask === null || !isRepeating(row)) return patch(ctx, 'events', id, { done: done ? 1 : 0 });
-  if (date === null) throw new Error('每周重复的条目要指明是哪一天');
-  const semester = await semesterOfEvent(storage, row);
-  if (semester === undefined) return patch(ctx, 'events', id, doneColumns(weeksMask, done ? weeksMask : 0));
-  const week = weekOfDate(date, semester.start_date);
-  if (!hasWeek(weeksMask, week)) throw new Error(`${date} 不在重复周次内`);
-  const mask = doneMaskOf(row);
-  return patch(ctx, 'events', id, doneColumns(weeksMask, done ? setWeek(mask, week) : clearWeek(mask, week)));
+  return patch(ctx, 'events', id, eventDoneColumns(row, done, date, await semesterOfEvent(storage, row)));
+}
+
+/**
+ * 跳过或恢复按日期重复的日程的某一次。跳过最后剩下的一次等于删除整条。
+ * 返回条目是否还在。
+ */
+export async function setEventSkipped(
+  storage: Storage,
+  id: string,
+  date: string,
+  skipped: boolean,
+  options: WriteOptions = {},
+): Promise<boolean> {
+  const ctx = context(storage, options);
+  const row = await storage.collection<EventRow>('events').get(id);
+  if (row === undefined) throw new Error(`events 不存在: ${id}`);
+  if (!isDateRepeat(row) || !(ruleDates({ ...row, skip_dates: '' }) ?? []).includes(date)) {
+    throw new Error(`${date} 不在重复日期内`);
+  }
+  const others = dateList(row.skip_dates).filter((item) => item !== date);
+  const next = { ...row, skip_dates: dateListText(skipped ? [...others, date] : others) };
+  if (skipped && (ruleDates(next) ?? []).length === 0) {
+    await deleteEvent(storage, id, options);
+    return false;
+  }
+  // 整条都完成时恢复的那一次按未完成算
+  await patch(ctx, 'events', id, { skip_dates: next.skip_dates, ...doneDateColumns(next, doneDatesOf(row)) });
+  return true;
 }
 
 /** 表单里的一个步骤；id 由表单生成，重复保存不会多出一条。 */
@@ -277,9 +349,15 @@ export async function clearReschedules(
 
 /** 删除事件及其全部子孙事件，连同它们的提醒。 */
 export async function deleteEvent(storage: Storage, id: string, options: WriteOptions = {}): Promise<void> {
+  await deleteEvents(storage, [id], options);
+}
+
+/** 一次删除多条事件，规则同 `deleteEvent`。 */
+export async function deleteEvents(storage: Storage, ids: readonly string[], options: WriteOptions = {}): Promise<void> {
   const ctx = context(storage, options);
+  const wanted = new Set(ids);
   const events = await storage.collection<Row>('events').getAll();
-  await removeEventsDeep(ctx, withDescendants(events, (row) => row['id'] === id));
+  await removeEventsDeep(ctx, withDescendants(events, (row) => wanted.has(String(row['id']))));
 }
 
 export interface SetReminderInput {
@@ -361,7 +439,7 @@ export async function setReminders(
       }),
     );
   }
-  for (const row of spare) await remove(ctx, 'reminders', String(row['id']));
+  await removeMany(ctx, 'reminders', spare);
   return saved;
 }
 

@@ -1,5 +1,7 @@
 import type { ImportedSchedule } from '../import/apply.ts';
+import type { ImportedExam } from '../import/exams.ts';
 import { weeksFromText } from '../import/weeks-text.ts';
+import { isDateText } from '../time.ts';
 
 /**
  * AI 输出的格式与校验：模型只能给草稿，逐条校验后才进预览，非法条目丢弃并记一条说明。
@@ -26,7 +28,6 @@ export interface AiDraftResult<T> {
   warnings: string[];
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EVENT_KINDS: readonly AiEventKind[] = ['todo', 'homework', 'exam'];
 
@@ -116,13 +117,6 @@ function intOf(value: unknown): number | null {
   return typeof number === 'number' && Number.isInteger(number) ? number : null;
 }
 
-function validDate(value: string): boolean {
-  if (!DATE_RE.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
-
 /**
  * 周次：数组 `[1,2,3]`、单个数字，或文本 `1-16`、`第1-8周,10周`、`1-16单周`、`1-16(双)`、`单周`；
  * 超出学期的周次去掉。单双标记只管它所在的那一段，单独出现时按全学期算。
@@ -201,6 +195,25 @@ export function parseScheduleDrafts(output: string, context: ScheduleDraftContex
   return { items, warnings };
 }
 
+/** 起止时刻：格式不对或结束不晚于开始的去掉，并记一条说明。 */
+function clockRangeOf(
+  row: Record<string, unknown>,
+  title: string,
+  warnings: string[],
+): { startTime: string | null; endTime: string | null } {
+  let startTime = textOf(row['startTime']);
+  let endTime = textOf(row['endTime']);
+  if (startTime !== null && !TIME_RE.test(startTime)) {
+    warnings.push(`「${title}」开始时刻无法识别，按无时刻处理`);
+    startTime = null;
+  }
+  if (endTime !== null && (startTime === null || !TIME_RE.test(endTime) || endTime <= startTime)) {
+    warnings.push(`「${title}」结束时刻无法识别，已去掉`);
+    endTime = null;
+  }
+  return { startTime, endTime };
+}
+
 /** 校验日程草稿；类型认不出按普通日程。 */
 export function parseEventDrafts(output: string): AiDraftResult<AiEventDraft> {
   const list = listOf(extractJson(output));
@@ -219,23 +232,43 @@ export function parseEventDrafts(output: string): AiDraftResult<AiEventDraft> {
       return;
     }
     const date = textOf(row['date']);
-    if (date === null || !validDate(date)) {
+    if (date === null || !isDateText(date)) {
       warnings.push(`「${title}」日期不是 YYYY-MM-DD，已跳过`);
       return;
     }
     const kindText = textOf(row['kind']);
     const kind = EVENT_KINDS.includes(kindText as AiEventKind) ? (kindText as AiEventKind) : 'todo';
-    let startTime = textOf(row['startTime']);
-    let endTime = textOf(row['endTime']);
-    if (startTime !== null && !TIME_RE.test(startTime)) {
-      warnings.push(`「${title}」开始时刻无法识别，按无时刻处理`);
-      startTime = null;
-    }
-    if (endTime !== null && (startTime === null || !TIME_RE.test(endTime) || endTime <= startTime)) {
-      warnings.push(`「${title}」结束时刻无法识别，已去掉`);
-      endTime = null;
-    }
+    const { startTime, endTime } = clockRangeOf(row, title, warnings);
     items.push({ kind, title, date, startTime, endTime, location: textOf(row['location']), note: textOf(row['note']) });
+  });
+  return { items, warnings };
+}
+
+/** 校验考试草稿，结果与表格识别共用同一个预览。 */
+export function parseExamDrafts(output: string): AiDraftResult<ImportedExam> {
+  const items: ImportedExam[] = [];
+  const warnings: string[] = [];
+  listOf(extractJson(output)).forEach((raw, index) => {
+    const row = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const courseName = textOf(row['courseName']);
+    if (courseName === null) {
+      warnings.push(`第 ${index + 1} 条缺少课程名，已跳过`);
+      return;
+    }
+    const date = textOf(row['date']);
+    if (date === null || !isDateText(date)) {
+      warnings.push(`「${courseName}」日期不是 YYYY-MM-DD，已跳过`);
+      return;
+    }
+    const seat = row['seatNo'];
+    items.push({
+      courseName,
+      date,
+      ...clockRangeOf(row, courseName, warnings),
+      location: textOf(row['location']),
+      seatNo: typeof seat === 'number' ? String(seat) : textOf(seat),
+      note: textOf(row['note']),
+    });
   });
   return { items, warnings };
 }

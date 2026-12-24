@@ -90,7 +90,6 @@ function HelpEntryCard({
             variant="secondary"
             className="self-start"
             data-role="help-goto"
-            data-goto-page={goTo.page}
             data-goto-group={goTo.group}
             onClick={() => onOpenGroup(goTo)}
           >

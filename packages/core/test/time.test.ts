@@ -13,12 +13,14 @@ import {
   formatTime,
   isWeekend,
   nextWorkday,
+  partsInZone,
   plusMinutesText,
   previousWorkday,
   resolveTimeZone,
   weekOfDate,
   weekStart,
   zoneOffsetMs,
+  type ZonedParts,
 } from '../src/time.ts';
 
 test('上海时区墙钟转 UTC epoch 毫秒', () => {
@@ -161,4 +163,81 @@ test('1970 年以前与非整秒时刻的偏移与 Intl 一致', () => {
       assert.equal(zoneOffsetMs(epoch, timeZone), intlOffsetMs(epoch, timeZone), `${timeZone} ${epoch}`);
     }
   }
+});
+
+/** 对照值：直接用 Intl 取年月日时分秒，不经过 time.ts。 */
+const intlFormatters = new Map<string, Intl.DateTimeFormat>();
+function intlParts(epochMs: number, timeZone: string): ZonedParts {
+  let formatter = intlFormatters.get(timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    });
+    intlFormatters.set(timeZone, formatter);
+  }
+  const parts = formatter.formatToParts(epochMs);
+  const read = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value);
+  return { year: read('year'), month: read('month'), day: read('day'), hour: read('hour'), minute: read('minute'), second: read('second') };
+}
+
+function assertSameAsIntl(epochMs: number, timeZone: string): void {
+  const expected = intlParts(epochMs, timeZone);
+  const label = `${timeZone} ${epochMs}`;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  assert.deepEqual(partsInZone(epochMs, timeZone), expected, label);
+  assert.equal(formatDate(epochMs, timeZone), `${expected.year}-${pad(expected.month)}-${pad(expected.day)}`, label);
+  assert.equal(formatTime(epochMs, timeZone), `${pad(expected.hour)}:${pad(expected.minute)}`, label);
+}
+
+test('年月日时分秒在偏移变化前后都与 Intl 一致', () => {
+  const changes: Array<[string, number]> = [
+    ...OFFSET_CHANGES,
+    // 豪勋爵岛的夏令时只差半小时
+    ['Australia/Lord_Howe', Date.UTC(2026, 3, 4, 15, 0)],
+    ['Australia/Lord_Howe', Date.UTC(2026, 9, 3, 15, 30)],
+    // 阿皮亚跳过 2011-12-30 一整天
+    ['Pacific/Apia', Date.UTC(2011, 11, 30, 10, 0)],
+  ];
+  for (const [timeZone, change] of changes) {
+    assert.notEqual(intlOffsetMs(change - 1, timeZone), intlOffsetMs(change, timeZone), `${timeZone} 样本应是变化时刻`);
+    const samples = [change - 1, change, change + 1, change - 1000, change + 1000, change - 59_001, change + 59_999];
+    // 前后各两天：变化当天与相邻的 UTC 日都要覆盖
+    for (let quarter = -192; quarter <= 192; quarter += 1) samples.push(change + quarter * 900_000);
+    const dayStart = Math.floor(change / 86_400_000) * 86_400_000;
+    for (const day of [-1, 0, 1, 2]) samples.push(dayStart + day * 86_400_000 - 1, dayStart + day * 86_400_000);
+    // 第二轮命中缓存
+    for (const epoch of [...samples, ...samples.reverse()]) assertSameAsIntl(epoch, timeZone);
+  }
+});
+
+test('夏令时跳变前后的钟点与阿皮亚跳过的一天', () => {
+  const around = (change: number, timeZone: string): string[] => [formatDateTime(change - 1, timeZone), formatDateTime(change, timeZone)];
+  assert.deepEqual(around(Date.UTC(2026, 2, 8, 7, 0), 'America/New_York'), ['2026-03-08 01:59', '2026-03-08 03:00']);
+  assert.deepEqual(around(Date.UTC(2026, 10, 1, 6, 0), 'America/New_York'), ['2026-11-01 01:59', '2026-11-01 01:00']);
+  assert.deepEqual(around(Date.UTC(2026, 3, 4, 15, 0), 'Australia/Lord_Howe'), ['2026-04-05 01:59', '2026-04-05 01:30']);
+  assert.deepEqual(around(Date.UTC(2026, 9, 3, 15, 30), 'Australia/Lord_Howe'), ['2026-10-04 01:59', '2026-10-04 02:30']);
+  assert.deepEqual(around(Date.UTC(2011, 11, 30, 10, 0), 'Pacific/Apia'), ['2011-12-29 23:59', '2011-12-31 00:00']);
+});
+
+test('1970 年以前与非整秒时刻的年月日时分秒与 Intl 一致', () => {
+  const from = Date.UTC(1973, 0, 1);
+  const samples = [
+    -1, -999, -1000, -1500, 0, 1, Date.UTC(1900, 0, 1), Date.UTC(1940, 6, 1, 12, 34, 56) + 789,
+    from - 1, from, from + 1, 1_790_000_000_123, 1_790_000_000_999,
+  ];
+  for (const timeZone of ['Asia/Shanghai', 'America/New_York', 'Africa/Monrovia', 'Asia/Kolkata', 'UTC']) {
+    for (const epoch of samples) assertSameAsIntl(epoch, timeZone);
+  }
+});
+
+test('NaN、无穷大与非法时区仍抛错', () => {
+  const now = Date.UTC(2026, 8, 21);
+  // 重复两轮：失败不能留在缓存里变成正常结果
+  for (let round = 0; round < 2; round += 1) {
+    for (const read of [partsInZone, formatDate, formatTime, zoneOffsetMs]) {
+      for (const epoch of [Number.NaN, Infinity, -Infinity]) assert.throws(() => read(epoch, 'Asia/Shanghai'), RangeError, `${read.name} ${epoch}`);
+      for (const epoch of [now, -1]) assert.throws(() => read(epoch, 'Bad/Zone'), RangeError, `${read.name} 非法时区 ${epoch}`);
+    }
+  }
+  assertSameAsIntl(now, 'Asia/Shanghai');
 });

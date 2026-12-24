@@ -8,6 +8,8 @@ import {
   FONT_SIZE_MODES,
   LAN_EXCLUDED_KEYS,
   SETTING_META_KEYS,
+  UI_STYLE_LABEL,
+  UI_STYLES,
   VIEW_DAY_OPTIONS,
   WAL_MODES,
   WIDGET_VARIANT_LABEL,
@@ -82,6 +84,17 @@ test('显示停课课程默认关，存为 show_cancelled 并可读回', async (
   // 库里是 1 / 0 以外的值时按默认读
   await storage.writeMeta('show_cancelled', 'yes');
   assert.equal((await readSettings(storage)).showCancelled, false);
+});
+
+test('待办排序可按优先级，存为 todo_sort；不认识的值按默认读', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).todoSort, 'start');
+  assert.equal((await writeSettings(storage, { todoSort: 'priority' })).todoSort, 'priority');
+  assert.equal(await storage.readMeta('todo_sort'), 'priority');
+  assert.equal((await readSettings(storage)).todoSort, 'priority');
+  await assert.rejects(writeSettings(storage, { todoSort: 'title' as never }));
+  await storage.writeMeta('todo_sort', 'title');
+  assert.equal((await readSettings(storage)).todoSort, 'start');
 });
 
 test('日志模式默认跟随存储位置，可手动开或关', async () => {
@@ -223,6 +236,30 @@ test('字号非法值拒写，库里写坏时回退标准', async () => {
   assert.equal((await readSettings(storage)).fontSize, 'standard');
 });
 
+test('界面风格默认柔和卡片，两种都可保存并读回', async () => {
+  assert.deepEqual([...UI_STYLES], ['soft', 'glass']);
+  assert.deepEqual(UI_STYLES.map((style) => UI_STYLE_LABEL[style]), ['柔和卡片', '渐变玻璃']);
+  assert.ok(SETTING_META_KEYS.includes('ui_style'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).uiStyle, 'soft');
+  assert.equal(await storage.readMeta('ui_style'), undefined, '读取默认值不写库');
+  for (const style of [...UI_STYLES].reverse()) {
+    assert.equal((await writeSettings(storage, { uiStyle: style })).uiStyle, style);
+    assert.equal(await storage.readMeta('ui_style'), style);
+    assert.equal((await readSettings(storage)).uiStyle, style);
+  }
+});
+
+test('界面风格非法值拒写，库里写坏时回退柔和卡片', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { uiStyle: 'glass' });
+  await assert.rejects(writeSettings(storage, { uiStyle: 'neon' as never }), /界面风格/);
+  assert.equal(await storage.readMeta('ui_style'), 'glass', '非法值不落库');
+
+  await storage.writeMeta('ui_style', 'neon');
+  assert.equal((await readSettings(storage)).uiStyle, 'soft');
+});
+
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {
   const storage = createStorage();
   assert.equal((await readSettings(storage)).receiveBeta, null);
@@ -347,4 +384,37 @@ test('不静音的课程名单：坏数据按空读，混入的非文本项去�
   }
   await storage.writeMeta('class_mute_excluded', '["c1",2,"c1",null,"c2"]');
   assert.deepEqual((await readSettings(storage)).classMuteExcluded, ['c1', 'c2']);
+});
+
+test('预告闹钟默认关、提前 60 分钟，存取往返并随备份导出', async () => {
+  const storage = createStorage();
+  const defaults = await readSettings(storage);
+  assert.deepEqual([defaults.nightlyAlarm, defaults.nightlyAlarmMinutes], [false, 60]);
+  await writeSettings(storage, { nightlyAlarm: true, nightlyAlarmMinutes: 90 });
+  assert.equal(await storage.readMeta('nightly_alarm'), '1');
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), '90');
+  const saved = await readSettings(storage);
+  assert.deepEqual([saved.nightlyAlarm, saved.nightlyAlarmMinutes], [true, 90]);
+  for (const key of ['nightly_alarm', 'nightly_alarm_minutes']) {
+    assert.ok(SETTING_META_KEYS.includes(key), key);
+    assert.ok(!EXPORT_EXCLUDED_KEYS.includes(key), key);
+  }
+});
+
+test('闹钟提前分钟数只收 0–240，小数取整，库里的非法值按默认读', async () => {
+  const storage = createStorage();
+  for (const minutes of [-1, 241, Number.NaN]) {
+    await assert.rejects(writeSettings(storage, { nightlyAlarmMinutes: minutes }), /0 到 240/, String(minutes));
+  }
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), undefined);
+  for (const minutes of [0, 240]) {
+    await writeSettings(storage, { nightlyAlarmMinutes: minutes });
+    assert.equal((await readSettings(storage)).nightlyAlarmMinutes, minutes);
+  }
+  await writeSettings(storage, { nightlyAlarmMinutes: 30.4 });
+  assert.equal(await storage.readMeta('nightly_alarm_minutes'), '30');
+  for (const raw of ['241', '-1', '很早']) {
+    await storage.writeMeta('nightly_alarm_minutes', raw);
+    assert.equal((await readSettings(storage)).nightlyAlarmMinutes, 60, raw);
+  }
 });

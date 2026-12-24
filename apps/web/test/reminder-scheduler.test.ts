@@ -9,6 +9,7 @@ import {
   dateWallClockToEpoch,
   dayOfWeek,
   setReminder,
+  updateEvent,
   validatedStorage,
   weekStart,
   weeksToMask,
@@ -16,7 +17,9 @@ import {
   type Storage,
 } from '@dawn-tick/core';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
-import type { DeliveryItem } from '../src/reminder-collect.ts';
+import type { ReminderActionsPlugin } from '../src/lib/plugins.ts';
+import { ReminderBridge } from '../src/reminder-bridge.ts';
+import { collect, type ClassReminderDefaults, type DeliveryItem } from '../src/reminder-collect.ts';
 import { installCapacitorPlatform } from './kit/platform.ts';
 import { createReminderMemory, type ReminderMemory } from '../src/reminder-memory.ts';
 import { ReminderScheduler, type ReminderBridgeLike, type SchedulerClock } from '../src/reminder-scheduler.ts';
@@ -227,6 +230,63 @@ test('A1 停止后撤掉未触发的定时投递', async () => {
   assert.equal(clock.pendingCount(), 0);
   await clock.advanceTo(TRIGGER);
   assert.equal(delivered.length, 0);
+});
+
+for (const { name, moved } of [
+  { name: '提前', moved: at(10, 0, 10) },
+  { name: '推后', moved: at(10, 0, 28) },
+]) {
+  test(`到点前 30 秒内${name}：只按新时刻响一次`, async () => {
+    const { instance, clock, delivered, storage, semesterId } = await scheduler(at(10, 0, 0));
+    const event = await createEvent(storage, { userId: 'u1', semesterId, type: 'temp', title: '集合', startAt: at(10, 0, 20) });
+    const eventId = String(event['id']);
+    await setReminder(storage, { userId: 'u1', targetType: 'event', targetId: eventId, advanceMinutes: 0 });
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1);
+    await clock.advanceTo(at(10, 0, 5));
+    await updateEvent(storage, eventId, { startAt: moved });
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1, '旧的定时已撤掉');
+    await clock.advanceTo(at(10, 0, 30));
+    await instance.scanNow();
+    await clock.advanceTo(at(10, 1));
+    await instance.scanNow();
+    assert.deepEqual(delivered.map((item) => item.triggerAt), [moved]);
+    instance.stop();
+  });
+}
+
+test('同一条提醒改了提前量：已排的定时撤掉，只按新时刻响一次', async () => {
+  const { instance, clock, delivered, storage, semesterId } = await scheduler(at(9, 59, 50));
+  const event = await createEvent(storage, { userId: 'u1', semesterId, type: 'temp', title: '集合', startAt: at(10, 5) });
+  const target = { userId: 'u1', targetType: 'event' as const, targetId: String(event['id']) };
+  await setReminder(storage, { ...target, advanceMinutes: 5 });
+  await instance.scanNow();
+  assert.equal(clock.pendingCount(), 1);
+  await setReminder(storage, { ...target, advanceMinutes: 4 });
+  await instance.scanNow();
+  assert.equal(clock.pendingCount(), 0);
+  await clock.advanceTo(at(10, 0, 40));
+  assert.equal(delivered.length, 0, '旧时刻不响');
+  await instance.scanNow();
+  await clock.advanceTo(at(10, 1, 20));
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => item.triggerAt), [at(10, 1)]);
+  instance.stop();
+});
+
+test('没有改动的提醒：多次扫描重排定时，仍只响一次', async () => {
+  const { instance, clock, delivered } = await scheduler(at(7, 44, 35));
+  for (const second of [40, 45, 50, 59]) {
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1);
+    await clock.advanceTo(at(7, 44, second));
+  }
+  await instance.scanNow();
+  await clock.advanceTo(at(7, 45, 20));
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => item.triggerAt), [TRIGGER]);
+  instance.stop();
 });
 
 test('A2 Android 一次排定完整前瞻窗口，不再只排 1 小时内', async (t) => {
@@ -478,6 +538,94 @@ test('Android 对账：课表变了，撤掉旧预告排上新的', async (t) =>
   assert.match(after?.detail ?? '', /期中/);
   assert.equal(native.get(after?.notificationId ?? -1), eve(21, 0));
   instance.stop();
+});
+
+/** 只看每晚预告；课前提醒关掉。 */
+async function previewsOf(
+  seeded: { storage: Storage; semesterId: string },
+  now: number,
+  defaults: Omit<ClassReminderDefaults, 'enabled' | 'minutes'>,
+): Promise<DeliveryItem[]> {
+  const items = await collect(seeded.storage, seeded.semesterId, TIME_ZONE, { enabled: false, minutes: 15, ...defaults }, { now });
+  return items.filter((item) => item.kind === 'preview');
+}
+
+test('预告的闹钟时刻是第一节课减提前量，没给提前量就没有', async () => {
+  const seeded = await seed();
+  const alarmOf = async (nightlyAlarmMinutes?: number) => {
+    const [tonight] = await previewsOf(seeded, eve(12, 0), {
+      nightlyPreviewTime: '21:00',
+      ...(nightlyAlarmMinutes === undefined ? {} : { nightlyAlarmMinutes }),
+    });
+    assert.equal(tonight?.triggerAt, eve(21, 0));
+    return tonight;
+  };
+  assert.equal((await alarmOf(60))?.alarmAt, at(7, 0));
+  assert.equal((await alarmOf(0))?.alarmAt, at(8, 0));
+  const without = await alarmOf();
+  assert.ok(without !== undefined && !('alarmAt' in without));
+  assert.notEqual((await alarmOf(60))?.notificationId, (await alarmOf(90))?.notificationId, '改提前量后是另一条');
+  assert.notEqual((await alarmOf(60))?.notificationId, without.notificationId);
+});
+
+test('只给闹钟提前量、没开每晚预告时不发', async () => {
+  assert.deepEqual(await previewsOf(await seed(), eve(12, 0), { nightlyAlarmMinutes: 60 }), []);
+});
+
+test('闹钟时刻要晚于预告、且在 24 小时以内，否则不给', async () => {
+  const seeded = await seed();
+  const alarmAt = async (nightlyPreviewTime: string, nightlyAlarmMinutes: number) => {
+    const [tonight] = await previewsOf(seeded, eve(5, 0), { nightlyPreviewTime, nightlyAlarmMinutes });
+    assert.ok(tonight !== undefined);
+    return tonight.alarmAt;
+  };
+  // 06:00 发出，08:00 的课在 26 小时后
+  assert.equal(await alarmAt('06:00', 60), undefined);
+  assert.equal(await alarmAt('06:00', 120), undefined, '正好 24 小时');
+  assert.equal(await alarmAt('06:00', 121), at(5, 59));
+
+  const course = await createCourse(seeded.storage, { semesterId: seeded.semesterId, name: '观星' });
+  await createSchedule(seeded.storage, {
+    courseId: String(course['id']),
+    dayOfWeek: dayOfWeek(DAY),
+    periodStart: 1,
+    periodEnd: 1,
+    startTime: '03:00',
+    endTime: '03:45',
+    weeks: [1],
+  });
+  assert.equal(await alarmAt('23:59', 180), at(0, 0));
+  assert.equal(await alarmAt('23:59', 181), undefined, '与预告同一时刻');
+  assert.equal(await alarmAt('23:59', 240), undefined);
+});
+
+test('每晚按各自发出的时刻算逾期作业，没有课的晚上不带闹钟', async () => {
+  const seeded = await seed();
+  const due = at(18, 0) + 24 * 60 * 60 * 1000;
+  await createEvent(seeded.storage, { userId: 'u1', semesterId: seeded.semesterId, type: 'homework', title: '周报', onDate: '2026-10-14', startAt: due, dueAt: due, manualDone: true });
+  const items = await previewsOf(seeded, eve(12, 0), { nightlyPreviewTime: '21:00', nightlyAlarmMinutes: 60 });
+  const [monday, tuesday, wednesday] = items;
+  assert.doesNotMatch(monday?.detail ?? '', /周报/);
+  assert.deepEqual([tuesday?.triggerAt, tuesday?.detail, tuesday?.alarmAt], [at(21, 0), '作业 1 项：18:00 周报', undefined]);
+  assert.deepEqual([wednesday?.title, wednesday?.detail, wednesday?.alarmAt], ['有逾期作业', '逾期作业 1 项：10月14日 周报', undefined]);
+});
+
+test('排定与立即投递都把闹钟时刻交给原生插件，没有时不带这个字段', async (t) => {
+  t.after(installCapacitorPlatform());
+  const calls: Array<Parameters<ReminderActionsPlugin['schedule']>[0]> = [];
+  const bridge = new ReminderBridge();
+  Object.assign(bridge, { plugin: { schedule: async (options: (typeof calls)[number]) => void calls.push(options) } });
+  const [item] = await previewsOf(await seed(), eve(12, 0), { nightlyPreviewTime: '21:00', nightlyAlarmMinutes: 60 });
+  assert.ok(item !== undefined);
+  const { alarmAt, ...plain } = item;
+  assert.equal(alarmAt, at(7, 0));
+  assert.equal(await bridge.schedule(item), true);
+  await bridge.deliver(item);
+  assert.deepEqual(calls.map((call) => [call.kind, call.alarmAt]), [['preview', at(7, 0)], ['preview', at(7, 0)]]);
+  calls.length = 0;
+  await bridge.schedule(plain);
+  await bridge.deliver(plain);
+  assert.deepEqual(calls.map((call) => 'alarmAt' in call), [false, false]);
 });
 
 /** 学期第 1 周从 2026-10-12 起；一条每周重复的作业，给出第一次的日期、周次与提前量。 */

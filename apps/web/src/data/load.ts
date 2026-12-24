@@ -19,6 +19,7 @@ import {
   type SemesterRow,
   type Storage,
 } from '@dawn-tick/core';
+import { readCalendarFeeds } from '../lib/calendar-feeds.ts';
 import { dayRangeOf } from '../lib/day-nav.ts';
 import { loadHolidays, loadSemesterContext } from './context.ts';
 import { buildGrid } from './grid.ts';
@@ -191,6 +192,7 @@ export async function loadAppData(
     steps: snapshot.steps,
     repeats: new Map(semesterEvents.filter(isRepeating).map((row) => [row.id, row])),
     reschedules: picked.reschedules,
+    feeds: await readCalendarFeeds(storage),
   };
 }
 

@@ -21,6 +21,8 @@ internal data class ReminderRecord(
     val targetId: String,
     /** `at` 是贪睡后的时刻：前端对账时不撤销、不改回原时刻。 */
     val snoozed: Boolean = false,
+    /** 每晚预告可设的系统闹钟时刻；0 表示通知上没有「设闹钟」。 */
+    val alarmAt: Long = 0L,
 )
 
 internal data class PendingAction(
@@ -81,6 +83,7 @@ internal object ReminderStore {
         targetId = json.optString("targetId"),
         // 旧版本写入的记录没有这个字段
         snoozed = json.optBoolean("snoozed", false),
+        alarmAt = json.optLong("alarmAt", 0L),
     )
 
     private fun toJson(record: ReminderRecord) = JSONObject()
@@ -91,6 +94,7 @@ internal object ReminderStore {
         .put("kind", record.kind)
         .put("targetId", record.targetId)
         .put("snoozed", record.snoozed)
+        .put("alarmAt", record.alarmAt)
 
     private fun actionOf(json: JSONObject) = PendingAction(
         id = json.optLong("id"),

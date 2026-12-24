@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateWallClockToEpoch,
+  expandRepeats,
   formatDate,
   formatTime,
   icsToSchedules,
@@ -309,4 +310,48 @@ test('重复的作业与实验按各周的日期与钟点写入', () => {
   assert.deepEqual(times('物理实验'), ['2026-09-10 10:00', '2026-09-17 10:00', '2026-10-01 10:00']);
   const uids = [...result.text.matchAll(/^UID:(.+)$/gm)].map((match) => match[1]);
   assert.equal(new Set(uids).size, uids.length, '每次的 UID 各不相同');
+});
+
+test('按日期重复的日程按每次的日期与钟点写入，跳过的不写，UID 各不相同', () => {
+  const at = (time: string): number => dateWallClockToEpoch('2026-09-10', time, TIME_ZONE);
+  const run = event({
+    id: 'run', type: 'temp', title: '晨跑', on_date: '2026-09-10', start_at: at('07:30'), end_at: at('08:00'),
+    repeat_freq: 'day', repeat_until: '2026-09-13', done_dates: '2026-09-10', skip_dates: '2026-09-12',
+  });
+  // 自定义时间没有开始时刻；截止在学期之外也照写
+  const rent = event({
+    id: 'rent', type: 'temp', title: '交房租', on_date: '2026-12-31', start_time: '09:00', end_time: '09:30', repeat_freq: 'month', repeat_until: '2027-03-31',
+  });
+  const result = buildIcsExport(input({ events: [run, rent] }), { includeEvents: true, now: NOW });
+  const times = (title: string): string[] =>
+    eventsOf(result.text)
+      .filter((item) => item.summary === title)
+      .map((item) => `${formatDate(item.start, TIME_ZONE)} ${formatTime(item.start, TIME_ZONE)}-${formatTime(item.end ?? 0, TIME_ZONE)}`)
+      .sort();
+  assert.deepEqual(times('晨跑'), ['2026-09-10 07:30-08:00', '2026-09-11 07:30-08:00', '2026-09-13 07:30-08:00']);
+  assert.deepEqual(times('交房租'), ['2026-12-31 09:00-09:30', '2027-01-31 09:00-09:30', '2027-03-31 09:00-09:30']);
+  assert.equal(result.counts.events, 2);
+  const uids = [...result.text.matchAll(/^UID:(.+)$/gm)].map((match) => match[1]);
+  assert.equal(new Set(uids).size, uids.length);
+});
+
+test('学期时区上海、显示时区纽约：每天重复的日程导出的时刻与应用内展开一致', () => {
+  const zone = 'America/New_York';
+  const at = (time: string): number => dateWallClockToEpoch('2026-09-10', time, zone);
+  // 纽约 20:30 是上海次日 08:30：两地日期不同，次数与时刻都不能错位
+  const run = event({
+    id: 'run', type: 'temp', title: '夜跑', on_date: '2026-09-10', start_at: at('20:30'), end_at: at('21:00'),
+    repeat_freq: 'day', repeat_until: '2026-09-14', skip_dates: '2026-09-12',
+  });
+  const result = buildIcsExport(input({ events: [run] }), { includeEvents: true, now: NOW });
+  const exported = eventsOf(result.text)
+    .filter((item) => item.summary === '夜跑')
+    .map((item) => [item.start, item.end])
+    .sort((left, right) => Number(left[0]) - Number(right[0]));
+  const shown = expandRepeats([run], semester(), zone);
+  assert.deepEqual(exported, shown.map((row) => [row.start_at, row.end_at]));
+  assert.deepEqual(
+    shown.map((row) => `${formatDate(row.start_at ?? 0, zone)} ${formatTime(row.start_at ?? 0, zone)}`),
+    ['2026-09-10 20:30', '2026-09-11 20:30', '2026-09-13 20:30', '2026-09-14 20:30'],
+  );
 });

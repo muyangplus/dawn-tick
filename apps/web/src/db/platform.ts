@@ -18,6 +18,7 @@ import dueAtAnySql from '@dawn-tick/core/schema/005_due_at_any.sql?raw';
 import schemaVersionSql from '@dawn-tick/core/schema/006_schema_version.sql?raw';
 import reminderAdvanceSql from '@dawn-tick/core/schema/007_reminder_advance.sql?raw';
 import weeklyDoneSql from '@dawn-tick/core/schema/008_weekly_done.sql?raw';
+import eventRepeatSql from '@dawn-tick/core/schema/009_event_repeat.sql?raw';
 import { detectPlatform, type Platform } from '../platform-detect.ts';
 import { pathForLog } from '../lib/log-redact.ts';
 import { logDebug, logError, logInfo, logWarn } from '../log.ts';
@@ -43,6 +44,7 @@ export const MIGRATIONS: Migration[] = [
   { id: '006_schema_version', sql: schemaVersionSql },
   { id: '007_reminder_advance', sql: reminderAdvanceSql },
   { id: '008_weekly_done', sql: weeklyDoneSql },
+  { id: '009_event_repeat', sql: eventRepeatSql },
 ];
 
 /** 数据目录与恢复入口：旧库提示要告诉用户去哪儿找数据、怎么恢复。 */
@@ -50,7 +52,7 @@ function recoveryHint(info: StorageInfo | null): Record<string, string> {
   return {
     dataDir: pathForLog(info?.dir) ?? '',
     dbFile: pathForLog(info?.dbFile) ?? '',
-    recovery: '数据未丢失：可在「设备与同步」恢复快照，或重启应用再试一次',
+    recovery: '数据未丢失：可在「设置 → 备份与恢复」恢复快照，或重启应用再试一次',
   };
 }
 

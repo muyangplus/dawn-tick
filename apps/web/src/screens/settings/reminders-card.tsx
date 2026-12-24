@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDateTime, type AppSettings } from '@dawn-tick/core';
-import { hasClassMode, isAndroidApp, isDesktopApp, supportsNightlyPreview } from '../../lib/capabilities.ts';
+import { canSetSystemAlarm, hasClassMode, isAndroidApp, isDesktopApp, supportsNightlyPreview } from '../../lib/capabilities.ts';
 import {
   isIgnoringBatteryOptimizations,
   requestIgnoreBatteryOptimizations,
@@ -220,6 +220,36 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
                 }}
               />
             </Field>
+          )}
+          {settings.nightlyPreview && canSetSystemAlarm() && (
+            <>
+              <SwitchField
+                label={remindersCopy.alarmSwitch}
+                description={remindersCopy.alarmDescription}
+                checked={settings.nightlyAlarm}
+                onCheckedChange={(checked) => void onPatch({ nightlyAlarm: checked })}
+                ariaLabel={remindersCopy.alarmSwitch}
+                dataRole="nightly-alarm-switch"
+              />
+              {settings.nightlyAlarm && (
+                <Field label={remindersCopy.alarmLeadLabel}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={240}
+                    className="w-24"
+                    aria-label={remindersCopy.alarmLeadLabel}
+                    value={String(settings.nightlyAlarmMinutes)}
+                    onChange={(event) => {
+                      const value = Number(event.target.value);
+                      if (event.target.value !== '' && value >= 0 && value <= 240) {
+                        void onPatch({ nightlyAlarmMinutes: Math.round(value) });
+                      }
+                    }}
+                  />
+                </Field>
+              )}
+            </>
           )}
         </SettingsSection>
       )}

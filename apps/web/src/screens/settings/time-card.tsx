@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AppSettings, Storage, TodoSort } from '@dawn-tick/core';
+import { resolveTimeZone, type AppSettings, type Storage, type TodoSort } from '@dawn-tick/core';
 import { Combobox } from '../../components/ui/combobox.tsx';
 import { Field } from '../../components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SwitchField } from '../../components/ui/controls.tsx';
@@ -7,6 +7,8 @@ import { formatTimeZoneLabel, utcOffsetLabel } from '../../lib/tz-offset.ts';
 import { isValidTimeZoneName, timeZoneCandidates } from '../../lib/timezones.ts';
 import { timeCopy } from '../../copy/settings-time.ts';
 import { systemCalendarAvailable } from '../../lib/system-calendar.ts';
+import { supportsCalendarFeeds } from '../../lib/capabilities.ts';
+import { CalendarFeedsField } from './calendar-feeds-field.tsx';
 import { SystemCalendarField } from './system-calendar-field.tsx';
 
 export interface TimeCardProps {
@@ -14,14 +16,15 @@ export interface TimeCardProps {
   onPatch: (patch: Partial<AppSettings>) => Promise<void>;
   storage: Storage;
   semesterId: string | null;
+  onChanged: () => void;
 }
 
 /**
- * 时间与日程卡：可按城市/地区搜索的时区、待办排序，安卓另有写入系统日历。
+ * 时间与日程卡：可按城市/地区搜索的时区、待办排序，安卓另有写入系统日历，Windows 与安卓另有订阅日历。
  *
  * 时区偏移按当前时刻计算：夏令时区在不同季节显示不同偏移，因此不缓存结果。
  */
-export function TimeCard({ settings, onPatch, storage, semesterId }: TimeCardProps) {
+export function TimeCard({ settings, onPatch, storage, semesterId, onChanged }: TimeCardProps) {
   /** 时区搜索词：空着时显示当前时区（占位符），有输入时在全部 IANA 时区里筛 */
   const [zoneQuery, setZoneQuery] = useState('');
   const zoneCandidates = useMemo(() => timeZoneCandidates(zoneQuery), [zoneQuery]);
@@ -81,12 +84,14 @@ export function TimeCard({ settings, onPatch, storage, semesterId }: TimeCardPro
           <SelectContent>
             <SelectItem value="start">{timeCopy.todoSort.start}</SelectItem>
             <SelectItem value="type">{timeCopy.todoSortTypeOption}</SelectItem>
+            <SelectItem value="priority">{timeCopy.todoSortPriorityOption}</SelectItem>
           </SelectContent>
         </Select>
       </Field>
       {systemCalendarAvailable() && semesterId !== null && (
         <SystemCalendarField storage={storage} semesterId={semesterId} timeZone={settings.timeZone} />
       )}
+      {supportsCalendarFeeds() && <CalendarFeedsField storage={storage} timeZone={resolveTimeZone(settings.timeZone, settings.autoTimeZone)} onChanged={onChanged} />}
     </>
   );
 }

@@ -6,10 +6,12 @@ import {
   LAB_COLOR,
   repeatOn,
   WEEKDAY_LABELS,
+  type EventPriority,
   type EventRow,
 } from '@dawn-tick/core';
 import type { AppData } from '../../data.ts';
 import type { AdjustTarget } from '../../components/adjust-dialog.tsx';
+import { feedItemsOn } from '../../lib/calendar-feeds.ts';
 import { formatDayCountdown, formatPeriodRange } from '../../lib/format.ts';
 import { timelineCopy } from '../../copy/home-timeline.ts';
 
@@ -26,7 +28,7 @@ export interface TimelineItem {
   /** 同一天内的先后：课程 → 调课/调休 → 待办 */
   rank: number;
   /** 渲染用的粗分类；考试与实验单独一种，便于用 data-kind 定位 */
-  kind: 'lesson' | 'adjust' | 'todo' | 'exam' | 'lab';
+  kind: 'lesson' | 'adjust' | 'todo' | 'exam' | 'lab' | 'feed';
   /** 类型标签文案（课程 / 调整 / 日程 / 考试） */
   nature: TimelineNature;
   title: string;
@@ -56,6 +58,8 @@ export interface TimelineItem {
   countdownText?: string | null;
   /** 该课程/条目的颜色；null 表示用主题主色 */
   color: string | null;
+  /** 用户标的优先级；没标为 null */
+  priority?: EventPriority | null;
   event?: EventRow;
   lessonTarget?: AdjustTarget;
 }
@@ -77,6 +81,10 @@ function scheduleKeyOf(row: EventRow): number {
   return Number.MAX_SAFE_INTEGER;
 }
 
+function priorityOf(row: EventRow): EventPriority | null {
+  return row.priority === 1 || row.priority === 2 || row.priority === 3 ? row.priority : null;
+}
+
 function minuteOf(epoch: number | null, timeZone: string): number {
   if (epoch === null) return 0;
   const [hour, minute] = formatTime(epoch, timeZone).split(':').map(Number);
@@ -93,7 +101,7 @@ function clockMinute(time: string | null): number {
  * 待办 / 作业 / 考试的起止时刻。作业只有截止；其余以开始时刻为准，
  * 只填了一个时刻时截止等于开始，不算结束时间，否则一到点就会自动完成。
  */
-function todoTimes(todo: EventRow): { start: number | null; end: number | null } {
+export function todoTimes(todo: EventRow): { start: number | null; end: number | null } {
   const start = todo.start_at ?? null;
   const due = todo.due_at ?? null;
   if (todo.type === 'homework') return { start: null, end: due ?? todo.end_at ?? start };
@@ -214,11 +222,15 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     });
   }
 
-  // 待办排序：按类型（作业→考试→实验→日程）或按开始时间；同类型内仍按时间
+  // 待办排序：按类型（作业→考试→实验→日程）、按优先级（高→中→低→未标）或按开始时间；同级内仍按时间
   const todoTypeRank: Record<string, number> = { homework: 0, exam: 1, lab: 2, todo: 3, temp: 4 };
-  const orderedTodos = [...data.todos].sort((left, right) => {
+  const orderedTodos = [...data.exams, ...data.todos].sort((left, right) => {
     if (data.todoSort === 'type') {
       const rankDiff = (todoTypeRank[left.type] ?? 9) - (todoTypeRank[right.type] ?? 9);
+      if (rankDiff !== 0) return rankDiff;
+    }
+    if (data.todoSort === 'priority') {
+      const rankDiff = (left.priority ?? 4) - (right.priority ?? 4);
       if (rankDiff !== 0) return rankDiff;
     }
     return scheduleKeyOf(left) - scheduleKeyOf(right);
@@ -242,6 +254,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     const overdue = manual && deadline !== null && deadline <= now && !done;
     const parts: string[] = [];
     if (linkedCourse !== undefined) parts.push(linkedCourse.name);
+    if (todo.repeat_freq !== null && todo.repeat_freq !== undefined) parts.push(timelineCopy.repeat[todo.repeat_freq]);
     if (anchor !== null && anchor > now) {
       parts.push(formatDayCountdown(anchor, now));
     }
@@ -252,7 +265,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     items.push({
       key: `todo-${todo.id}`,
       date: todoDate,
-      minute: data.todoSort === 'type' ? todoIndex : minuteOf(anchor, data.timeZone),
+      minute: data.todoSort !== 'start' ? todoIndex : minuteOf(anchor, data.timeZone),
       rank: 2,
       kind: isExam ? 'exam' : 'todo',
       nature: isExam ? NATURE.exam : isHomework ? NATURE.homework : NATURE.todo,
@@ -272,6 +285,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
           ? formatDayCountdown(anchor, now)
           : null,
       color: linkedCourse?.color ?? null,
+      priority: priorityOf(todo),
       event: todo,
     });
   }
@@ -305,7 +319,33 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
       checkable: true,
       countdownText: null,
       color: LAB_COLOR,
+      priority: priorityOf(lab),
       event: lab,
+    });
+  }
+
+  for (const { key, feedName, entry, startAt, endAt, runsFrom, doneAt } of feedItemsOn(data.feeds ?? [], date, data.timeZone)) {
+    const autoDone = isOverdue(doneAt, now);
+    items.push({
+      key,
+      date,
+      minute: minuteOf(startAt, data.timeZone),
+      rank: 3,
+      kind: 'feed',
+      nature: NATURE.feed,
+      title: entry.title,
+      detail: entry.note === null ? feedName : `${feedName} · ${entry.note}`,
+      location: entry.location,
+      startText: startAt === null ? null : formatTime(startAt, data.timeZone),
+      endText: endAt === null ? null : formatTime(endAt, data.timeZone),
+      statusText: startAt === null && endAt === null ? timelineCopy.allDay : null,
+      endEpoch: doneAt,
+      done: false,
+      autoDone,
+      running: !autoDone && runsFrom !== null && runsFrom <= now,
+      completed: autoDone,
+      checkable: false,
+      color: null,
     });
   }
 

@@ -28,6 +28,8 @@ function dialogOpen(): boolean {
 
 function editableTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  // 勾选框不吃 Esc
+  if (['checkbox', 'radio'].includes((target as HTMLInputElement).type)) return false;
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable;
 }
 

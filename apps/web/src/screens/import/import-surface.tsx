@@ -8,7 +8,7 @@ import { cn } from '../../lib/cn.ts';
 export function ImportSurface({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-col gap-3 rounded-lg border border-line bg-surface p-3 tablet:p-4', className)}
+      className={cn('flex flex-col gap-3 dt-surface rounded-lg p-3 tablet:p-4', className)}
       {...props}
     />
   );

@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn.ts';
 import { formatDayCountdown } from '../../lib/format.ts';
 import { useNowTick } from '../../lib/use-now.ts';
 import { countdownRows } from '../../lib/repeats.ts';
+import { PriorityTag } from './priority-tag.tsx';
 import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { countdownCopy } from '../../copy/home-countdown.ts';
 
@@ -41,7 +42,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
     badges.push(
       <span
         key="semester"
-        className="flex min-h-tap items-center rounded-md border border-line bg-surface px-3 text-xs text-ink"
+        className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink"
       >
         {countdownCopy.untilSemester(semesterDays)}
       </span>,
@@ -51,7 +52,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
     badges.push(
       <span
         key="holiday"
-        className="flex min-h-tap items-center rounded-md border border-line bg-surface px-3 text-xs text-ink"
+        className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink"
       >
         {countdownCopy.untilHoliday(data.holidayLabels.get(nextHolidayDate) ?? '', daysUntil(nextHolidayDate))}
       </span>,
@@ -98,6 +99,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
                       <span className={cn('truncate text-sm font-medium text-ink', row.done === 1 && 'line-through opacity-60')}>
                         {row.title}
                       </span>
+                      <PriorityTag value={row.priority} dimmed={row.done === 1} dataRole="countdown-priority" />
                     </span>
                     <span className="truncate text-xs text-muted" data-role="countdown-course">
                       {[

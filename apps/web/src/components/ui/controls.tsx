@@ -39,7 +39,7 @@ export function Switch({ className, ...props }: ComponentProps<typeof SwitchPrim
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="dt-switch-thumb block size-5 translate-x-0.5 rounded-full bg-surface shadow-sm data-[state=checked]:translate-x-[1.375rem]" />
+      <SwitchPrimitive.Thumb className="dt-switch-thumb block size-5 translate-x-0.5 rounded-full bg-line-strong shadow-sm data-[state=checked]:bg-surface data-[state=checked]:translate-x-[1.375rem]" />
     </SwitchPrimitive.Root>
   );
 }

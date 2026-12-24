@@ -8,8 +8,6 @@ import { onToaster } from './toaster.tsx';
 import { uiCopy } from '../../copy/ui.ts';
 
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({
   className,

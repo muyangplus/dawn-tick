@@ -7,7 +7,6 @@ import {
   inspectPage,
   listTimeSlots,
   loadSemester,
-  parseCsv,
   parseIcs,
   parsePageDiagnostics,
   parseTimetableMatrix,
@@ -37,6 +36,7 @@ import { importPasteCopy } from '../../copy/import-paste.ts';
 import { aiCopy } from '../../copy/settings-ai.ts';
 import { featureVisible } from '../../channel.ts';
 import { loadAiClient } from '../../lib/ai.ts';
+import { readMatrix } from '../../lib/read-matrix.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { recognizeWithAi } from './ai-recognize.ts';
 
@@ -83,25 +83,6 @@ export interface PasteSourceApi {
   setMapDayCount: (value: number) => void;
   setMapPeriodColumn: (value: number) => void;
   selectFile: (file: File) => Promise<void>;
-}
-
-/** Excel 的二维矩阵要靠 exceljs 读；CSV / TXT 直接按文本切。 */
-async function readMatrix(file: File): Promise<string[][]> {
-  if (file.name.toLowerCase().endsWith('.xlsx')) {
-    const ExcelJS = await import('exceljs');
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await file.arrayBuffer());
-    const sheet = workbook.worksheets[0];
-    if (sheet === undefined) return [];
-    const rows: string[][] = [];
-    sheet.eachRow((row) => {
-      const values: string[] = [];
-      row.eachCell({ includeEmpty: true }, (cell) => values.push(cell.text ?? String(cell.value ?? '')));
-      rows.push(values);
-    });
-    return rows;
-  }
-  return parseCsv(await file.text());
 }
 
 export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceOptions): PasteSourceApi {

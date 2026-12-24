@@ -8,9 +8,18 @@ const NOW = 1_760_000_000_000;
 
 test('更新重启后回到原页面，只用一次', async () => {
   const { storage } = metaStorage();
-  await saveUpdateResume(storage, 'devices', NOW);
-  assert.equal(await takeUpdateResume(storage, NOW + 5_000), 'devices');
+  await saveUpdateResume(storage, 'schedule', NOW);
+  assert.equal(await takeUpdateResume(storage, NOW + 5_000), 'schedule');
   assert.equal(await takeUpdateResume(storage, NOW + 6_000), null);
+});
+
+test('旧版本记下的「设备与同步」页回到设置，同样只用一次、过期作废', async () => {
+  const old = JSON.stringify({ view: 'devices', at: NOW });
+  const { storage } = metaStorage({ [UPDATE_RESUME_META_KEY]: old });
+  assert.equal(await takeUpdateResume(storage, NOW + 5_000), 'settings');
+  assert.equal(await takeUpdateResume(storage, NOW + 6_000), null);
+  const stale = metaStorage({ [UPDATE_RESUME_META_KEY]: old });
+  assert.equal(await takeUpdateResume(stale.storage, NOW + UPDATE_RESUME_MAX_AGE_MS + 1), null);
 });
 
 test('没有记录时返回 null', async () => {

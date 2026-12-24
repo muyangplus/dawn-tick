@@ -33,9 +33,12 @@ export const remindersCopy = {
   leadCustomAria: '自定义提前分钟',
   nightlyLabel: '每晚预告',
   nightlySwitch: '每晚预告明天安排',
-  nightlyDescription: '第一节课、考试、实验与要交的作业',
+  nightlyDescription: '第一节课、考试、实验、要交的作业与逾期作业',
   nightlyDescriptionDesktop: '需要晓刻在后台运行',
   nightlyTimeLabel: '预告时间',
+  alarmSwitch: '通知里可设闹钟',
+  alarmDescription: '按明天第一节课设系统闹钟。改课后需手动调整',
+  alarmLeadLabel: '闹钟提前（分钟）',
   upcoming: (count: number, next?: { time: string; title: string }) =>
     next === undefined
       ? `接下来 7 天待提醒 ${COUNT('reminder', count)}`

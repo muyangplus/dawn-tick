@@ -4,7 +4,7 @@
 /** 备份导入入口在界面上的位置；导航或分组改名时同步这里。 */
 import { retryThen } from './common.ts';
 
-const BACKUP_PATH = '「设备与同步 → 备份与恢复」';
+const BACKUP_PATH = '「设置 → 备份与恢复」';
 
 const dataDirOpened = (dir: string): string => `已打开数据目录：${dir}。备份在 backups 子目录`;
 const restartToApply = '请手动关闭并重新打开应用，恢复才会生效';

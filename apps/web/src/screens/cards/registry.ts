@@ -33,6 +33,7 @@ export interface ScheduleCardContext {
   /** 打开「加日程 / 加考试」表单 */
   onAddTodo: () => void;
   onAddExam: () => void;
+  onSearch: () => void;
   /** 单击时间线里的日程：进入详情编辑 */
   onOpenEvent: (event: EventRow) => void;
   /** 打开调课弹窗；null 表示不预选某节课 */
@@ -47,6 +48,9 @@ export interface ScheduleCardContext {
   holidayCountdown: boolean;
   /** 某天没有日程时提示明日预告 */
   tomorrowPreview: boolean;
+  /** 月历是否打开 */
+  monthOpen: boolean;
+  onMonthOpenChange: (open: boolean) => void;
 }
 
 /** 设备与同步页卡片的渲染上下文：同样只由布局注册表驱动 */

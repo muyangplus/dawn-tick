@@ -20,8 +20,6 @@ import { lanSyncCopy } from './copy/sync-lan.ts';
 export const LAN_DISCOVERY_KIND = 'dawn-tick-lan-discover';
 /** 发现包版本；与同步信封同步升版。 */
 export const LAN_DISCOVERY_SCHEMA_VERSION = 1;
-/** 广播与扫描共用端口（UDP）。 */
-export const LAN_DISCOVERY_PORT = 8766;
 /** 扫描窗口：广播间隔 800ms，1.5 秒足够收到一轮。 */
 export const LAN_DISCOVERY_TIMEOUT_MS = 1500;
 /** 列表里保留多久：超时未再广播就移除。 */

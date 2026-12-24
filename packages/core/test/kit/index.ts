@@ -268,6 +268,38 @@ export function countReads(inner: Storage): { storage: Storage; reads: StoreName
   return { storage, reads };
 }
 
+/** 记录每次 `put` / `putMany` 写了哪张表、几行；`failOn` 命中的表写入时抛错，一行不写。 */
+export function trackWrites(
+  inner: Storage,
+  failOn: readonly StoreName[] = [],
+): { storage: Storage; writes: Array<{ store: StoreName; rows: number }> } {
+  const writes: Array<{ store: StoreName; rows: number }> = [];
+  const record = async (store: StoreName, rows: number, write: () => Promise<void>): Promise<void> => {
+    if (failOn.includes(store)) throw new Error('写入失败');
+    writes.push({ store, rows });
+    await write();
+  };
+  const storage: Storage = {
+    kind: inner.kind,
+    collection: <T>(name: StoreName): Collection<T> => {
+      const base = inner.collection<T>(name);
+      return {
+        name,
+        get: (key) => base.get(key),
+        getAll: () => base.getAll(),
+        put: (value) => record(name, 1, () => base.put(value)),
+        putMany: (values) => record(name, values.length, () => base.putMany(values)),
+        delete: (key) => base.delete(key),
+        clear: () => base.clear(),
+      };
+    },
+    readMeta: (key) => inner.readMeta(key),
+    writeMeta: (key, value) => inner.writeMeta(key, value),
+    close: () => inner.close(),
+  };
+  return { storage, writes };
+}
+
 /** 与 SQLite 校验使用的同一份样例数据。 */
 export async function seedStorage(storage: Storage): Promise<void> {
   await storage.collection('users').put({ id: USER_ID, nickname: '我', ...SYNC });

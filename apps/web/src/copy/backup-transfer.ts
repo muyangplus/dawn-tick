@@ -33,7 +33,7 @@ export const transferCopy = {
   logsCopyFailed: '复制失败：请到「诊断与维护 → 查看日志」长按选择复制',
   logsExported: (lines: number) => `已导出日志 ${lines} 行`,
   logDirWhat: '打开日志目录',
-  logDirNext: '请到「设备与同步」打开数据目录',
+  logDirNext: '请到「设置 → 本地存储」打开数据目录',
   logDir: (dir: string) => `日志目录：${dir}`,
 
   // 导出备份对话框
@@ -107,7 +107,7 @@ export const transferCopy = {
   importShareFailed: '导入分享课表失败',
   importShareNext: '请确认文件是晓刻导出的课表分享文件',
   shareImported: (semester: string, skipped: number) =>
-    `已导入分享课表「${semester}」为新学期${skipped > 0 ? `，${skipped} 条无法导入已跳过` : ''}。可在学期设置里切换`,
+    `已导入分享课表「${semester}」为新学期${skipped > 0 ? `，${skipped} 条无法导入已跳过` : ''}。可在「学期与课程」里切换`,
   pasteRequired: '请先粘贴备份文本',
   pastedParsed: '已解析粘贴的备份文本',
   passwordWrong: '口令错误，请重试',

@@ -1,10 +1,18 @@
 import { STORE_NAMES, type Storage, type StoreName } from './storage.ts';
 import { UniqueIndex, validateRow } from './validation.ts';
 import { EXPORT_EXCLUDED_KEYS, SETTING_META_KEYS } from './settings.ts';
+import { DEFAULT_TIME_ZONE, addDays, isDateText, isValidTimeZone } from './time.ts';
 
 export const BACKUP_FORMAT = 'dawn-tick-backup';
-/** 2：作业可带重复周次，重复条目带按周完成（done_mask）；旧版应用读不了，直接拒绝而不是漏掉条目。 */
-export const BACKUP_VERSION = 2;
+/**
+ * 2：作业可带重复周次，重复条目带按周完成（done_mask）。
+ * 3：日程可按日期重复，优先级放宽到各类条目。
+ * 旧版应用读不了新格式，直接拒绝而不是漏掉条目。
+ */
+export const BACKUP_VERSION = 3;
+
+/** 旧版备份里没有的条目列及其默认值；补上，免得 SQLite 留着本机的旧值。 */
+const EVENT_DEFAULTS = { done_mask: 0, repeat_freq: null, repeat_until: null, done_dates: '', skip_dates: '' } as const;
 
 /**
  * 参与备份的设置项：由 settings.ts 的键清单派生。
@@ -132,6 +140,12 @@ export async function exportBackup(
   };
 }
 
+/** 设置值只能是字符串：别的类型写进库后，每次读设置都会出错。 */
+function textMeta(meta: unknown): Record<string, string> {
+  if (typeof meta !== 'object' || meta === null) return {};
+  return Object.fromEntries(Object.entries(meta).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
 export function parseBackup(text: string): BackupPayload {
   let parsed: unknown;
   try {
@@ -150,7 +164,7 @@ export function parseBackup(text: string): BackupPayload {
     version: payload.version,
     exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
     stores: payload.stores ?? {},
-    meta: payload.meta ?? {},
+    meta: textMeta(payload.meta),
     ...(Array.isArray(payload.modules)
       ? { modules: payload.modules.filter((item): item is BackupModule => BACKUP_MODULES.includes(item)) }
       : {}),
@@ -233,6 +247,16 @@ async function switchActiveSemesters(
     if (!written.has(String(target['id']))) activated += 1;
   }
   return activated;
+}
+
+/** 改正学期的无效时区与不存在的日期：整行跳过会连带丢掉其下全部课程。日期按溢出天数顺延，与原来的显示一致。 */
+function repairSemester(row: Record<string, unknown>): Record<string, unknown> {
+  if ((row['deleted_at'] ?? null) !== null) return row;
+  const { time_zone: zone, start_date: date } = row;
+  const fixes: Record<string, unknown> = {};
+  if (typeof zone === 'string' && !isValidTimeZone(zone)) fixes['time_zone'] = DEFAULT_TIME_ZONE;
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !isDateText(date)) fixes['start_date'] = addDays(date, 0);
+  return Object.keys(fixes).length === 0 ? row : { ...row, ...fixes };
 }
 
 /** 逐行校验后写入；非法行计入 skipped 并给出警告，不中断整体导入。 */
@@ -338,6 +362,7 @@ export async function importBackup(
     return null;
   };
 
+  const cascade = new CascadeMerge();
   for (const store of STORE_NAMES) {
     const listed = payload.stores[store];
     if (!Array.isArray(listed)) continue;
@@ -365,15 +390,20 @@ export async function importBackup(
       if (store === 'semesters' && (row['is_active'] === 0 || row['is_active'] === 1)) {
         row = { ...row, is_active: localActive.has(id) ? 1 : 0 };
       }
-      // 旧版备份没有这一列；补成未完成，免得 SQLite 留着本机的旧值
-      if (store === 'events' && row['done_mask'] === undefined) row = { ...row, done_mask: 0 };
+      if (store === 'events') row = { ...EVENT_DEFAULTS, ...row };
+      let repaired = false;
+      if (store === 'semesters') {
+        const fixed = repairSemester(row);
+        repaired = fixed !== row;
+        row = fixed;
+      }
       const existing = existingById.get(id);
       if (existing !== undefined) {
         if (mode === 'skip') {
           skipped += 1;
           continue;
         }
-        if (mode === 'merge' && !isNewer(row, existing)) {
+        if (mode === 'merge' && !cascade.accepts(store, row, existing)) {
           skipped += 1;
           continue;
         }
@@ -395,6 +425,7 @@ export async function importBackup(
       ownIds.add(id);
       existingById.set(id, written);
       accepted.push(written);
+      if (repaired) warnings.push('semesters: 时区或开学日期无效，已改正');
     }
     if (accepted.length > 0) await collection.putMany(accepted);
     imported += accepted.length;
@@ -440,7 +471,42 @@ export async function activeSemesterConflict(
   return null;
 }
 
-/** 外键父行是否存在（含软删的行：SQLite 外键只看行在不在）；缺失时返回父表名。 */
+/** 随父行一起删除的子行，删除时刻与父行最多差多少毫秒 */
+const CASCADE_WINDOW_MS = 5_000;
+
+/** merge 用：逐行比较新旧；一起删除的父子行去留一致，父行因为改得更晚而保留时子行也保留。 */
+class CascadeMerge {
+  /** 一方已删、另一方改得更晚而保留的行 id → 删除时刻 */
+  readonly #kept = new Map<string, number>();
+
+  /** 备份里的 `incoming` 是否取代本地的 `existing`。父行所在的表须先处理。 */
+  accepts(store: StoreName, incoming: Record<string, unknown>, existing: Record<string, unknown>): boolean {
+    const newer = isNewer(incoming, existing);
+    const incomingDeleted = deletedAtOf(incoming);
+    const existingDeleted = deletedAtOf(existing);
+    if ((incomingDeleted === null) === (existingDeleted === null)) return newer;
+    const deletedAt = incomingDeleted ?? existingDeleted ?? 0;
+    const aliveWins = incomingDeleted === null ? newer : !newer;
+    if (!aliveWins && !this.#deletedWithKeptParent(store, incomingDeleted === null ? incoming : existing, deletedAt)) return newer;
+    this.#kept.set(String(existing['id']), deletedAt);
+    return incomingDeleted === null;
+  }
+
+  #deletedWithKeptParent(store: StoreName, row: Record<string, unknown>, deletedAt: number): boolean {
+    const parents = (FOREIGN_KEYS[store] ?? []).map((key) => row[key.column]);
+    if (store === 'reminders') parents.push(row['target_id']);
+    return parents.some((parent) => {
+      const at = typeof parent === 'string' ? this.#kept.get(parent) : undefined;
+      return at !== undefined && Math.abs(at - deletedAt) <= CASCADE_WINDOW_MS;
+    });
+  }
+}
+
+function deletedAtOf(row: Record<string, unknown>): number | null {
+  const value = row['deleted_at'];
+  return typeof value === 'number' ? value : null;
+}
+
 /** merge 用：备份里的 updated_at 比本地新才算新的一份。 */
 function isNewer(incoming: Record<string, unknown>, existing: Record<string, unknown>): boolean {
   const incomingAt = Number(incoming['updated_at'] ?? 0);

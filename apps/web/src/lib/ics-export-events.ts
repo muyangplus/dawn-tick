@@ -2,8 +2,9 @@ import {
   addDays,
   dateWallClockToEpoch,
   expandEventDates,
-  formatTime,
+  isRepeating,
   isStepRow,
+  repeatOn,
   type CourseRow,
   type CourseScheduleRow,
   type EventRow,
@@ -109,7 +110,7 @@ export function collectEventExtras(
     }
     let written = false;
     for (const date of dates) {
-      const timing = timingOf(row, date, slots, semester.time_zone);
+      const timing = timingOf(isRepeating(row) ? repeatOn(row, date, semester, semester.time_zone) : row, date, slots, semester.time_zone);
       if (timing === null) continue;
       const label = EVENT_TYPE_LABEL[row.type] ?? exportIcsCopy.eventTypeFallback;
       result.events.push({
@@ -137,7 +138,7 @@ interface EventTiming {
   allDay: boolean;
 }
 
-/** 条目起止：绝对时间优先，其次自定义时间/节次，只有日期时按全天。 */
+/** 条目起止，重复的条目先平移到这一次：绝对时间优先，其次自定义时间/节次，只有日期时按全天。 */
 function timingOf(
   row: EventRow,
   date: string,
@@ -149,12 +150,7 @@ function timingOf(
 
   if (typeof row.start_at === 'number') {
     const length = typeof row.end_at === 'number' && row.end_at > row.start_at ? row.end_at - row.start_at : 45 * 60000;
-    // 按周重复的条目只存首次的时刻：其余各周取同一钟点
-    const start =
-      typeof row.weeks_mask === 'number' && row.weeks_mask > 0
-        ? dateWallClockToEpoch(date, formatTime(row.start_at, timeZone), timeZone)
-        : row.start_at;
-    return { start, end: start + length, allDay: false };
+    return { start: row.start_at, end: row.start_at + length, allDay: false };
   }
   if (typeof row.start_time === 'string' && row.start_time.length > 0) {
     const start = dateWallClockToEpoch(date, row.start_time, timeZone);

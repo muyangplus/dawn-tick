@@ -20,7 +20,7 @@ export const tomorrowCard = defineCard({
     const count = buildTimeline(data, tomorrow).length;
     if (!tomorrowPreview || count === 0) return null;
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
+      <div className="dt-surface flex flex-wrap items-center gap-2 rounded-lg px-3 py-2">
         <CalendarClock className="size-4 text-muted" aria-hidden />
         <span className="text-xs text-muted">{scheduleCopy.tomorrowPreview(count)}</span>
         <Button size="sm" variant="secondary" onClick={() => onViewDateChange(tomorrow)}>

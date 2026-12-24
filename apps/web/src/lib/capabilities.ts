@@ -73,6 +73,11 @@ export function supportsNativeHttp(): boolean {
   return isDesktopApp();
 }
 
+/** 能否订阅日历地址：浏览器里受跨域限制，多数地址读不到。 */
+export function supportsCalendarFeeds(): boolean {
+  return isDesktopApp() || isAndroidApp();
+}
+
 /** 能否启动本机的 MCP 程序（仅 Windows 端）。 */
 export function canRunLocalMcp(): boolean {
   return isDesktopApp();
@@ -81,6 +86,11 @@ export function canRunLocalMcp(): boolean {
 /** 每晚预告明天安排：安卓由系统闹钟送达，Windows 要晓刻在后台运行。 */
 export function supportsNightlyPreview(): boolean {
   return isAndroidApp() || isDesktopApp();
+}
+
+/** 从每晚预告的通知设系统闹钟（仅 Android 应用内）。 */
+export function canSetSystemAlarm(): boolean {
+  return isAndroidApp();
 }
 
 /** 上课自动静音与进度通知（仅 Android 应用内）。 */

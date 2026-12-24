@@ -2,7 +2,7 @@
 import type { AssistantPanelProps } from '../components/assistant-panel.tsx';
 import { LoadingScreen } from '../components/app-screens.tsx';
 import { lazyScreen } from '../components/lazy-screen.tsx';
-import type { DevicesViewProps } from '../screens/devices-view.tsx';
+import type { ImportDialogProps } from '../components/import-dialog.tsx';
 import type { HelpViewProps } from '../screens/help-view.tsx';
 import type { OnboardingProps } from '../screens/onboarding.tsx';
 import type { SettingsViewProps } from '../screens/settings-view.tsx';
@@ -11,8 +11,9 @@ import { describeError, logDebug } from '../log.ts';
 export const SettingsView = lazyScreen<SettingsViewProps>(
   async () => (await import('../screens/settings-view.tsx')).SettingsView,
 );
-export const DevicesView = lazyScreen<DevicesViewProps>(
-  async () => (await import('../screens/devices-view.tsx')).DevicesView,
+/** 导入课表弹窗：与设置页共用导入流程的代码 */
+export const ImportDialog = lazyScreen<ImportDialogProps>(
+  async () => (await import('../components/import-dialog.tsx')).ImportDialog,
 );
 export const HelpView = lazyScreen<HelpViewProps>(async () => (await import('../screens/help-view.tsx')).HelpView);
 export const AssistantPanel = lazyScreen<AssistantPanelProps>(
@@ -31,7 +32,7 @@ const PRELOAD_DELAY_MS = 1500;
 export function preloadViews(options: { assistant: boolean }): () => void {
   const timer = setTimeout(() => {
     void (async () => {
-      const views = [SettingsView, DevicesView, HelpView, ...(options.assistant ? [AssistantPanel] : [])];
+      const views = [SettingsView, ImportDialog, HelpView, ...(options.assistant ? [AssistantPanel] : [])];
       try {
         // 逐个加载，避免一次占用主线程太久
         for (const view of views) await view.preload();

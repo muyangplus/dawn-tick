@@ -10,7 +10,6 @@ export const shortcutsCopy = {
     timetable: appShellCopy.nav.timetable,
     schedule: appShellCopy.nav.schedule,
     settings: appShellCopy.nav.settings,
-    devices: appShellCopy.nav.devices,
     help: appShellCopy.nav.help,
   },
   timetableTitle: '课表',

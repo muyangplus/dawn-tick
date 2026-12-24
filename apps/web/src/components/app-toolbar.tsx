@@ -5,6 +5,7 @@ import { ScanEntryButton } from './scan/scan-entry-button.tsx';
 import { Button } from './ui/button.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from './ui/controls.tsx';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs.tsx';
+import { cn } from '../lib/cn.ts';
 import { appShellCopy } from '../copy/app-shell.ts';
 
 /** 周模式的翻页信息：第几周、本周是第几周、首/末周时翻不动。 */
@@ -31,6 +32,8 @@ export interface AppToolbarProps {
   semester: SemesterRow;
   semesters: readonly SemesterRow[];
   onSelectSemester: (id: string) => void;
+  /** 学期菜单末尾的「管理学期与课程」 */
+  onManageSemesters: () => void;
   mode: 'week' | 'today';
   onModeChange: (mode: 'week' | 'today') => void;
   week: WeekNavProps;
@@ -49,6 +52,9 @@ export interface AppToolbarProps {
   compact: boolean;
 }
 
+/** 学期菜单里「管理学期与课程」一项的值，不与学期 id 冲突 */
+const MANAGE_VALUE = '__manage__';
+
 /** 日模式的日期文案：10/19 周一。 */
 function dayLabel(date: string): string {
   const [, month, day] = date.split('-');
@@ -59,6 +65,7 @@ export function AppToolbar({
   semester,
   semesters,
   onSelectSemester,
+  onManageSemesters,
   mode,
   onModeChange,
   week,
@@ -71,10 +78,27 @@ export function AppToolbar({
   onAssistant = null,
   compact,
 }: AppToolbarProps) {
+  const actions = (
+    <div className={cn('ml-auto flex items-center', compact ? 'tablet:order-last' : 'gap-2')}>
+      {compact && onAssistant !== null && (
+        <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.assistantAria} data-role="open-assistant" onClick={onAssistant}>
+          <Sparkles className="size-4" aria-hidden />
+        </Button>
+      )}
+      {onScan !== null && <ScanEntryButton onScan={onScan} />}
+      <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.helpAria} data-role="open-help" onClick={onHelp}>
+        <CircleHelp className="size-4" aria-hidden />
+      </Button>
+      <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.searchAria} aria-keyshortcuts="/" onClick={onSearch}>
+        <Search className="size-4" aria-hidden />
+      </Button>
+      {!compact && <AddMenuButton actions={addActions} />}
+    </div>
+  );
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 tablet:px-4">
-      <Select value={semester.id} onValueChange={onSelectSemester}>
-        <SelectTrigger aria-label={appShellCopy.toolbar.semesterAria} className="w-44">
+    <header className="dt-bar flex flex-wrap items-center gap-x-2 px-3 pt-2 tablet:px-4">
+      <Select value={semester.id} onValueChange={(value) => (value === MANAGE_VALUE ? onManageSemesters() : onSelectSemester(value))}>
+        <SelectTrigger aria-label={appShellCopy.toolbar.semesterAria} className={compact ? 'w-auto max-w-52 border-transparent bg-transparent px-1 text-base font-semibold' : 'w-44'}>
           <span className="truncate">{semester.name}</span>
         </SelectTrigger>
         <SelectContent>
@@ -83,63 +107,53 @@ export function AppToolbar({
               {item.name}
             </SelectItem>
           ))}
+          <SelectItem value={MANAGE_VALUE}>{appShellCopy.toolbar.manageSemesters}</SelectItem>
         </SelectContent>
       </Select>
 
-      {mode === 'week' ? (
-        <div className="flex items-center gap-1" data-role="week-nav">
-          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.prevWindowAria} disabled={!week.canPrev} onClick={week.onPrev}>
-            <ChevronLeft className="size-4" aria-hidden />
-          </Button>
-          <span className="tabular min-w-16 text-center text-sm text-ink">
-            {appShellCopy.toolbar.weekLabel(week.viewWeek)}
-            {week.viewWeek === week.currentWeek && <span className="text-xs text-muted">{appShellCopy.toolbar.currentWeekSuffix}</span>}
-          </span>
-          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.nextWindowAria} disabled={!week.canNext} onClick={week.onNext}>
-            <ChevronRight className="size-4" aria-hidden />
-          </Button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1" data-role="day-nav">
-          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.prevDayAria} disabled={!day.canPrev} onClick={day.onPrev}>
-            <ChevronLeft className="size-4" aria-hidden />
-          </Button>
-          <span className="tabular min-w-24 text-center text-sm text-ink" data-role="day-date">
-            {dayLabel(day.date)}
-          </span>
-          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.nextDayAria} disabled={!day.canNext} onClick={day.onNext}>
-            <ChevronRight className="size-4" aria-hidden />
-          </Button>
-        </div>
-      )}
-
-      <Button variant="secondary" size="sm" aria-label={appShellCopy.toolbar.todayAria} onClick={onToday}>
-        <CalendarRange className="size-4" aria-hidden />
-        {appShellCopy.toolbar.todayButton}
-      </Button>
-
-      <Tabs value={mode} onValueChange={(value) => onModeChange(value as 'week' | 'today')}>
-        <TabsList>
-          <TabsTrigger value="week">{appShellCopy.toolbar.weekTab}</TabsTrigger>
-          <TabsTrigger value="today">{appShellCopy.toolbar.dayTab}</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      <div className="ml-auto flex items-center gap-2">
-        {compact && onAssistant !== null && (
-          <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.assistantAria} data-role="open-assistant" onClick={onAssistant}>
-            <Sparkles className="size-4" aria-hidden />
-          </Button>
+      {/* 手机分两行：学期与工具在上，翻页与周日切换在下 */}
+      {compact && actions}
+      <div className={cn('flex flex-wrap items-center gap-1', compact && 'w-full tablet:w-auto tablet:flex-1')}>
+        {mode === 'week' ? (
+          <div className="flex items-center gap-1" data-role="week-nav">
+            <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.prevWindowAria} disabled={!week.canPrev} onClick={week.onPrev}>
+              <ChevronLeft className="size-4" aria-hidden />
+            </Button>
+            <span className="tabular min-w-16 text-center text-sm text-ink">
+              {appShellCopy.toolbar.weekLabel(week.viewWeek)}
+              {week.viewWeek === week.currentWeek && <span className="text-xs text-muted">{appShellCopy.toolbar.currentWeekSuffix}</span>}
+            </span>
+            <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.nextWindowAria} disabled={!week.canNext} onClick={week.onNext}>
+              <ChevronRight className="size-4" aria-hidden />
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1" data-role="day-nav">
+            <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.prevDayAria} disabled={!day.canPrev} onClick={day.onPrev}>
+              <ChevronLeft className="size-4" aria-hidden />
+            </Button>
+            <span className="tabular min-w-24 text-center text-sm text-ink" data-role="day-date">
+              {dayLabel(day.date)}
+            </span>
+            <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.nextDayAria} disabled={!day.canNext} onClick={day.onNext}>
+              <ChevronRight className="size-4" aria-hidden />
+            </Button>
+          </div>
         )}
-        {onScan !== null && <ScanEntryButton onScan={onScan} />}
-        <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.helpAria} data-role="open-help" onClick={onHelp}>
-          <CircleHelp className="size-4" aria-hidden />
+
+        <Button variant="ghost" size={compact ? 'icon' : 'sm'} aria-label={appShellCopy.toolbar.todayAria} onClick={onToday}>
+          <CalendarRange className="size-4" aria-hidden />
+          {!compact && appShellCopy.toolbar.todayButton}
         </Button>
-        <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.searchAria} aria-keyshortcuts="/" onClick={onSearch}>
-          <Search className="size-4" aria-hidden />
-        </Button>
-        {!compact && <AddMenuButton actions={addActions} />}
+
+        <Tabs className={cn(compact && 'ml-auto')} value={mode} onValueChange={(value) => onModeChange(value as 'week' | 'today')}>
+          <TabsList>
+            <TabsTrigger value="week">{appShellCopy.toolbar.weekTab}</TabsTrigger>
+            <TabsTrigger value="today">{appShellCopy.toolbar.dayTab}</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
+      {!compact && actions}
     </header>
   );
 }

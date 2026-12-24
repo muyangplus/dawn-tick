@@ -59,7 +59,7 @@ export const updateDialogCopy = {
   updateReady: '更新已就绪',
   webDownloadStarted: '已开始下载 Web 版安装包',
   webDownloadFailed: fail('打开下载地址', null, '请改用「更多 → 复制下载链接」'),
-  backgrounded: '已转到后台下载。进度见设备页',
+  backgrounded: '已转到后台下载。进度见「设置 → 更新」',
   ignored: '已忽略该版本。不再自动提示',
   unignored: '已取消忽略。下次检查会再提示该版本',
   ignoreWhat: '忽略版本',

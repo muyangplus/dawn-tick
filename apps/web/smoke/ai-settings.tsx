@@ -170,6 +170,7 @@ async function timeZoneSwitchCase(check: Check): Promise<void> {
   const patches: Array<Partial<AppSettings>> = [];
   const view = mount(
     <TimeCard
+      onChanged={() => undefined}
       settings={{ ...DEFAULT_SETTINGS, autoTimeZone: false }}
       onPatch={async (patch) => void patches.push(patch)}
       storage={validatedStorage(new MemoryStorage())}
@@ -199,7 +200,7 @@ function allHits(): SettingHit[] {
     if (tried.has(word)) continue;
     tried.add(word);
     for (const hit of searchSettings(word)) {
-      const key = `${hit.page}/${hit.group}/${hit.setting ?? ''}`;
+      const key = `${hit.group}/${hit.setting ?? ''}`;
       if (found.has(key)) continue;
       found.set(key, hit);
       queue.push(...hit.label);
@@ -257,18 +258,18 @@ async function searchCases(check: Check): Promise<void> {
   results()[0]?.click();
   await flush(10);
   check(
-    '设置搜索：没有结果时说明；设置页能搜到设备页的项，选中后切页并打开分组',
-    none && page() === '设备与同步' && activeGroup() === 'storage',
+    '设置搜索：没有结果时说明；能搜到存储与同步类的项，选中后打开分组',
+    none && page() === '设置' && activeGroup() === 'storage',
     `空态=${none} 当前=${page()}/${activeGroup() || '(清单)'}`,
   );
-  await toList('设备与同步');
+  await toList('设置');
   const cleared = (search() as HTMLInputElement | null)?.value === '';
   await query(timeCopy.autoTimeZone);
   const input = search();
   if (input !== null) pressEnter(input);
   await flush(10);
   check(
-    '设置搜索：设备页也能搜，回车打开第一项，用过后输入框清空',
+    '设置搜索：回到清单后再搜，回车打开第一项，用过后输入框清空',
     cleared && page() === '设置' && activeGroup() === 'time',
     `清空=${cleared} 当前=${page()}/${activeGroup() || '(清单)'}`,
   );
@@ -298,7 +299,7 @@ async function searchCases(check: Check): Promise<void> {
       .find((node) => node.textContent === `${hit.label}${hit.where}`)
       ?.click();
     await flush(6);
-    const opened = page() === (hit.page === 'settings' ? '设置' : '设备与同步') && activeGroup() === hit.group;
+    const opened = page() === '设置' && activeGroup() === hit.group;
     if (!opened) unopened.push(`${hit.where}/${hit.label}`);
     if (hit.setting === undefined || revealed.includes(hit.setting)) continue;
     const shown = [...root.querySelectorAll('section *')].filter((node) => ownText(node) === hit.setting);

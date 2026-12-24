@@ -32,6 +32,7 @@ export * from './free-time.ts';
 export * from './backfill.ts';
 export * from './course-end.ts';
 export * from './zip.ts';
+export * from './quick-add.ts';
 export * from './import/index.ts';
 export * from './config/index.ts';
 export * from './ai/index.ts';

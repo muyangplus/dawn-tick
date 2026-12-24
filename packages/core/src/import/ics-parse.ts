@@ -99,7 +99,7 @@ function paramOf(params: string, name: string): string | undefined {
   return undefined;
 }
 
-interface DateValue {
+export interface DateValue {
   epoch: number;
   /** YYYY-MM-DD，DATE 值才有 */
   date: string | null;
@@ -107,7 +107,7 @@ interface DateValue {
 }
 
 /** 解析单个 DATE / DATE-TIME 值。时区按 Z → TZID → 默认时区的顺序取。 */
-function parseIcsValue(value: string, params: string, resolveZone: (tzid: string | undefined) => string): DateValue | null {
+export function parseIcsValue(value: string, params: string, resolveZone: (tzid: string | undefined) => string): DateValue | null {
   const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value.trim());
   if (match === null) return null;
   const [, year, month, day, hour, minute, second, zulu] = match;
@@ -296,7 +296,8 @@ export function parseIcs(text: string, options: ParseIcsOptions = {}): ParsedCal
     const rdates: number[] = [];
     for (const property of current?.get('RDATE') ?? []) {
       for (const item of property.value.split(',')) {
-        const parsed = parseIcsValue(item, property.params, resolveZone);
+        // VALUE=PERIOD 写成「开始/结束」，只取开始
+        const parsed = parseIcsValue(item.split('/', 1)[0] as string, property.params, resolveZone);
         if (parsed !== null) rdates.push(parsed.epoch);
       }
     }

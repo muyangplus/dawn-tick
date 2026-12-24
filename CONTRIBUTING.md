@@ -19,6 +19,8 @@
 
 ## 改动要求
 
+新增设置项、原生接口、助手动作等的具体步骤见[常见改动](docs/development/recipes.md)。
+
 | 改动 | 要求 |
 |---|---|
 | 新行为 | 有对应测试 |
@@ -28,6 +30,6 @@
 | 平台差异 | 经 `apps/web/src/platform-detect.ts` 判断，不在界面代码中分散判断 |
 | 按渠道显示的功能 | 登记在 `apps/web/src/channel.ts`，并更新冒烟测试 |
 | 界面文案与文档 | 遵循[写作规范](docs/development/writing.md) |
-| 原生接口或局域网协议 | 同步更新[安卓插件契约](apps/mobile/docs/plugins.contract.md)或[局域网同步契约](apps/mobile/docs/lan-sync.contract.md) |
+| 原生接口或局域网协议 | 同步更新[Android 插件契约](apps/mobile/docs/plugins.contract.md)或[局域网同步契约](apps/mobile/docs/lan-sync.contract.md) |
 
 发布由维护者执行，见[发布流程](docs/release/process.md)。
