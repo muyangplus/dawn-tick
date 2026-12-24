@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * 文档检查：站内链接与锚点有效、反引号里的仓库路径存在、docs/ 下的文档都列入索引。
+ * 文档检查：站内链接与锚点有效、反引号里的仓库路径存在、docs/ 下的文档都列入索引，
+ * 英文文档都有对应的中文文档。
  *
  * 用法：node tools/verify/check-docs.mjs [--root=<仓库根>]
  */
@@ -9,6 +10,9 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const INDEX = 'docs/README.md';
+const EN_DIR = 'docs/en/';
+/** 英文文档只需列入英文索引。 */
+const EN_INDEX = `${EN_DIR}README.md`;
 /** 历史记录与生成物：只查链接，不查提到的路径。 */
 const HISTORY = new Set(['CHANGELOG.md', 'THIRD-PARTY-LICENSES.md']);
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out-local', 'local-notes', 'smoke-dist', 'tmp']);
@@ -94,6 +98,12 @@ function decode(value) {
   }
 }
 
+/** 英文文档对应的中文路径：`docs/en/x.md` 对 `docs/x.md`，`x.en.md` 对 `x.md`；不是英文文档时返回 null。 */
+export function chineseSourceOf(file) {
+  if (file.startsWith(EN_DIR)) return `docs/${file.slice(EN_DIR.length)}`;
+  return file.endsWith('.en.md') ? file.replace(/\.en\.md$/, '.md') : null;
+}
+
 function isGenerated(path) {
   return GENERATED.some((item) => path === item || path.startsWith(`${item}/`));
 }
@@ -101,7 +111,7 @@ function isGenerated(path) {
 export function checkDocs(root) {
   const problems = [];
   const docs = listDocs(root);
-  const indexed = new Set();
+  const indexed = new Map([INDEX, EN_INDEX].map((index) => [index, new Set()]));
   const anchorCache = new Map();
   const anchorsOf = (file) => {
     if (!anchorCache.has(file)) anchorCache.set(file, headingAnchors(readFileSync(join(root, file), 'utf8')));
@@ -125,7 +135,7 @@ export function checkDocs(root) {
           problems.push(`${where} 链接目标不存在：${link}`);
           continue;
         }
-        if (file === INDEX) indexed.add(target);
+        indexed.get(file)?.add(target);
         if (rawAnchor !== '' && target.endsWith('.md') && !anchorsOf(target).has(decode(rawAnchor).toLowerCase())) {
           problems.push(`${where} 锚点不存在：${link}`);
         }
@@ -139,10 +149,21 @@ export function checkDocs(root) {
     });
   }
 
-  if (!docs.includes(INDEX)) problems.push(`缺少文档索引 ${INDEX}`);
-  else {
+  for (const file of docs) {
+    const source = chineseSourceOf(file);
+    if (source !== null && !docs.includes(source)) problems.push(`${file} 没有对应的中文文档 ${source}`);
+  }
+
+  const hasEnglish = docs.some((file) => file.startsWith(EN_DIR));
+  for (const index of hasEnglish ? [INDEX, EN_INDEX] : [INDEX]) {
+    if (!docs.includes(index)) {
+      problems.push(`缺少文档索引 ${index}`);
+      continue;
+    }
     for (const file of docs) {
-      if (file.startsWith('docs/') && file !== INDEX && !indexed.has(file)) problems.push(`${file} 没有列入 ${INDEX}`);
+      if (!file.startsWith('docs/') || file === index) continue;
+      const expected = file.startsWith(EN_DIR) && file !== EN_INDEX ? EN_INDEX : INDEX;
+      if (expected === index && !indexed.get(index).has(file)) problems.push(`${file} 没有列入 ${index}`);
     }
   }
   return { docs, problems };
@@ -153,5 +174,5 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   const { docs, problems } = checkDocs(resolve(rootArg ?? join(dirname(fileURLToPath(import.meta.url)), '../..')));
   for (const problem of problems) process.stdout.write(`[FAIL] ${problem}\n`);
   if (problems.length > 0) process.exitCode = 1;
-  else process.stdout.write(`[PASS] ${docs.length} 份文档的链接、路径与索引正常\n`);
+  else process.stdout.write(`[PASS] ${docs.length} 份文档的链接、路径、索引与中英文对应正常\n`);
 }

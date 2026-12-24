@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkDocs, headingAnchors, listDocs, stripFences } from './check-docs.mjs';
+import { checkDocs, chineseSourceOf, headingAnchors, listDocs, stripFences } from './check-docs.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./check-docs.mjs', import.meta.url));
 const REPO = resolve(dirname(SCRIPT), '../..');
@@ -297,6 +297,76 @@ test('listDocs：递归列出 Markdown，跳过依赖与构建目录', (t) => {
     'apps/desktop/target/a.md': '',
   });
   assert.deepEqual(listDocs(root), ['.github/pull_request_template.md', 'README.md', 'docs/README.md']);
+});
+
+// ---------------------------------------------------------------- 英文文档
+
+test('chineseSourceOf：英文文档给出中文路径，其余返回 null', () => {
+  assert.equal(chineseSourceOf('docs/en/README.md'), 'docs/README.md');
+  assert.equal(chineseSourceOf('docs/en/product/app.md'), 'docs/product/app.md');
+  assert.equal(chineseSourceOf('README.en.md'), 'README.md');
+  assert.equal(chineseSourceOf('tools/x/README.en.md'), 'tools/x/README.md');
+  for (const file of ['README.md', 'docs/README.md', 'docs/english.md', 'tools/en/a.md', 'docs/token.md']) {
+    assert.equal(chineseSourceOf(file), null, file);
+  }
+});
+
+test('中英文对应且各自列入索引时通过，英文文档不必列入中文索引', (t) => {
+  const problems = problemsOf(t, {
+    'README.md': '[English](README.en.md)\n',
+    'README.en.md': '[中文](README.md)\n',
+    'docs/README.md': '[English](en/README.md) [甲](product/a.md)\n',
+    'docs/product/a.md': '# 甲\n',
+    'docs/en/README.md': '[A](product/a.md)\n',
+    'docs/en/product/a.md': '# A\n',
+  });
+  assert.deepEqual(problems, []);
+});
+
+test('英文文档缺少对应的中文文档时报出', (t) => {
+  const problems = problemsOf(t, {
+    'GUIDE.en.md': '# Guide\n',
+    'docs/README.md': '[English](en/README.md)\n',
+    'docs/en/README.md': '[A](sub/a.md)\n',
+    'docs/en/sub/a.md': '# A\n',
+  });
+  assertProblems(problems, [
+    ['GUIDE.en.md 没有对应的中文文档 GUIDE.md'],
+    ['docs/en/sub/a.md 没有对应的中文文档 docs/sub/a.md'],
+  ]);
+});
+
+test('英文文档只列在中文索引里不算已列入', (t) => {
+  const problems = problemsOf(t, {
+    'docs/README.md': '[English](en/README.md) [甲](a.md) [A](en/a.md)\n',
+    'docs/a.md': '# 甲\n',
+    'docs/en/README.md': '# Index\n',
+    'docs/en/a.md': '# A\n',
+  });
+  assertProblems(problems, [['docs/en/a.md 没有列入 docs/en/README.md']]);
+});
+
+test('中文文档只列在英文索引里不算已列入', (t) => {
+  const problems = problemsOf(t, {
+    'docs/README.md': '[English](en/README.md)\n',
+    'docs/a.md': '# 甲\n',
+    'docs/en/README.md': '[甲](../a.md)\n',
+  });
+  assertProblems(problems, [['docs/a.md 没有列入 docs/README.md']]);
+});
+
+test('英文索引要列入中文索引', (t) => {
+  assertProblems(problemsOf(t, { 'docs/en/README.md': '# Index\n' }), [['docs/en/README.md 没有列入 docs/README.md']]);
+});
+
+test('有 docs/en/ 文档时要求英文索引，只有 .en.md 时不要求', (t) => {
+  const missing = problemsOf(t, {
+    'docs/README.md': '[甲](a.md)\n',
+    'docs/a.md': '# 甲\n',
+    'docs/en/a.md': '# A\n',
+  });
+  assertProblems(missing, [['缺少文档索引 docs/en/README.md']]);
+  assert.deepEqual(problemsOf(t, { 'README.md': '# 根\n', 'README.en.md': '# Root\n' }), []);
 });
 
 // ---------------------------------------------------------------- 命令行与全仓
