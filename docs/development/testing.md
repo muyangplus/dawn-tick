@@ -18,7 +18,7 @@ pnpm ui:smoke
 | 颜色、样式 | `node tools/design/check-a11y.mjs` |
 | 界面文案 | `node tools/verify/check-ui-literals.mjs` |
 | 日志范围或原生日志 | `node tools/verify/check-log-scopes.mjs`、`node tools/verify/check-android-logs.mjs` |
-| 安卓小组件 | `node tools/verify/check-widget-contract.mjs`、`node tools/verify/check-widget-layouts.mjs` |
+| Android 小组件 | `node tools/verify/check-widget-contract.mjs`、`node tools/verify/check-widget-layouts.mjs` |
 | 依赖 | `node tools/legal/collect-licenses.mjs --check` |
 | 工作流 | `python tools/verify/check-workflows.py` |
 | 版本号或变更日志 | `pnpm version:check`、`node tools/release/changelog.mjs --check` |
@@ -55,7 +55,7 @@ powershell -File tools/verify/verify-all.ps1
 
 `pnpm ui:smoke` 在 jsdom 中渲染应用，按顺序检查引导、课表、日程、设置、导入和悬浮窗等流程。
 
-- 检查写在 `apps/web/smoke/entry.tsx`，种子数据与环境模拟在 `apps/web/smoke/kit.tsx`。
+- 入口是 `apps/web/smoke/entry.tsx`，按功能拆分的检查放在同目录的其他文件，由入口依次调用。种子数据与环境模拟在 `apps/web/smoke/kit.tsx`。
 - 时区固定为 `Asia/Shanghai`，时钟也固定，结果不随运行时间变化。
 - 检查数量不能少于 `apps/web/smoke/baseline.json` 的 `minChecks`。新增检查后同步提高它。
 - 出现未处理的异步错误或控制台错误时，同样计为失败。
@@ -68,7 +68,7 @@ powershell -File tools/verify/verify-all.ps1
 | `tools/design/check-a11y.mjs` | 四套主题的对比度与触控尺寸 |
 | `tools/verify/check-log-scopes.mjs` | 三端日志范围一致，原生日志不含敏感字段 |
 | `tools/verify/check-ui-literals.mjs` | 组件中没有写死的中文文案 |
-| `tools/verify/check-android-logs.mjs` | 安卓的失败分支都有日志，且不泄露敏感内容 |
+| `tools/verify/check-android-logs.mjs` | Android 的失败分支都有日志，且不泄露敏感内容 |
 | `tools/verify/check-widget-contract.mjs` | 小组件快照的字段在 TypeScript 与 Kotlin 两侧一致 |
 | `tools/verify/check-widget-layouts.mjs` | 小组件布局只用系统支持的控件 |
 | `tools/verify/check-docs.mjs` | 文档的链接、路径与索引有效 |
@@ -86,6 +86,6 @@ powershell -File tools/verify/verify-all.ps1
 | `schema` | 数据库迁移与工作流约束 |
 | `rust` | Windows 上的 Rust 检查与测试 |
 | `rust-linux` | Linux 上的 Rust 测试与许可证清单 |
-| `android` | 构建前端并编译安卓 debug 包 |
+| `android` | 构建前端并编译 Android debug 包 |
 
-安卓任务失败时，编译日志会推到 `ci-debug` 分支，不登录也能查看。
+Android 任务失败时，编译日志会推到 `ci-debug` 分支，不登录也能查看。
