@@ -87,7 +87,7 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 
 | 格式 | 内容 |
 |---|---|
-| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 为 2 |
+| JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 见 `packages/core/src/backup.ts` 的 `BACKUP_VERSION` |
 | Base64 文本 | 同一份 JSON 的编码，可直接粘贴 |
 | zip | `backup.json`，可附带预设与日志 |
 
@@ -100,7 +100,10 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 - AI 助手的对话；
 - 局域网配对信息；
 - 设备标识、同步游标与 `schema_version`；
-- 日志模式、开机自启、启动时隐藏等本机设置。
+- 日志模式、开机自启、启动时隐藏与全局快捷键；
+- 写入系统日历的开关、订阅的日历及其条目；
+- 课表背景图、叠加课表的选择与对比空闲时间用的同学课表；
+- 已下载的更新。
 
 ### 冲突处理
 
@@ -142,6 +145,18 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 - 合并后本机已含远端的内容，下次自动同步把合并结果上传。
 
 Windows 通过 Tauri HTTP 插件、Android 通过 Capacitor 原生 HTTP 发请求。Web 使用浏览器 `fetch`，需要服务端允许跨域。
+
+## 凭据
+
+WebDAV 密码、AI 密钥，以及外部服务的令牌与环境变量由 `apps/web/src/lib/credentials.ts` 统一保存。
+
+| 平台 | 加密方式 |
+|---|---|
+| Windows | DPAPI，绑定当前 Windows 用户 |
+| Android | Android Keystore 中的 AES-256-GCM 密钥 |
+| Web | 无法加密，界面会提示 |
+
+密文以 `enc:v1:` 开头，换设备或重装后无法解密，需要重新填写。
 
 ## 局域网同步
 

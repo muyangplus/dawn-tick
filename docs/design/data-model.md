@@ -113,6 +113,6 @@
 
 1. 在 `packages/core/src/schema/` 追加编号递增的 SQL 文件。
 2. 在 `packages/core/package.json` 的 `exports` 登记。
-3. 在 `apps/desktop/src-tauri/src/lib.rs` 加入迁移列表。
+3. 加入两份迁移列表：Windows 在 `apps/desktop/src-tauri/src/lib.rs`，Web 与 Android 在 `apps/web/src/db/platform.ts` 的 `MIGRATIONS`。
 4. 更新 `tools/schema-check/validate_schema.py`。
 5. 运行[数据模型校验](../development/testing.md#单独运行)，并补充迁移测试。
