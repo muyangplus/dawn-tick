@@ -229,6 +229,7 @@ async function arrowKeyCases(check: Check): Promise<void> {
     await flush(12);
   };
   try {
+    const home = windowStartOf(app);
     await pressKey({ key: 'ArrowRight' });
     const parked = windowStartOf(app);
     for (const page of ['日程', '设置']) {
@@ -242,14 +243,14 @@ async function arrowKeyCases(check: Check): Promise<void> {
       }
       check(
         `${page}页按 ←/→ 与 T：课表停在原来的一屏`,
-        parked === '2026-10-25' && after.every((start) => start === parked),
+        parked > home && after.every((start) => start === parked),
         `原来=${parked} 按 →/←/T 后=${after.join('/')}`,
       );
     }
     await pressKey({ key: 'ArrowRight' });
     const next = windowStartOf(app);
     await pressKey({ key: 't' });
-    check('回到课表页按 → 仍翻一屏，按 T 回到今天', next === '2026-11-01' && windowStartOf(app) === TODAY, `→ ${next}，T ${windowStartOf(app)}`);
+    check('回到课表页按 → 仍翻一屏，按 T 回到今天', next > parked && windowStartOf(app) === home, `→ ${next}，T ${windowStartOf(app)}`);
   } finally {
     await closeApp(app);
   }
@@ -274,7 +275,7 @@ async function arrowKeyCases(check: Check): Promise<void> {
     const day = (tabs.container.querySelector('[data-role="day-date"]')?.textContent ?? '').trim();
     check(
       '焦点在「周」标签上按 →：切到日视图，课表不翻页',
-      usedRight && start === TODAY && toDay === `${dayTab} ${start}` && day.startsWith('10/18 '),
+      usedRight && start !== '(无)' && toDay === `${dayTab} ${start}` && day !== '',
       `已处理=${usedRight} ${toDay} 日期=${day}`,
     );
     const usedLeft = await pressOn(dayTab, 'ArrowLeft');

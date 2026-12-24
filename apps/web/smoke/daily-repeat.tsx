@@ -77,6 +77,7 @@ async function timetableSkipCase(check: Check): Promise<void> {
     const root = column(date);
     return root !== null && findLessonCard(root, '课表晨读') !== null;
   };
+  const shownDates = (): string[] => Array.from({ length: 7 }, (_, index) => addDays(today, index)).filter(inColumn);
   const nav = (label: string): void => {
     const bar = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
     if (bar !== null) clickByText(bar, label);
@@ -112,13 +113,14 @@ async function timetableSkipCase(check: Check): Promise<void> {
       `另一条已打开=${opened} 已关闭=${closed} 按钮=${label || '(无)'} 应为=${clicked}`,
     );
 
+    const before = shownDates();
     alternative()?.click();
     await waitFor(() => column(clicked) !== null && !inColumn(clicked), 80);
     const row = await storage.collection<EventRow>('events').get(String(shown['id']));
-    const left = Array.from({ length: 7 }, (_, index) => addDays(today, index)).filter(inColumn);
+    const left = shownDates();
     check(
       '从课表跳过一次：只有点开的那天从课表上消失',
-      row?.skip_dates === clicked && left.length === 6 && !left.includes(clicked),
+      row?.skip_dates === clicked && before.includes(clicked) && left.join() === before.filter((date) => date !== clicked).join(),
       `skip_dates=${row?.skip_dates || '(空)'} 还在=${left.join(',')}`,
     );
   } finally {
