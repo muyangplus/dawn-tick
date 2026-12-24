@@ -186,7 +186,7 @@
 - 读屏读不到空格节次滚轮的操作说明
 - 上下滚动误翻周；手机上日程页日期被裁切；已完成条目文字过淡
 
-## [0.9.2] - 2026-12-02
+## [0.9.2-beta.1] - 2026-12-02
 
 ### 变更
 
@@ -215,7 +215,7 @@
 - 首次使用就回退到浏览器存储时卡在建学期页：改为说明原因并给出「重试」「打开日志」
 - Android 网页重新载入后原生数据库连接已存在导致打不开、只能回退
 
-## [0.9.0] - 2026-11-21
+## [0.9.0] - 2026-11-21（测试版）
 
 ### 新增
 
@@ -341,21 +341,24 @@
 - 近期更新给测试版显示「测试版」标签
 
 ## [0.6.9] - 2026-11-08（测试版）
-### 修复
-
-- beta 渠道重新支持「更新到更高的正式版」：检查更新时同时比较 beta 与 release 渠道，正式版版本更高就提示正式版；release 镜像分支不存在时仍按测试版检查
 
 ### 新增
 
 - 本地立即同步 Gitee 的 CD 命令：`node tools/release/sync-gitee-assets.mjs` 把 assets 仓库的 dev/beta/release 分支直接推到 Gitee，绕开镜像拉取延迟（token 放环境变量或 `tools/release/.gitee-token`）
 
+### 修复
+
+- beta 渠道重新支持「更新到更高的正式版」：检查更新时同时比较 beta 与 release 渠道，正式版版本更高就提示正式版；release 镜像分支不存在时仍按测试版检查
+
 ## [0.6.8] - 2026-11-08（测试版）
+
 ### 修复
 
 - 下载源探测改为按当前更新渠道读取 assets 仓库对应分支（dev/beta/release），不再固定读 release 分支，避免 beta 版用户把两个源都误判成「镜像未同步」
 - 探测降级文案改为「该源暂无该渠道镜像」，正式版镜像尚未生成时说明会回退另一个源
 
 ## [0.6.7] - 2026-11-08（测试版）
+
 ### 变更
 
 - 清单合并为 `version.json` v2：GitHub Release 与 assets 仓库共用同一份，旧字段（channel / version / tag / notes / artifacts）保留，新增 `schema: 2`、`commit`、`releasedAt`、四个平台的 `files`（名字 / 体积 / SHA256）与 `checksums`
@@ -363,6 +366,7 @@
 - Gitee Releases 手动兜底保留策略改为 `release` / `beta` 各保留最近 8 个发布 + `dev-latest`，总容量超限时再删最旧
 
 ## [0.6.6] - 2026-11-07（测试版）
+
 ### 新增
 
 - 下载源选择：设置里可选「自动检测 / 国内 Gitee / 国际 GitHub」，自动从两源真实安装包读取 256KB 测速取低（version.json 太小，已改为资产分块探测）；应用更新与预设更新共用，失败自动回退另一源
@@ -373,6 +377,7 @@
 - Gitee 附件保留策略：默认保留最近 6 个发布 + `dev-latest`，总量超过 800MB 时自动删除最旧构建
 
 ## [0.6.5] - 2026-11-07（测试版）
+
 ### 新增
 
 - 安卓原生日志：教务窗口、外部链接、小组件读取失败会记录到 `filesDir/diag/native.log`，并随「导出诊断日志」一起导出；启动时记录插件注册自检
@@ -383,7 +388,7 @@
 - 安卓教务内嵌窗口 / 外部链接失败时透传原生异常原因；外部链接失败在确认框内直接显示原因，不再像「点确认没反应」
 - Windows 悬浮窗读取失败时窗口按两行高度显示，并提示可从悬浮窗「打开」进入主窗口修复数据
 
-## [0.6.4] - 2026-10-24
+## [0.6.4-beta] - 2026-10-25
 
 ### 新增
 
@@ -526,11 +531,7 @@
 - 键盘与触控：弹窗打开时 ←/→/T/`/` 不再作用到背景；周视图节次范围可用 ↑/↓/Enter/Esc 调整；日视图课程行可键盘打开详情；勾选框、开关、＋/− 等小控件命中区扩到 44px（视觉尺寸不变）
 - 周 / 日视图翻页边界统一：第 1 周与最后一周的 ‹ › 置灰，课表窗口不再翻到学期外
 
-### 维护
-
-- CI 增加界面冒烟与 a11y 检查、Android 编译校验；`busy.test.ts` 纳入 `pnpm test`，冒烟固定 `Asia/Shanghai` 时区以免 CI runner 的 UTC 影响时间断言
-
-## [0.3.0-beta.1] - 2026-10-19
+## [0.3.0-beta.1] - 2026-10-20
 
 ### 新增
 
@@ -604,7 +605,7 @@
 
 - 课表：学期与节次、周视图网格（按真实分钟上下扩展）、时间轴与当前时间指示线、今日视图、课程详情、拖拽调课、调课与放假、停课与调课标记、实验条目按周次落格、自定义时间条目按真实起止定位
 - 日程：加待办（日程 / 作业 / 考试 / 实验）、逐条倒计时与手动完成、待办排序、考试倒计时、条目可选择显示在课表上
-- 导入：ICS 导入（导出入口见 TODO R-01）、CSV 与 Excel 二维矩阵、内置高校与教务入口、内嵌教务窗口导入（Windows 独立窗口、Android 应用内 WebView）、通用网页课表识别、手动添加
+- 导入：ICS 导入、CSV 与 Excel 二维矩阵、内置高校与教务入口、内嵌教务窗口导入（Windows 独立窗口、Android 应用内 WebView）、通用网页课表识别、手动添加
 - 提醒：课前 5/10/15/30 分钟与自定义、放假跳过、贪睡、勿扰分级
 - 数据：存储位置可配置（便携版放程序同目录）、数据库日志模式开关、应用诊断日志（`dawn-tick.log`，五级）、自动备份与恢复快照、导出导入（JSON / Base64 / 整包 zip；跳过 / 覆盖 / 清空所选模块 / 按修改时间合并）、WebDAV 同步（整库 + 设置预设）
 - 组件：Windows 悬浮窗四种样式（含当日无课时的明日预告）、Android 桌面小组件四个
@@ -628,7 +629,7 @@
 
 ## [0.1.0-beta.1] - 2026-10-14
 
-首个测试版，功能集与 [0.1.0] 相同（0.1.0 额外修了测试版更新源）：
+首个测试版，功能集与 0.1.0 相同（0.1.0 额外修了测试版更新源）：
 
 - 课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗与桌面小组件、按渠道检查更新
 - 用正式密钥签名的 Android 安装包与 Windows 安装包 / 便携包 / Web 静态包
@@ -638,7 +639,7 @@
 [0.12.0]: https://github.com/muyangplus/dawn-tick/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/muyangplus/dawn-tick/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/muyangplus/dawn-tick/compare/v0.9.2-beta.1...v0.10.0
-[0.9.2]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2-beta.1
+[0.9.2-beta.1]: https://github.com/muyangplus/dawn-tick/compare/v0.9.1...v0.9.2-beta.1
 [0.9.1]: https://github.com/muyangplus/dawn-tick/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/muyangplus/dawn-tick/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muyangplus/dawn-tick/compare/v0.7.0...v0.8.0
@@ -650,8 +651,8 @@
 [0.6.8]: https://github.com/muyangplus/dawn-tick/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/muyangplus/dawn-tick/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/muyangplus/dawn-tick/compare/v0.6.5...v0.6.6
-[0.6.5]: https://github.com/muyangplus/dawn-tick/compare/v0.6.4...v0.6.5
-[0.6.4]: https://github.com/muyangplus/dawn-tick/compare/v0.6.3...v0.6.4
+[0.6.5]: https://github.com/muyangplus/dawn-tick/compare/v0.6.4-beta...v0.6.5
+[0.6.4-beta]: https://github.com/muyangplus/dawn-tick/compare/v0.6.3...v0.6.4-beta
 [0.6.3]: https://github.com/muyangplus/dawn-tick/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/muyangplus/dawn-tick/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/muyangplus/dawn-tick/compare/v0.6.0...v0.6.1
@@ -659,7 +660,7 @@
 [0.5.0]: https://github.com/muyangplus/dawn-tick/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/muyangplus/dawn-tick/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/muyangplus/dawn-tick/compare/v0.3.0-beta.1...v0.4.0
-[0.3.0-beta.1]: https://github.com/muyangplus/dawn-tick/releases/tag/v0.3.0-beta.1
-[0.2.0-beta.1]: https://github.com/muyangplus/dawn-tick/releases/tag/v0.2.0-beta.1
+[0.3.0-beta.1]: https://github.com/muyangplus/dawn-tick/compare/v0.2.0-beta.1...v0.3.0-beta.1
+[0.2.0-beta.1]: https://github.com/muyangplus/dawn-tick/compare/v0.1.0...v0.2.0-beta.1
 [0.1.0]: https://github.com/muyangplus/dawn-tick/compare/v0.1.0-beta.1...v0.1.0
 [0.1.0-beta.1]: https://github.com/muyangplus/dawn-tick/releases/tag/v0.1.0-beta.1
