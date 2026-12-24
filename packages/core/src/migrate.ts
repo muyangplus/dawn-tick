@@ -95,8 +95,10 @@ export async function migrate(db: SqlDriver, migrations: readonly Migration[]): 
     // 版本号与迁移本体放进同一次 exec：Android 驱动整段包在一个事务里，不会出现「表改了、版本没记」；
     // 其余端即使中途中断，下次启动也会由 probeSchemaVersion 按表结构修正
     const id = migration.id.replaceAll("'", "''");
+    // Android 插件按「;\n」切分语句，连着两个分号会切出一条空语句，SQLCipher 执行空语句报「not an error (code 0)」并回滚
+    const body = migration.sql.replace(/[\s;]+$/, '');
     await db.exec(
-      `${migration.sql}\n;\nCREATE TABLE IF NOT EXISTS ${META_TABLE} (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n` +
+      `${body};\nCREATE TABLE IF NOT EXISTS ${META_TABLE} (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n` +
         `INSERT INTO ${META_TABLE} (key, value) VALUES ('${SCHEMA_VERSION_KEY}', '${id}') ` +
         `ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
     );
