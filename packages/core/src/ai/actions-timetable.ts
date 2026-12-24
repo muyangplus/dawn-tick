@@ -2,12 +2,12 @@
  * 助手的写入类动作（只依赖存储的部分）：学期、节次、课程与排课、假日、提醒、日程删除与完成。
  * parse 负责把参数校验到能直接写入；run 只做写入，返回一句结果。
  */
-import { createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
+import { activateSemester, createSemester, countPeriodUse, deleteSemesterDeep, appendTimeSlot, deleteTimeSlot, updateSemester, updateTimeSlot } from '../mutations/semesters.ts';
 import { createCourse, createSchedule, deleteCourse, deleteSchedule, updateCourse, updateSchedule } from '../mutations/courses.ts';
 import { expandEventDates } from '../event-dates.ts';
 import { isRepeating } from '../event-repeats.ts';
 import { createEvent, deleteEvent, deleteReminder, REMINDER_LIMIT, setEventDone, setReminders, updateEvent } from '../mutations/events.ts';
-import { listRemindersFor, listSemesters, listTimeSlots, loadSemester } from '../repository.ts';
+import { listRemindersFor, listTimeSlots, loadSemester } from '../repository.ts';
 import { addDays, diffDays, isValidTimeZone } from '../time.ts';
 import { MAX_PERIODS, parseClock } from '../timetable.ts';
 import type { CourseRow, CourseScheduleRow, EventRow, ReminderRow, ReminderTargetType, SemesterRow, TimeSlotRow } from '../types.ts';
@@ -236,11 +236,7 @@ export const setActiveSemesterAction = defineAction<AiCoreContext, SemesterRow>(
   parse: (args, context) => semesterById(context, reqString(args, 'id')),
   preview: (semester) => `切换到学期「${semester.name}」`,
   async run(semester, context) {
-    // 先清掉其他当前学期再设目标，否则中途会出现两个当前学期，被唯一约束拒绝
-    for (const row of await listSemesters(context.storage, context.userId)) {
-      if (row.id !== semester.id && row.is_active === 1) await updateSemester(context.storage, row.id, { is_active: 0 });
-    }
-    if (semester.is_active !== 1) await updateSemester(context.storage, semester.id, { is_active: 1 });
+    await activateSemester(context.storage, semester.id);
     return `已切换到学期「${semester.name}」`;
   },
 });

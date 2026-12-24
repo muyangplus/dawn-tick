@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDate, weekStart } from '@dawn-tick/core';
 import { canSetSystemAlarm, hasMobileWidgets, supportsNightlyPreview } from '../lib/capabilities.ts';
 import { nextRefreshAt, shouldRefreshOnResume } from '../lib/clock-boundary.ts';
-import { readSettings, updateSemester, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
+import { activateSemester, readSettings, writeSettings, DEFAULT_SETTINGS, type AppSettings, type Storage } from '@dawn-tick/core';
 import { createSafetySnapshot } from '../backup.ts';
 import { webdavCopy } from '../copy/sync-webdav.ts';
 import { downloadAndApply, type ApplyMode } from '../webdav.ts';
@@ -195,12 +195,17 @@ export function useAppSession(): AppSession {
       if (!reuseSnapshot && !isFallbackStorage(target)) {
         // 快照只有安卓的主屏小组件读，其他平台不必为它再载入两周的数据
         if (hasMobileWidgets()) {
-          await writeWidgetSnapshot(
-            target,
-            await currentWeekData(target, current, next),
-            current,
-            await nextWeekData(target, current, next),
-          );
+          try {
+            await writeWidgetSnapshot(
+              target,
+              await currentWeekData(target, current, next),
+              current,
+              await nextWeekData(target, current, next),
+            );
+          } catch (cause: unknown) {
+            // 课表已经载入：小组件停在旧内容，不当成启动失败
+            logWarn('app', '小组件快照写入失败', { message: errorMessage(cause) });
+          }
         }
         await notifyWidgetWindows();
         // 不等它写完：系统日历慢也不拖住界面
@@ -410,12 +415,7 @@ export function useAppSession(): AppSession {
     async (id: string): Promise<void> => {
       if (storage === null || data === null) return;
       if (!guardWrite('切换学期')) return;
-      for (const semester of data.semesters) {
-        if (semester.id !== id && semester.is_active === 1) {
-          await updateSemester(storage, semester.id, { is_active: 0 });
-        }
-      }
-      await updateSemester(storage, id, { is_active: 1 });
+      await activateSemester(storage, id);
       setWindowStart(null);
       setDayDate(null);
       // 显式按默认起点重载：refresh 捕获的是旧学期的窗口起点

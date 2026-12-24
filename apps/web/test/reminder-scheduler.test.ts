@@ -9,6 +9,7 @@ import {
   dateWallClockToEpoch,
   dayOfWeek,
   setReminder,
+  updateEvent,
   validatedStorage,
   weekStart,
   weeksToMask,
@@ -229,6 +230,63 @@ test('A1 停止后撤掉未触发的定时投递', async () => {
   assert.equal(clock.pendingCount(), 0);
   await clock.advanceTo(TRIGGER);
   assert.equal(delivered.length, 0);
+});
+
+for (const { name, moved } of [
+  { name: '提前', moved: at(10, 0, 10) },
+  { name: '推后', moved: at(10, 0, 28) },
+]) {
+  test(`到点前 30 秒内${name}：只按新时刻响一次`, async () => {
+    const { instance, clock, delivered, storage, semesterId } = await scheduler(at(10, 0, 0));
+    const event = await createEvent(storage, { userId: 'u1', semesterId, type: 'temp', title: '集合', startAt: at(10, 0, 20) });
+    const eventId = String(event['id']);
+    await setReminder(storage, { userId: 'u1', targetType: 'event', targetId: eventId, advanceMinutes: 0 });
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1);
+    await clock.advanceTo(at(10, 0, 5));
+    await updateEvent(storage, eventId, { startAt: moved });
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1, '旧的定时已撤掉');
+    await clock.advanceTo(at(10, 0, 30));
+    await instance.scanNow();
+    await clock.advanceTo(at(10, 1));
+    await instance.scanNow();
+    assert.deepEqual(delivered.map((item) => item.triggerAt), [moved]);
+    instance.stop();
+  });
+}
+
+test('同一条提醒改了提前量：已排的定时撤掉，只按新时刻响一次', async () => {
+  const { instance, clock, delivered, storage, semesterId } = await scheduler(at(9, 59, 50));
+  const event = await createEvent(storage, { userId: 'u1', semesterId, type: 'temp', title: '集合', startAt: at(10, 5) });
+  const target = { userId: 'u1', targetType: 'event' as const, targetId: String(event['id']) };
+  await setReminder(storage, { ...target, advanceMinutes: 5 });
+  await instance.scanNow();
+  assert.equal(clock.pendingCount(), 1);
+  await setReminder(storage, { ...target, advanceMinutes: 4 });
+  await instance.scanNow();
+  assert.equal(clock.pendingCount(), 0);
+  await clock.advanceTo(at(10, 0, 40));
+  assert.equal(delivered.length, 0, '旧时刻不响');
+  await instance.scanNow();
+  await clock.advanceTo(at(10, 1, 20));
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => item.triggerAt), [at(10, 1)]);
+  instance.stop();
+});
+
+test('没有改动的提醒：多次扫描重排定时，仍只响一次', async () => {
+  const { instance, clock, delivered } = await scheduler(at(7, 44, 35));
+  for (const second of [40, 45, 50, 59]) {
+    await instance.scanNow();
+    assert.equal(clock.pendingCount(), 1);
+    await clock.advanceTo(at(7, 44, second));
+  }
+  await instance.scanNow();
+  await clock.advanceTo(at(7, 45, 20));
+  await instance.scanNow();
+  assert.deepEqual(delivered.map((item) => item.triggerAt), [TRIGGER]);
+  instance.stop();
 });
 
 test('A2 Android 一次排定完整前瞻窗口，不再只排 1 小时内', async (t) => {

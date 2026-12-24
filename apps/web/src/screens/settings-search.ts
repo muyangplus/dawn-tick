@@ -31,6 +31,7 @@ import { periodsCopy } from '../copy/timetable-periods.ts';
 import { schoolCopy } from '../copy/timetable-school.ts';
 import { updateSettingsCopy } from '../copy/update-settings.ts';
 import type { SettingsGroupId } from './settings-groups.ts';
+import { canServeLanSync } from '../lan-sync.ts';
 import { canConfigureStorage } from '../storage-config.ts';
 import {
   canUseGlobalShortcuts,
@@ -125,7 +126,7 @@ function settingsIndex(): GroupIndex[] {
     page('backup', [snapshotsCopy.snapshotOnStart, snapshotsCopy.snapshotDaily, snapshotsCopy.keepLabel]),
     page('update', [updateSettingsCopy.checkButton, updateSettingsCopy.autoCheckLabel, updateSettingsCopy.releaseNotesLabel]),
     page('webdav', [webdavCopy.urlLabel, webdavCopy.syncOnStart, webdavCopy.syncDaily, webdavCopy.keepHistory]),
-    page('lan', [lanSyncPanelCopy.discoverTitle, lanSyncPanelCopy.peerLabel]),
+    page('lan', canServeLanSync() ? [lanSyncPanelCopy.discoverTitle, lanSyncPanelCopy.peerLabel] : []),
     page('maintenance', [diagnosticsInfoCopy.copyButton, maintenanceCopy.logTitle, maintenanceCopy.logLevel, maintenanceCopy.checkPreset]),
     page('about', [aboutCopy.helpTitle, aboutCopy.appTitle, aboutCopy.creditsTitle]),
   ];

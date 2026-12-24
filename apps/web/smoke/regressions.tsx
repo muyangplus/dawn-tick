@@ -37,7 +37,7 @@ import { LanSyncBlock } from '../src/screens/settings/lan-sync-block.tsx';
 import { StorageCard } from '../src/screens/settings/storage-card.tsx';
 import { WebdavBlock } from '../src/screens/settings/webdav-block.tsx';
 import { TodoForm } from '../src/screens/todo-form.tsx';
-import { blurInput, clickByText, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
+import { blurInput, clickByText, flush, installLanDesktop, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -279,7 +279,7 @@ async function lanSessionCase(check: Check): Promise<void> {
     seen.push(`${url.pathname} ${reply.status}`);
     return new Response(reply.body, { status: reply.status });
   }) as typeof fetch;
-  window.localStorage.removeItem('dt.lan.pairings.v1');
+  const uninstall = installLanDesktop();
   try {
     // 扫码带来对方的真实设备 id：记录 id 不再是「地址:端口」
     const view = mount(
@@ -306,8 +306,8 @@ async function lanSessionCase(check: Check): Promise<void> {
     );
     view.root.unmount();
   } finally {
+    uninstall();
     globalThis.fetch = original;
-    window.localStorage.removeItem('dt.lan.pairings.v1');
     toast.dismiss();
     await flush(4);
   }

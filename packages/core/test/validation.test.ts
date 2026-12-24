@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ValidationError, validatedStorage } from '../src/validation.ts';
+import { ValidationError, validateRow, validatedStorage } from '../src/validation.ts';
 import type { SqlDriver, SqlValue } from '../src/db.ts';
 import type { StoreName } from '../src/storage.ts';
 import type { Storage } from '../src/storage.ts';
@@ -68,6 +68,20 @@ const badCases: BadCase[] = [
   { name: '完成周次为负', store: 'events', row: asRow(eventRow('x-done', 'homework', { weeks_mask: 3, done_mask: -1 })), rule: 'done_mask', sqlite: true },
   { name: '颜色格式错误', store: 'courses', row: asRow(courseRow('c-bad', '坏色', { color: 'red' })), rule: 'color', sqlite: false },
   { name: '日期格式错误', store: 'semesters', row: asRow(semesterRow({ start_date: '2026/09/07' })), rule: 'start_date', sqlite: false },
+];
+
+/** 格式对但值不存在：外来数据拒绝，存储写入放行。 */
+const strictCases: Array<Omit<BadCase, 'sqlite'>> = [
+  { name: '开学日期不存在', store: 'semesters', row: asRow(semesterRow({ start_date: '2026-02-30' })), rule: 'start_date' },
+  { name: '时区不存在', store: 'semesters', row: asRow(semesterRow({ time_zone: 'Mars/X' })), rule: 'time_zone' },
+  { name: '节次开始 99:99', store: 'time_slots', row: asRow(timeSlotRow(1, '99:99', '23:59')), rule: 'start_time' },
+  { name: '节次结束 24:00', store: 'time_slots', row: asRow(timeSlotRow(1, '23:00', '24:00')), rule: 'end_time' },
+  { name: '节次开始 12:60', store: 'time_slots', row: asRow(timeSlotRow(1, '12:60', '13:45')), rule: 'start_time' },
+  { name: '排课自定义时间 24:00', store: 'course_schedules', row: asRow(scheduleRow('x-clock', 'c-1', [1], { start_time: '23:00', end_time: '24:00' })), rule: 'end_time' },
+  { name: '放假日期不存在', store: 'events', row: asRow(eventRow('x-feb30', 'holiday', { on_date: '2026-02-30' })), rule: 'on_date' },
+  { name: '实验日期不存在', store: 'events', row: asRow(eventRow('x-lab-feb30', 'lab', { on_date: '2026-02-30', period_start: 1 })), rule: 'on_date' },
+  { name: '截止日期不存在', store: 'events', row: repeatRow({ repeat_until: '2026-09-31' }), rule: 'repeat_until' },
+  { name: '跳过日期不存在', store: 'events', row: repeatRow({ skip_dates: '2026-09-31' }), rule: 'skip_dates' },
 ];
 
 /** 每天重复的日程，只改要验证的列。 */
@@ -192,6 +206,57 @@ test('非法数据在写入前被拒', async () => {
       },
       item.name,
     );
+  }
+});
+
+test('时刻、日期与时区的边界值通过严格校验并可写入', async () => {
+  const storage = storageWithBase();
+  await putBase(storage);
+  const rows: Array<[StoreName, Row]> = [
+    ['time_slots', asRow(timeSlotRow(1, '00:00', '00:45'))],
+    ['time_slots', asRow(timeSlotRow(2, '23:00', '23:59'))],
+    ['events', asRow(eventRow('e-leap', 'holiday', { on_date: '2028-02-29' }))],
+    ...['America/New_York', 'Asia/Kolkata', 'UTC'].map((zone): [StoreName, Row] => [
+      'semesters',
+      asRow(semesterRow({ start_date: '2028-02-29', time_zone: zone })),
+    ]),
+  ];
+  for (const [store, row] of rows) {
+    assert.deepEqual(validateRow(store, row), []);
+    await storage.collection(store).put(row);
+  }
+});
+
+test('不存在的日期、时刻与时区：严格校验报出，只看格式时与存储写入放行', async () => {
+  for (const { name, store, row, rule } of strictCases) {
+    assert.deepEqual(validateRow(store, row).map((violation) => violation.rule), [rule], name);
+    assert.deepEqual(validateRow(store, row, { strict: false }), [], name);
+    for (const write of ['put', 'putMany'] as const) {
+      const storage = storageWithBase();
+      await putBase(storage);
+      if (write === 'put') await storage.collection(store).put(row);
+      else await storage.collection(store).putMany([row]);
+      const saved = await storage.collection<Row>(store).get(String(row['id']));
+      for (const [key, value] of Object.entries(row)) assert.deepEqual(saved?.[key], value, `${name} ${write} ${key}`);
+    }
+  }
+});
+
+test('已删除的行只看格式，格式不对仍拒绝', async () => {
+  const storage = storageWithBase();
+  await putBase(storage);
+  for (const { name, store, row } of strictCases) {
+    const removed = { ...row, deleted_at: NOW };
+    assert.deepEqual(validateRow(store, removed), [], name);
+    await storage.collection(store).put(removed);
+    assert.equal((await storage.collection<Row>(store).get(String(row['id'])))?.['deleted_at'], NOW, name);
+  }
+  for (const [store, row, rule] of [
+    ['time_slots', { ...timeSlotRow(9, '8:00', '08:45'), deleted_at: NOW }, 'start_time'],
+    ['semesters', semesterRow({ start_date: '2026/02/30', deleted_at: NOW }), 'start_date'],
+  ] as const) {
+    assert.deepEqual(validateRow(store, asRow(row)).map((violation) => violation.rule), [rule]);
+    await assert.rejects(storage.collection(store).put(row), ValidationError, store);
   }
 });
 

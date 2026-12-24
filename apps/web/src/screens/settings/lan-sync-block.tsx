@@ -67,7 +67,7 @@ export interface LanSyncBlockProps {
  * 预览后拉取 / 自动同步 / 已配对设备与自动重连。
  *
  * 边界：
- * - 服务端（开配对 + 轮询原生队列 + UDP 广播）只在桌面与安卓显示；浏览器只做发起方；
+ * - 服务端（开配对 + 轮询原生队列 + UDP 广播）与发起方都只在桌面与安卓显示；
  * - 原生层绑定通配地址，对外展示/广播的是选中网卡地址；轮询到的请求交给
  *   `handleLanRequest`（协议层纯函数）处理，本组件只管状态与呈现；
  * - 可信令牌只把 SHA-256 哈希写入 `app_meta`（`lan_trusted_tokens_v1`），
@@ -278,39 +278,42 @@ export function LanSyncBlock({
     else toast.error(copy.diagnosticsCopyFailed);
   }
 
+  // 服务端拒绝网页发起的请求，浏览器里配对必然失败
+  if (!canServeLanSync()) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-2" data-role="lan-sync">
+        <span className="text-xs text-muted" data-role="lan-sync-server-hint">
+          {copy.browserUnsupported}
+        </span>
+        <HelpLink entryId="lan-web" />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3" data-role="lan-sync">
       <HelpLink entryId="lan-pair" />
-      {canServeLanSync() ? (
-        <LanSyncServerPanel
-          server={server}
-          pairing={pairing}
-          tokens={tokens}
-          networks={networks}
-          selectedHost={selectedHost}
-          alwaysShowNetwork={isAndroidApp()}
-          networkStatus={networkStatus}
-          networkError={networkError}
-          failed={startFailed}
-          busy={action.busy}
-          deviceName={deviceName}
-          deviceId={deviceId}
-          onStart={() => void startPairing()}
-          onStop={() => void stopPairing()}
-          onNewCode={newPairingCode}
-          onChangeNetwork={(address) => void changeNetwork(address)}
-          onRefreshNetworks={() => void refreshNetworks()}
-          onCopyDiagnostics={() => void copyNetworkDiagnostics()}
-          onCopy={() => void copyPairing()}
-        />
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-2">
-          <span className="text-xs text-muted" data-role="lan-sync-server-hint">
-            {copy.browserClientOnly}
-          </span>
-          <HelpLink entryId="lan-web" />
-        </div>
-      )}
+      <LanSyncServerPanel
+        server={server}
+        pairing={pairing}
+        tokens={tokens}
+        networks={networks}
+        selectedHost={selectedHost}
+        alwaysShowNetwork={isAndroidApp()}
+        networkStatus={networkStatus}
+        networkError={networkError}
+        failed={startFailed}
+        busy={action.busy}
+        deviceName={deviceName}
+        deviceId={deviceId}
+        onStart={() => void startPairing()}
+        onStop={() => void stopPairing()}
+        onNewCode={newPairingCode}
+        onChangeNetwork={(address) => void changeNetwork(address)}
+        onRefreshNetworks={() => void refreshNetworks()}
+        onCopyDiagnostics={() => void copyNetworkDiagnostics()}
+        onCopy={() => void copyPairing()}
+      />
       <LanSyncClientPanel
         storage={storage}
         self={server === null ? null : { host: server.host, port: server.port }}

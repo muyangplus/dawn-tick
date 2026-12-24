@@ -1,6 +1,7 @@
 import { STORE_NAMES, type Storage, type StoreName } from './storage.ts';
 import { UniqueIndex, validateRow } from './validation.ts';
 import { EXPORT_EXCLUDED_KEYS, SETTING_META_KEYS } from './settings.ts';
+import { DEFAULT_TIME_ZONE, addDays, isDateText, isValidTimeZone } from './time.ts';
 
 export const BACKUP_FORMAT = 'dawn-tick-backup';
 /**
@@ -139,6 +140,12 @@ export async function exportBackup(
   };
 }
 
+/** 设置值只能是字符串：别的类型写进库后，每次读设置都会出错。 */
+function textMeta(meta: unknown): Record<string, string> {
+  if (typeof meta !== 'object' || meta === null) return {};
+  return Object.fromEntries(Object.entries(meta).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
 export function parseBackup(text: string): BackupPayload {
   let parsed: unknown;
   try {
@@ -157,7 +164,7 @@ export function parseBackup(text: string): BackupPayload {
     version: payload.version,
     exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
     stores: payload.stores ?? {},
-    meta: payload.meta ?? {},
+    meta: textMeta(payload.meta),
     ...(Array.isArray(payload.modules)
       ? { modules: payload.modules.filter((item): item is BackupModule => BACKUP_MODULES.includes(item)) }
       : {}),
@@ -240,6 +247,16 @@ async function switchActiveSemesters(
     if (!written.has(String(target['id']))) activated += 1;
   }
   return activated;
+}
+
+/** 改正学期的无效时区与不存在的日期：整行跳过会连带丢掉其下全部课程。日期按溢出天数顺延，与原来的显示一致。 */
+function repairSemester(row: Record<string, unknown>): Record<string, unknown> {
+  if ((row['deleted_at'] ?? null) !== null) return row;
+  const { time_zone: zone, start_date: date } = row;
+  const fixes: Record<string, unknown> = {};
+  if (typeof zone === 'string' && !isValidTimeZone(zone)) fixes['time_zone'] = DEFAULT_TIME_ZONE;
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !isDateText(date)) fixes['start_date'] = addDays(date, 0);
+  return Object.keys(fixes).length === 0 ? row : { ...row, ...fixes };
 }
 
 /** 逐行校验后写入；非法行计入 skipped 并给出警告，不中断整体导入。 */
@@ -374,6 +391,12 @@ export async function importBackup(
         row = { ...row, is_active: localActive.has(id) ? 1 : 0 };
       }
       if (store === 'events') row = { ...EVENT_DEFAULTS, ...row };
+      let repaired = false;
+      if (store === 'semesters') {
+        const fixed = repairSemester(row);
+        repaired = fixed !== row;
+        row = fixed;
+      }
       const existing = existingById.get(id);
       if (existing !== undefined) {
         if (mode === 'skip') {
@@ -402,6 +425,7 @@ export async function importBackup(
       ownIds.add(id);
       existingById.set(id, written);
       accepted.push(written);
+      if (repaired) warnings.push('semesters: 时区或开学日期无效，已改正');
     }
     if (accepted.length > 0) await collection.putMany(accepted);
     imported += accepted.length;

@@ -1,6 +1,15 @@
 // 订阅日历：设置里添加、更新失败与取消，日程页只读显示；用独立的库，不影响其他用例。
 import { Capacitor } from '@capacitor/core';
-import { createEvent, createSemester, DEFAULT_SETTINGS, formatDate, validatedStorage, weekStart } from '@dawn-tick/core';
+import {
+  createEvent,
+  createSemester,
+  dateWallClockToEpoch,
+  DEFAULT_SETTINGS,
+  formatDate,
+  validatedStorage,
+  weekStart,
+  writeSettings,
+} from '@dawn-tick/core';
 import { App } from '../src/App.tsx';
 import { ConfirmDialogHost } from '../src/components/ui/confirm-dialog.tsx';
 import { toast, Toaster } from '../src/components/ui/toaster.tsx';
@@ -12,6 +21,7 @@ import { updateDialogCopy } from '../src/copy/update-dialog.ts';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { setStorageOpenerForTests } from '../src/db/platform.ts';
 import { readCalendarFeeds } from '../src/lib/calendar-feeds.ts';
+import { CALENDAR_FEEDS_META_KEY, TIME_ZONE_ALIGNED_META_KEY } from '../src/lib/meta-keys.ts';
 import { TimeCard } from '../src/screens/settings/time-card.tsx';
 import { clickByText, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
 
@@ -37,7 +47,66 @@ function installAndroid(): () => void {
   };
 }
 
+/** 时区跟随设备（冒烟固定上海），设置里存的是纽约：没写时区的钟点按设备时区算。 */
+async function deviceZoneCase(check: Check): Promise<void> {
+  const storage = validatedStorage(await openIndexedDbStorage(`${DB_NAME}-zone`));
+  const today = formatDate(Date.now(), TIME_ZONE);
+  await createSemester(storage, { userId: USER_ID, name: '时区学期', startDate: weekStart(today), totalWeeks: 4, timeZone: TIME_ZONE });
+  await storage.writeMeta(TIME_ZONE_ALIGNED_META_KEY, '1');
+  const settings = await writeSettings(storage, { autoTimeZone: true, timeZone: 'America/New_York' });
+  const expected = dateWallClockToEpoch(today, '21:00', TIME_ZONE);
+  const startOf = async (): Promise<number | undefined> => (await readCalendarFeeds(storage))[0]?.entries[0]?.start;
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === FEED_URL
+      ? new Response(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `SUMMARY:${TIMED}`, `DTSTART:${today.replaceAll('-', '')}T210000`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'))
+      : realFetch(input, init)) as typeof fetch;
+  // 安卓壳启动时会申请通知权限，通知插件的网页实现只看 window 上有没有 Notification
+  Object.defineProperty(window, 'Notification', { value: globalThis.Notification, configurable: true, writable: true });
+  const restore = installAndroid();
+  let view = mount(<TimeCard settings={settings} onPatch={async () => {}} storage={storage} semesterId={null} onChanged={() => {}} />);
+  try {
+    await waitFor(() => byRole('calendar-feeds') !== null);
+    const root = byRole('calendar-feeds');
+    const input = root?.querySelector<HTMLInputElement>(`input[aria-label="${copy.urlLabel}"]`);
+    if (input != null) setInputValue(input, FEED_URL);
+    await flush(2);
+    if (root !== null) clickByText(root, copy.add);
+    await waitFor(() => byRole('calendar-feed') !== null);
+    const added = await startOf();
+    check('订阅日历：时区跟随设备时，添加的条目按设备时区算钟点', added === expected, `${added ?? '(无)'} 应为 ${expected}`);
+    view.root.unmount();
+    view.container.remove();
+
+    // 后台更新：清掉条目并标成到期，由页面回到前台触发
+    const [feed] = await readCalendarFeeds(storage);
+    await storage.writeMeta(CALENDAR_FEEDS_META_KEY, JSON.stringify([{ ...feed, checkedAt: 0, entries: [] }]));
+    setStorageOpenerForTests(async () => storage);
+    view = mount(<App />);
+    await waitFor(() => view.container.querySelector('[data-role="view-root"]') !== null, 80);
+    await flush(12);
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    let refreshed: number | undefined;
+    for (let round = 0; round < 40 && refreshed === undefined; round += 1) {
+      await flush(2);
+      refreshed = await startOf();
+    }
+    check('订阅日历：时区跟随设备时，后台更新的条目按设备时区算钟点', refreshed === expected, `${refreshed ?? '(无)'} 应为 ${expected}`);
+  } finally {
+    view.root.unmount();
+    view.container.remove();
+    setStorageOpenerForTests(null);
+    restore();
+    Reflect.deleteProperty(window, 'Notification');
+    globalThis.fetch = realFetch;
+    toast.dismiss();
+    await flush(4);
+  }
+}
+
 export async function runCalendarFeedCases(check: Check): Promise<void> {
+  await deviceZoneCase(check);
   const storage = validatedStorage(await openIndexedDbStorage(DB_NAME));
   const today = formatDate(Date.now(), TIME_ZONE);
   const compact = today.replaceAll('-', '');

@@ -1,6 +1,6 @@
 import { isAndroidApp, isDesktopApp } from './lib/capabilities.ts';
 import { invokeNative, thenableSafePlugin, type NativeCommand } from './lib/native.ts';
-import { logWarn } from './log.ts';
+import { withDeadline } from './lib/timeout.ts';
 import { lanSyncCopy } from './copy/sync-lan.ts';
 
 /**
@@ -10,7 +10,7 @@ import { lanSyncCopy } from './copy/sync-lan.ts';
  * - 桌面走 Rust `lan_http_request`（`TcpStream` 手写 HTTP，**完全不走系统代理**）；
  *   开着系统代理时 `plugin-http` 会把 192.168.x.x 也交给代理，导致局域网同步失败；
  * - Android 走 CapacitorHttp（原生直连，不受桌面代理影响）；
- * - 原生直连失败时回退 `globalThis.fetch` 并记日志，保持旧行为可用；
+ * - 浏览器没有原生通道，只剩 `fetch`，局域网服务端会拒绝；界面不提供入口；
  * - 单独一层是为了让 `lan-sync.ts`（生命周期）与 `lan-sync-preview.ts`（预览）
  *   共用同一份分支，不各写一遍平台判断。
  */
@@ -127,47 +127,23 @@ async function androidFetch(url: string, init: RequestInit): Promise<Response> {
   });
 }
 
+/** 原生直连失败时直接报错：对方拒绝网页发起的请求，换 WebView fetch 只会盖掉真正的原因。 */
 export async function lanFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  // 非幂等请求（配对、推送）原生失败后不再经 WebView 重发：超时之后对方可能已经处理过一次
-  const retryable = (init.method ?? 'GET').toUpperCase() === 'GET';
   if (isDesktopApp()) {
-    try {
-      return toResponse(
-        (await nativeInvoke()('lan_http_request', {
-          ...toLanNativeArgs(url, init),
-        })) as LanHttpNativeReply,
-      );
-    } catch (cause: unknown) {
-      if (!retryable) throw cause;
-      logWarn('sync', '桌面直连失败，改用 WebView fetch', {
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
-  } else if (isAndroidApp()) {
-    try {
-      return await androidFetch(url, init);
-    } catch (cause: unknown) {
-      if (!retryable) throw cause;
-      logWarn('sync', 'Android 原生 HTTP 失败，改用 fetch', {
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
+    return toResponse((await nativeInvoke()('lan_http_request', { ...toLanNativeArgs(url, init) })) as LanHttpNativeReply);
   }
+  if (isAndroidApp()) return androidFetch(url, init);
   return fetchWithTimeout(url, init);
 }
 
-/** WebView fetch 也设上限：没有超时会让界面一直转圈。 */
+/** 浏览器 fetch 也设上限，连正文一起计时：没有超时会让界面一直转圈。 */
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LAN_HTTP_TIMEOUT_MS);
-  try {
-    return await globalThis.fetch(url, { ...init, signal: controller.signal });
-  } catch (cause: unknown) {
-    if (controller.signal.aborted) throw new Error(lanSyncCopy.peerTimeout(Math.round(LAN_HTTP_TIMEOUT_MS / 1000)));
-    throw cause;
-  } finally {
-    clearTimeout(timer);
-  }
+  const message = lanSyncCopy.peerTimeout(Math.round(LAN_HTTP_TIMEOUT_MS / 1000));
+  return withDeadline(LAN_HTTP_TIMEOUT_MS, message, async (signal) => {
+    const response = await globalThis.fetch(url, { ...init, signal });
+    const body = await response.text();
+    return new Response(body === '' ? null : body, { status: response.status, headers: response.headers });
+  });
 }
 
 /** 错误响应优先取服务端的可展示文案，否则退回「动作 + 状态码」。 */

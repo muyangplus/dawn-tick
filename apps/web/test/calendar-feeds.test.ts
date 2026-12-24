@@ -11,6 +11,7 @@ import {
   importBackup,
   IMPORT_MODES,
   MemoryStorage,
+  resolveTimeZone,
   type FeedEntry,
   type Storage,
 } from '@dawn-tick/core';
@@ -160,6 +161,22 @@ test('只保留前 30 天到后 180 天，按显示时区算今天', async () =>
   // 上海 10 月 13 日 10:30 在纽约还是 12 日
   const abroad = await addCalendarFeed(new MemoryStorage(), { url: `${HOST}/a.ics`, name: '' }, { ...context(fetcher), timeZone: 'America/New_York' });
   assert.deepEqual(titles(abroad), ['前 31 天', '前 30 天']);
+});
+
+test('没写时区的钟点按生效时区算：跟随设备时不用设置里存的时区', async () => {
+  const stored = 'America/New_York';
+  const url = `${HOST}/a.ics`;
+  for (const [auto, zone] of [[true, 'Asia/Kolkata'], [false, stored]] as const) {
+    const timeZone = resolveTimeZone(stored, auto, 'Asia/Kolkata');
+    assert.equal(timeZone, zone);
+    const storage = new MemoryStorage();
+    const { fetcher } = server({ [url]: LECTURE });
+    const added = await addCalendarFeed(storage, { url, name: '' }, { timeZone, now: NOW, fetcher });
+    const expected = at('2026-10-14', '20:00', zone);
+    assert.equal(added.entries[0]?.start, expected);
+    await refreshCalendarFeeds(storage, { timeZone, now: NOW, fetcher, all: true });
+    assert.equal((await readCalendarFeeds(storage))[0]?.entries[0]?.start, expected);
+  }
 });
 
 test('条目过多与不支持的重复方式都记下来', async () => {

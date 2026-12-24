@@ -12,6 +12,7 @@ import {
   writeSettings,
 } from '@dawn-tick/core';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
+import { setLanHttpInvokerForTests } from '../src/lan-sync-http.ts';
 import {
   canonicalPresetJson,
   sha256HexSync,
@@ -348,6 +349,26 @@ export function settingsSubpageOpen(container: HTMLElement): boolean {
     panel !== null &&
     !panel.classList.contains('hidden')
   );
+}
+
+/** 装成桌面端，局域网请求转给 `globalThis.fetch` 的桩：网页版没有配对面板。返回还原函数。 */
+export function installLanDesktop(): () => void {
+  const internals = { invoke: async () => undefined, transformCallback: () => 0 };
+  const scopes = [globalThis, window] as unknown as Array<{ __TAURI_INTERNALS__?: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown }>;
+  for (const scope of scopes) {
+    scope.__TAURI_INTERNALS__ = internals;
+    // 撤掉桥之后才卸载的界面还会来注销监听，这个留着
+    scope.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  }
+  setLanHttpInvokerForTests(async (_command, args = {}) => {
+    const { url, method, headers, body } = args as { url: string; method: string; headers: Record<string, string>; body?: string };
+    const reply = await globalThis.fetch(url, { method, headers, ...(body === undefined ? {} : { body }) });
+    return { status: reply.status, body: await reply.text() };
+  });
+  return () => {
+    setLanHttpInvokerForTests(null);
+    for (const scope of scopes) delete scope.__TAURI_INTERNALS__;
+  };
 }
 
 /**

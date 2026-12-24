@@ -7,6 +7,7 @@ import {
   setLanHttpInvokerForTests,
   toLanNativeArgs,
 } from '../src/lan-sync-http.ts';
+import { lanSyncCopy } from '../src/copy/sync-lan.ts';
 
 const URL = 'http://192.168.1.5:8765/pair';
 
@@ -89,16 +90,22 @@ test('桌面 lanFetch 走 Rust lan_http_request（不加载 plugin-http）', asy
   }
 });
 
-test('桌面原生直连失败时回退 fetch 并保留原错误语义', async () => {
+test('桌面原生直连失败时抛出原错误，GET 也不改走 fetch', async () => {
   const restorePlatform = installTauriPlatform();
+  const failure = new Error('原生直连失败');
   setLanHttpInvokerForTests(async () => {
-    throw new Error('原生直连失败');
+    throw failure;
   });
-  const restoreFetch = stubFetch(async () => new Response('fallback', { status: 503 }));
+  let fetched = 0;
+  const restoreFetch = stubFetch(async () => {
+    fetched += 1;
+    return new Response('fallback');
+  });
   try {
-    const response = await lanFetch(URL);
-    assert.equal(response.status, 503);
-    assert.equal(await response.text(), 'fallback');
+    for (const init of [{}, { method: 'GET' }, { method: 'POST', body: '{}' }]) {
+      await assert.rejects(lanFetch(URL, init), (cause: unknown) => cause === failure, JSON.stringify(init));
+    }
+    assert.equal(fetched, 0);
   } finally {
     restoreFetch();
     setLanHttpInvokerForTests(null);
@@ -137,17 +144,24 @@ test('Android 走 CapacitorHttp，不落到 WebView fetch', async () => {
   }
 });
 
-test('Android 原生 HTTP 失败时回退 fetch', async () => {
+test('Android 原生 HTTP 失败时抛出原错误，GET 也不改走 fetch', async () => {
   const restorePlatform = installCapacitorPlatform();
+  const failure = new Error('CapacitorHttp 不可用');
   setLanCapacitorHttpForTests({
     request: async () => {
-      throw new Error('CapacitorHttp 不可用');
+      throw failure;
     },
   });
-  const restoreFetch = stubFetch(async () => new Response('android-fallback', { status: 200 }));
+  let fetched = 0;
+  const restoreFetch = stubFetch(async () => {
+    fetched += 1;
+    return new Response('android-fallback');
+  });
   try {
-    const response = await lanFetch(URL);
-    assert.equal(await response.text(), 'android-fallback');
+    for (const init of [{}, { method: 'GET' }, { method: 'POST', body: '{}' }]) {
+      await assert.rejects(lanFetch(URL, init), (cause: unknown) => cause === failure, JSON.stringify(init));
+    }
+    assert.equal(fetched, 0);
   } finally {
     restoreFetch();
     setLanCapacitorHttpForTests(null);
@@ -163,6 +177,45 @@ test('纯浏览器直接走 fetch', async () => {
   } finally {
     restoreFetch();
   }
+});
+
+test('纯浏览器：状态码、响应头与空正文照原样给出', async () => {
+  let reply = new Response('{"message":"配对码不对"}', { status: 403, headers: { 'X-Test': '1' } });
+  const restoreFetch = stubFetch(async () => reply);
+  try {
+    const denied = await lanFetch(URL);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('x-test'), '1');
+    assert.deepEqual(await denied.json(), { message: '配对码不对' });
+    reply = new Response(null, { status: 204 });
+    const empty = await lanFetch(URL);
+    assert.equal(empty.status, 204);
+    assert.equal(await empty.text(), '');
+  } finally {
+    restoreFetch();
+  }
+});
+
+test('纯浏览器：响应头到了、正文一直不结束，到点按超时拒绝并取消请求', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let signal: AbortSignal | null | undefined;
+  const restoreFetch = stubFetch(async (_input, init) => {
+    signal = init?.signal;
+    return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('{"to')) }));
+  });
+  t.after(restoreFetch);
+  let settled = false;
+  const task = lanFetch(URL).finally(() => {
+    settled = true;
+  });
+  const refused = assert.rejects(task, { message: lanSyncCopy.peerTimeout(LAN_HTTP_TIMEOUT_MS / 1000) });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(LAN_HTTP_TIMEOUT_MS - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  await refused;
+  assert.equal(signal?.aborted, true);
 });
 
 test('B7 原生请求失败时非幂等的 POST 不经 WebView 重发', async () => {

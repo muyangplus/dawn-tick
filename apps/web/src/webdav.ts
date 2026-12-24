@@ -11,6 +11,7 @@ import {
 import { supportsNativeHttp } from './lib/capabilities.ts';
 import { readWebdavPassword, revealSecret } from './lib/credentials.ts';
 import { errorMessage } from './lib/errors.ts';
+import { withDeadline } from './lib/timeout.ts';
 import { readMetaNumber } from './lib/meta.ts';
 import { WEBDAV_LAST_SYNC_META_KEY, WEBDAV_LAST_UPLOAD_META_KEY } from './lib/meta-keys.ts';
 import { logDebug, logError, logInfo } from './log.ts';
@@ -88,23 +89,27 @@ export function davUploadTimeoutMs(bytes: number): number {
   return 60_000 + Math.ceil(bytes / 50_000) * 1000;
 }
 
-/** 带超时的请求：用 AbortController + setTimeout，旧版 WebView 没有 AbortSignal.timeout 也能用。 */
-async function davFetch(url: string, init: RequestInit = {}, timeoutMs = DAV_PROBE_TIMEOUT_MS): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const request = { ...init, signal: controller.signal };
+/** 限时请求：`read` 读完需要的内容才算完成，正文传到一半断流同样按超时处理。 */
+async function davRequest<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  read: (response: Response) => T | Promise<T>,
+): Promise<T> {
+  return withDeadline(timeoutMs, webdavCopy.serverTimeout(Math.round(timeoutMs / 1000)), async (signal) => {
+    const request = { ...init, signal };
     if (supportsNativeHttp()) {
       const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http');
-      return await tauriFetch(url, request);
+      return read(await tauriFetch(url, request));
     }
-    return await globalThis.fetch(url, request);
-  } catch (cause: unknown) {
-    if (controller.signal.aborted) throw new Error(webdavCopy.serverTimeout(Math.round(timeoutMs / 1000)));
-    throw cause;
-  } finally {
-    clearTimeout(timer);
-  }
+    return read(await globalThis.fetch(url, request));
+  });
+}
+
+/** 只要响应头：服务器可能不理会 Range 而返回整份文件，正文不接收。 */
+function headersOnly(response: Response): Response {
+  response.body?.cancel().catch(() => undefined);
+  return response;
 }
 
 export interface DavStatus {
@@ -148,9 +153,14 @@ export async function remoteStatus(settings: DavSettings): Promise<DavStatus> {
   const url = remoteUrl(settings, FIXED_NAME);
   try {
     const headers = { Authorization: await davAuthorization(settings) };
-    const head = await davFetch(url, { method: 'HEAD', headers });
+    const head = await davRequest(url, { method: 'HEAD', headers }, DAV_PROBE_TIMEOUT_MS, headersOnly);
     if (head.status !== 405 && head.status !== 501) return statusOf(head);
-    const ranged = await davFetch(url, { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' } });
+    const ranged = await davRequest(
+      url,
+      { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' } },
+      DAV_PROBE_TIMEOUT_MS,
+      headersOnly,
+    );
     return statusOf(ranged);
   } catch (cause: unknown) {
     return {
@@ -216,11 +226,16 @@ export async function uploadPackage(
     const { bytes } = await buildPackage(storage, now);
     const authorization = await davAuthorization(settings);
     const put = (target: string): Promise<Response> =>
-      davFetch(remoteUrl(settings, target), {
-        method: 'PUT',
-        headers: { Authorization: authorization, 'Content-Type': 'application/zip' },
-        body: new Uint8Array(bytes) as unknown as BodyInit,
-      }, davUploadTimeoutMs(bytes.length));
+      davRequest(
+        remoteUrl(settings, target),
+        {
+          method: 'PUT',
+          headers: { Authorization: authorization, 'Content-Type': 'application/zip' },
+          body: new Uint8Array(bytes) as unknown as BodyInit,
+        },
+        davUploadTimeoutMs(bytes.length),
+        headersOnly,
+      );
     // 先存历史份：固定名最后更新，历史份失败时远端的固定名仍是上一版
     let response = await put(name);
     if (response.ok && name !== FIXED_NAME) response = await put(FIXED_NAME);
@@ -258,15 +273,15 @@ export async function downloadPackage(
     return { ok: false, name, bytes: null, lastModified: null, error: webdavCopy.urlRequired };
   }
   try {
-    const response = await davFetch(
+    const { response, buffer } = await davRequest(
       remoteUrl(settings, name),
       { method: 'GET', headers: { Authorization: await davAuthorization(settings) } },
       DAV_DOWNLOAD_TIMEOUT_MS,
+      async (reply) => ({ response: reply, buffer: reply.ok ? await reply.arrayBuffer() : null }),
     );
-    if (!response.ok) {
+    if (buffer === null) {
       return { ok: false, name, bytes: null, lastModified: null, error: webdavCopy.serverStatus(response.status) };
     }
-    const buffer = await response.arrayBuffer();
     logDebug('sync', '同步包已下载', { name, bytes: buffer.byteLength });
     return { ok: true, name, bytes: new Uint8Array(buffer), lastModified: modifiedAtOf(response), error: null };
   } catch (cause: unknown) {
