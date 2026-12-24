@@ -49,7 +49,7 @@ function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
 }
 
-export function partsInZone(epochMs: number, timeZone: string): ZonedParts {
+function readPartsInZone(epochMs: number, timeZone: string): ZonedParts {
   const bag: Record<string, string> = {};
   for (const part of formatterFor(timeZone).formatToParts(new Date(epochMs))) {
     if (part.type !== 'literal') bag[part.type] = part.value;
@@ -64,34 +64,61 @@ export function partsInZone(epochMs: number, timeZone: string): ZonedParts {
   };
 }
 
-/** 1973 年起各时区的偏移只在 UTC 整分钟处变化（个别在 00:01，不能按更大的格子），按分钟缓存；更早的不缓存。 */
+const DAY_MS = 86_400_000;
 const OFFSET_BUCKET_MS = 60_000;
+/** 1973 年起各时区的偏移只在 UTC 整分钟处变化，且相邻两次变化至少隔几天；更早的不缓存。 */
 const OFFSET_CACHE_FROM_MS = Date.UTC(1973, 0, 1);
-/** 单个时区的缓存上限：一学期课次约几百条，超出时整体清空 */
+/** 单个时区的缓存上限：每天一条，两年的重复日程约 730 条，超出时整体清空 */
 const OFFSET_CACHE_LIMIT = 20_000;
-const offsetCache = new Map<string, Map<number, number>>();
+
+interface OffsetCache {
+  /** UTC 日序号 → 当天零点的偏移 */
+  days: Map<number, number>;
+  /** 偏移有变化的那天改按分钟缓存 */
+  minutes: Map<number, number>;
+}
+const offsetCache = new Map<string, OffsetCache>();
+
+function cachedOffset(cache: Map<number, number>, bucket: number, bucketMs: number, timeZone: string): number {
+  const cached = cache.get(bucket);
+  if (cached !== undefined) return cached;
+  const offset = computeOffsetMs(bucket * bucketMs, timeZone);
+  if (cache.size >= OFFSET_CACHE_LIMIT) cache.clear();
+  cache.set(bucket, offset);
+  return offset;
+}
 
 /** 该时刻在 timeZone 的墙钟时间与 UTC 墙钟时间之差，毫秒。 */
 export function zoneOffsetMs(epochMs: number, timeZone: string): number {
   if (!(epochMs >= OFFSET_CACHE_FROM_MS)) return computeOffsetMs(epochMs, timeZone);
-  let buckets = offsetCache.get(timeZone);
-  if (buckets === undefined) {
-    buckets = new Map();
-    offsetCache.set(timeZone, buckets);
+  let cache = offsetCache.get(timeZone);
+  if (cache === undefined) {
+    cache = { days: new Map(), minutes: new Map() };
+    offsetCache.set(timeZone, cache);
   }
-  const bucket = Math.floor(epochMs / OFFSET_BUCKET_MS);
-  const cached = buckets.get(bucket);
-  if (cached !== undefined) return cached;
-  const offset = computeOffsetMs(epochMs, timeZone);
-  if (buckets.size >= OFFSET_CACHE_LIMIT) buckets.clear();
-  buckets.set(bucket, offset);
-  return offset;
+  const day = Math.floor(epochMs / DAY_MS);
+  const offset = cachedOffset(cache.days, day, DAY_MS, timeZone);
+  if (cachedOffset(cache.days, day + 1, DAY_MS, timeZone) === offset) return offset;
+  return cachedOffset(cache.minutes, Math.floor(epochMs / OFFSET_BUCKET_MS), OFFSET_BUCKET_MS, timeZone);
 }
 
 function computeOffsetMs(epochMs: number, timeZone: string): number {
-  const p = partsInZone(epochMs, timeZone);
+  const p = readPartsInZone(epochMs, timeZone);
   const wallAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   return wallAsUtc - Math.floor(epochMs / 1000) * 1000;
+}
+
+export function partsInZone(epochMs: number, timeZone: string): ZonedParts {
+  if (!(epochMs >= OFFSET_CACHE_FROM_MS)) return readPartsInZone(epochMs, timeZone);
+  const wall = new Date(epochMs + zoneOffsetMs(epochMs, timeZone));
+  return {
+    year: wall.getUTCFullYear(),
+    month: wall.getUTCMonth() + 1,
+    day: wall.getUTCDate(),
+    hour: wall.getUTCHours(),
+    minute: wall.getUTCMinutes(),
+    second: wall.getUTCSeconds(),
+  };
 }
 
 export function parseDate(date: string): { year: number; month: number; day: number } {

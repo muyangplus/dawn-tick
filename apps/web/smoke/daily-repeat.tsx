@@ -1,5 +1,15 @@
 // 按日期重复的日程：新建、单次勾选、只跳过一次与撤销；用独立的库，不影响其他用例。
-import { addDays, createEvent, createSemester, dateWallClockToEpoch, formatDate, validatedStorage, weekStart, type EventRow } from '@dawn-tick/core';
+import {
+  addDays,
+  createEvent,
+  createSemester,
+  dateWallClockToEpoch,
+  formatDate,
+  MemoryStorage,
+  validatedStorage,
+  weekStart,
+  type EventRow,
+} from '@dawn-tick/core';
 import { App } from '../src/App.tsx';
 import { eventDeleteCopy } from '../src/copy/event-delete.ts';
 import { scheduleCopy } from '../src/copy/home-schedule.ts';
@@ -9,7 +19,7 @@ import { undoCopy } from '../src/copy/undo.ts';
 import { toast } from '../src/components/ui/toaster.tsx';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { setStorageOpenerForTests } from '../src/db/platform.ts';
-import { clickByText, flush, mount, openAddAction, setInputValue, USER_ID, waitFor } from './kit.tsx';
+import { clickByText, findLessonCard, flush, mount, openAddAction, setInputValue, tapLessonCard, USER_ID, waitFor } from './kit.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -37,7 +47,93 @@ function alternative(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-role="confirm-alternative"]');
 }
 
+/** 从课表格子打开的重复日程：删除时跳过的是点开的那一天，与之前在日程页看过哪天无关。 */
+async function timetableSkipCase(check: Check): Promise<void> {
+  const storage = validatedStorage(new MemoryStorage());
+  const today = formatDate(Date.now(), TIME_ZONE);
+  const viewed = addDays(today, 1);
+  const clicked = addDays(today, 3);
+  const until = addDays(today, 6);
+  const semester = await createSemester(storage, {
+    userId: USER_ID,
+    name: '课表重复学期',
+    startDate: weekStart(today),
+    totalWeeks: 4,
+    timeZone: TIME_ZONE,
+  });
+  const input = { userId: USER_ID, semesterId: String(semester['id']), type: 'todo', onDate: today, repeatFreq: 'day', repeatUntil: until } as const;
+  const shown = await createEvent(storage, {
+    ...input,
+    title: '课表晨读',
+    startAt: dateWallClockToEpoch(today, '08:00', TIME_ZONE),
+    showInTimetable: true,
+  });
+  await createEvent(storage, { ...input, title: '另一条重复', startAt: dateWallClockToEpoch(today, '12:00', TIME_ZONE) });
+
+  setStorageOpenerForTests(async () => storage);
+  const app = mount(<App />);
+  const column = (date: string): HTMLElement | null => app.container.querySelector<HTMLElement>(`[data-date="${date}"]`);
+  const inColumn = (date: string): boolean => {
+    const root = column(date);
+    return root !== null && findLessonCard(root, '课表晨读') !== null;
+  };
+  const shownDates = (): string[] => Array.from({ length: 7 }, (_, index) => addDays(today, index)).filter(inColumn);
+  const nav = (label: string): void => {
+    const bar = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
+    if (bar !== null) clickByText(bar, label);
+  };
+  try {
+    await waitFor(() => inColumn(clicked), 80);
+    nav('日程');
+    await waitFor(() => byLabel(scheduleCopy.viewDateLabel) !== null);
+    const viewDate = byLabel(scheduleCopy.viewDateLabel);
+    if (viewDate !== null) setInputValue(viewDate, viewed);
+    await flush(8);
+    [...app.container.querySelectorAll<HTMLElement>('[data-role="timeline-row"]')]
+      .find((item) => (item.textContent ?? '').includes('另一条重复'))
+      ?.querySelector<HTMLElement>('[data-role="timeline-event"]')
+      ?.click();
+    const opened = await waitFor(() => byLabel(todoFormCopy.deleteItemAria('另一条重复')) !== null);
+    const form = document.querySelector<HTMLElement>('[data-role="todo-form"]');
+    if (form !== null) clickByText(form, todoFormCopy.cancel);
+    const closed = await waitFor(() => document.querySelector('[data-role="todo-form"]') === null);
+    await flush(4);
+
+    nav('课表');
+    await waitFor(() => inColumn(clicked));
+    const target = column(clicked);
+    if (target !== null) await tapLessonCard(target, '课表晨读');
+    await waitFor(() => byLabel(todoFormCopy.deleteItemAria('课表晨读')) !== null);
+    byLabel(todoFormCopy.deleteItemAria('课表晨读'))?.click();
+    await waitFor(() => document.querySelector('[data-role="confirm-action"]') !== null);
+    const label = (alternative()?.textContent ?? '').trim();
+    check(
+      '先看过另一条重复日程，再从课表点开：「只跳过」是点开的那一天',
+      opened && closed && label === eventDeleteCopy.skipButton(clicked),
+      `另一条已打开=${opened} 已关闭=${closed} 按钮=${label || '(无)'} 应为=${clicked}`,
+    );
+
+    const before = shownDates();
+    alternative()?.click();
+    await waitFor(() => column(clicked) !== null && !inColumn(clicked), 80);
+    const row = await storage.collection<EventRow>('events').get(String(shown['id']));
+    const left = shownDates();
+    check(
+      '从课表跳过一次：只有点开的那天从课表上消失',
+      row?.skip_dates === clicked && before.includes(clicked) && left.join() === before.filter((date) => date !== clicked).join(),
+      `skip_dates=${row?.skip_dates || '(空)'} 还在=${left.join(',')}`,
+    );
+  } finally {
+    app.root.unmount();
+    app.container.remove();
+    setStorageOpenerForTests(null);
+    toast.dismiss();
+    await flush(4);
+  }
+}
+
 export async function runDailyRepeatCases(check: Check): Promise<void> {
+  await timetableSkipCase(check);
   const storage = validatedStorage(await openIndexedDbStorage(DB_NAME));
   const today = formatDate(Date.now(), TIME_ZONE);
   const tomorrow = addDays(today, 1);

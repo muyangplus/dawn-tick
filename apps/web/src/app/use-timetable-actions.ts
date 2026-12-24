@@ -134,6 +134,7 @@ export function useTimetableActions(input: {
     setTodoFormOpenState(open);
     if (!open) {
       setEditingEvent(null);
+      setEditingDate(null);
       setEventFormCourseId(null);
       setTodoFormText(null);
     }
@@ -184,6 +185,8 @@ export function useTimetableActions(input: {
         if (lab !== undefined) {
           logDebug('timetable', '打开实验详情', { id: lab.id });
           setEditingEvent(lab);
+          // 删除重复日程时可以只跳过点开的这一次
+          setEditingDate(lessonDateOf(cell));
           setTodoFormOpenState(true);
           return;
         }

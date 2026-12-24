@@ -218,6 +218,81 @@ async function settingsAndShortcutCases(check: Check): Promise<void> {
   }
 }
 
+const windowStartOf = (app: View): string => app.container.querySelector('[data-role="window-nav"]')?.getAttribute('data-window-start') ?? '(无)';
+
+/** ←/→ 与 T 只在课表页翻页；停在离开今天的一屏，按 T 也看得出有没有动。 */
+async function arrowKeyCases(check: Check): Promise<void> {
+  const app = await openApp(await newStorage({ course: true }));
+  const show = async (label: string): Promise<void> => {
+    clickByText(app.container, label);
+    await waitFor(() => currentNav(app) === label);
+    await flush(12);
+  };
+  try {
+    const home = windowStartOf(app);
+    await pressKey({ key: 'ArrowRight' });
+    const parked = windowStartOf(app);
+    for (const page of ['日程', '设置']) {
+      const after: string[] = [];
+      for (const key of ['ArrowRight', 'ArrowLeft', 't']) {
+        await show(page);
+        const reached = currentNav(app) === page;
+        await pressKey({ key });
+        await show('课表');
+        after.push(reached ? windowStartOf(app) : `没进${page}页`);
+      }
+      check(
+        `${page}页按 ←/→ 与 T：课表停在原来的一屏`,
+        parked > home && after.every((start) => start === parked),
+        `原来=${parked} 按 →/←/T 后=${after.join('/')}`,
+      );
+    }
+    await pressKey({ key: 'ArrowRight' });
+    const next = windowStartOf(app);
+    await pressKey({ key: 't' });
+    check('回到课表页按 → 仍翻一屏，按 T 回到今天', next > parked && windowStartOf(app) === home, `→ ${next}，T ${windowStartOf(app)}`);
+  } finally {
+    await closeApp(app);
+  }
+
+  const tabs = await openApp(await newStorage({ course: true }));
+  const tab = (label: string): HTMLElement | undefined =>
+    [...tabs.container.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => (item.textContent ?? '').trim() === label);
+  const selected = (): string => (tabs.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? '').trim();
+  const pressOn = async (label: string, key: string): Promise<boolean> => {
+    const target = tab(label);
+    target?.focus();
+    const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    target?.dispatchEvent(event);
+    await flush(12);
+    return event.defaultPrevented;
+  };
+  const { weekTab, dayTab } = appShellCopy.toolbar;
+  try {
+    const start = windowStartOf(tabs);
+    const usedRight = await pressOn(weekTab, 'ArrowRight');
+    const toDay = `${selected()} ${windowStartOf(tabs)}`;
+    const day = (tabs.container.querySelector('[data-role="day-date"]')?.textContent ?? '').trim();
+    check(
+      '焦点在「周」标签上按 →：切到日视图，课表不翻页',
+      usedRight && start !== '(无)' && toDay === `${dayTab} ${start}` && day !== '',
+      `已处理=${usedRight} ${toDay} 日期=${day}`,
+    );
+    const usedLeft = await pressOn(dayTab, 'ArrowLeft');
+    const toWeek = `${selected()} ${windowStartOf(tabs)}`;
+    clickTab(tabs.container, dayTab);
+    await flush(12);
+    const dayAfter = (tabs.container.querySelector('[data-role="day-date"]')?.textContent ?? '').trim();
+    check(
+      '焦点在「日」标签上按 ←：切回周视图，日期与课表都不翻',
+      usedLeft && toWeek === `${weekTab} ${start}` && dayAfter === day,
+      `已处理=${usedLeft} ${toWeek} 日期=${day}→${dayAfter}`,
+    );
+  } finally {
+    await closeApp(tabs);
+  }
+}
+
 async function resumeCase(check: Check): Promise<void> {
   const storage = await newStorage({ course: true });
   await storage.writeMeta(UPDATE_RESUME_META_KEY, JSON.stringify({ view: 'devices', at: Date.now() }));
@@ -636,6 +711,7 @@ async function scanCase(check: Check): Promise<void> {
 
 export async function runNavigationCases(check: Check): Promise<void> {
   await settingsAndShortcutCases(check);
+  await arrowKeyCases(check);
   await resumeCase(check);
   await importCases(check);
   await defaultDateCases(check);

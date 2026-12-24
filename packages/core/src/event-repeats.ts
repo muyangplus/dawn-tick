@@ -71,7 +71,11 @@ export function eventDateColumns(
 
 /** 重复条目落在 `date` 的这一次：日期与各时刻移到当天，完成状态取当周；id 不变。 */
 export function repeatOn(row: EventRow, date: string, semester: RepeatSemester | null | undefined, timeZone: string): EventRow {
-  return { ...row, ...eventDateColumns(row, date, timeZone), done: isDoneOn(row, date, semester) ? 1 : 0 };
+  return occurrenceOf(row, date, isDoneOn(row, date, semester), timeZone);
+}
+
+function occurrenceOf(row: EventRow, date: string, done: boolean, timeZone: string): EventRow {
+  return { ...row, ...eventDateColumns(row, date, timeZone), done: done ? 1 : 0 };
 }
 
 /** 把重复的条目展开成一次一行；其余原样返回。按周次重复的没有学期时算不出日期，也原样返回。 */
@@ -80,11 +84,15 @@ export function expandRepeats(
   semester: RepeatSemester | null | undefined,
   timeZone: string,
 ): EventRow[] {
-  return rows.flatMap((row) =>
-    isDateRepeat(row) || (isRepeating(row) && semester !== null && semester !== undefined)
-      ? expandEventDates(row, semester).map((date) => repeatOn(row, date, semester, timeZone))
-      : [row],
-  );
+  return rows.flatMap((row) => {
+    if (isDateRepeat(row)) {
+      // 每天重复可到七百多次：完成日期只拆一次
+      const done = row.done === 1 ? null : new Set(dateList(row.done_dates));
+      return expandEventDates(row, semester).map((date) => occurrenceOf(row, date, done === null || done.has(date), timeZone));
+    }
+    if (!isRepeating(row) || semester === null || semester === undefined) return [row];
+    return expandEventDates(row, semester).map((date) => repeatOn(row, date, semester, timeZone));
+  });
 }
 
 /**

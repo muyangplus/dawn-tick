@@ -379,6 +379,46 @@ test('存的内容坏了：整体不对时当作没有，个别不对时丢掉�
   assert.deepEqual((await read(JSON.stringify([{ ...good, entries }])))[0]?.entries, [entryOf()]);
 });
 
+// ---------- 重复读取 ----------
+
+test('原文没变时返回同一个对象，改动后返回新内容', async () => {
+  const storage = await storageWith(feedOf('a'));
+  const first = await readCalendarFeeds(storage);
+  assert.deepEqual(first, [feedOf('a')]);
+  assert.equal(await readCalendarFeeds(storage), first);
+
+  await storage.writeMeta(CALENDAR_FEEDS_META_KEY, JSON.stringify([feedOf('a'), feedOf('b')]));
+  const changed = await readCalendarFeeds(storage);
+  assert.deepEqual(changed.map((feed) => feed.id), ['a', 'b']);
+  assert.equal(await readCalendarFeeds(storage), changed);
+
+  await removeCalendarFeed(storage, 'a');
+  assert.deepEqual((await readCalendarFeeds(storage)).map((feed) => feed.id), ['b']);
+  assert.deepEqual(changed.map((feed) => feed.id), ['a', 'b'], '之前读到的不被改动');
+  assert.deepEqual(await readCalendarFeeds(new MemoryStorage()), [], '换到没有订阅的库不沿用');
+});
+
+test('读失败与坏 JSON 时返回空数组，恢复后能读到', async () => {
+  const good = JSON.stringify([feedOf('a')]);
+  let reply: () => Promise<string | undefined> = async () => good;
+  const storage = { readMeta: () => reply() };
+  const ids = async (): Promise<string[]> => (await readCalendarFeeds(storage)).map((feed) => feed.id);
+  const broken: Array<[label: string, reply: () => Promise<string | undefined>]> = [
+    ['读失败', async () => Promise.reject(new Error('磁盘忙'))],
+    ['坏 JSON', async () => good.slice(0, -1)],
+    ['结构不对', async () => '{}'],
+    ['没有内容', async () => undefined],
+  ];
+  assert.deepEqual(await ids(), ['a']);
+  for (const [label, fail] of broken) {
+    reply = fail;
+    // 连读两次：第二次也不能退回之前的内容
+    assert.deepEqual([await ids(), await ids()], [[], []], label);
+    reply = async () => good;
+    assert.deepEqual(await ids(), ['a'], `${label}后恢复`);
+  }
+});
+
 // ---------- 日志 ----------
 
 test('日志只记主机名，不含路径、查询串与账号', async () => {

@@ -13,6 +13,7 @@ import {
   repeatOn,
 } from '../src/event-repeats.ts';
 import { createEvent, restoreRemoved, setEventDone, setEventSkipped, setReminders, updateEvent, type RemovedRow } from '../src/mutations.ts';
+import { expandEventDates } from '../src/event-dates.ts';
 import { ValidationError } from '../src/validation.ts';
 import { dateWallClockToEpoch, formatDate, formatTime } from '../src/time.ts';
 import type { Storage } from '../src/storage.ts';
@@ -262,6 +263,34 @@ test('按日期重复的展开：没有学期也逐日期一行，时刻与完�
   ]);
   const hw = weekly({ semester_id: null });
   assert.deepEqual(expandRepeats([hw], null, TIME_ZONE), [hw], '按周次重复的没有学期时原样返回');
+});
+
+test('按日期重复的展开：每一次都与 repeatOn 逐条算出的一致', () => {
+  const { done_dates: _done, skip_dates: _skip, ...legacy } = daily();
+  // [说明, 条目, 各次的完成状态]
+  const cases: Array<[label: string, row: EventRow, done: number[]]> = [
+    ['都没完成', daily(), [0, 0, 0, 0]],
+    ['完成两次', daily({ done_dates: '2026-09-10,2026-09-13' }), [1, 0, 0, 1]],
+    ['跳过一次', daily({ done_dates: '2026-09-12', skip_dates: '2026-09-11' }), [0, 1, 0]],
+    ['跳过的那次也记着完成', daily({ done_dates: '2026-09-11,2026-09-12', skip_dates: '2026-09-11' }), [0, 1, 0]],
+    ['完成日期不在重复日期里', daily({ done_dates: '2026-09-09,2026-10-01' }), [0, 0, 0, 0]],
+    ['整条完成', daily({ done: 1 }), [1, 1, 1, 1]],
+    ['整条完成且有跳过与完成日期', daily({ done: 1, done_dates: '2026-09-10', skip_dates: '2026-09-12' }), [1, 1, 1]],
+    ['旧数据缺完成与跳过列', legacy, [0, 0, 0, 0]],
+    ['每周', daily({ repeat_freq: 'week', repeat_until: '2026-10-01', done_dates: '2026-09-17', skip_dates: '2026-09-24' }), [0, 1, 0]],
+    ['每月', daily({ repeat_freq: 'month', repeat_until: '2026-12-10', done_dates: '2026-10-10,2026-12-10', skip_dates: '2026-11-10' }), [0, 1, 1]],
+  ];
+  for (const zone of [TIME_ZONE, 'America/New_York']) {
+    for (const scope of [semester, null]) {
+      for (const [label, row, done] of cases) {
+        const rows = expandRepeats([row], scope, zone);
+        assert.deepEqual(rows.map((item) => item.done), done, label);
+        assert.deepEqual(rows, expandEventDates(row, scope).map((date) => repeatOn(row, date, scope, zone)), label);
+      }
+      const all = cases.map(([, row]) => row);
+      assert.deepEqual(expandRepeats(all, scope, zone), all.flatMap((row) => expandRepeats([row], scope, zone)), '一起展开时互不影响');
+    }
+  }
 });
 
 test('按日期重复：done 为 1 时每一次都算完成', () => {
