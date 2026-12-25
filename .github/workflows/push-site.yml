@@ -1,0 +1,42 @@
+name: 补推官网
+
+# 发版时没推成，或要把已发布的版本放上官网时手动运行
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布的标签，例如 v0.15.0
+        type: string
+        required: true
+
+concurrency:
+  group: push-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    name: 推到官网
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: 下载发布产物并推送
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DOWNLOADS_URL: ${{ secrets.DOWNLOADS_URL }}
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DOWNLOADS_URL" || -z "$DOWNLOADS_TOKEN" ]]; then
+            echo "未配置 DOWNLOADS_URL 或 DOWNLOADS_TOKEN" >&2
+            exit 1
+          fi
+          gh release download "$TAG" --dir out --pattern 'DawnTick-*' --pattern version.signed.json
+          channel=$(jq -r .payload out/version.signed.json | base64 -d | jq -r .channel)
+          python3 tools/release/push-site.py --to "$DOWNLOADS_URL" --channel "$channel" out/
