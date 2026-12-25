@@ -13,6 +13,7 @@ import {
 } from '../src/lib/assets-mirror.ts';
 import { planUpdateDownload } from '../src/lib/update-download.ts';
 import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
+import { updateTaskCopy } from '../src/copy/update-task.ts';
 
 const SHA = 'a'.repeat(64);
 
@@ -189,14 +190,26 @@ test('manifestFromAssetsVersion：Android 按设备 ABI 选包，android32 不�
   }
 });
 
-test('manifestFromAssetsVersion：老清单只有 android 时 v7 设备也退回 arm64 包', () => {
+test('manifestFromAssetsVersion：清单没有 android32 时 v7 设备不退回 arm64 包', () => {
   const files = versionJson().files as Record<string, unknown>;
   const withoutAndroid32 = { ...files };
   delete withoutAndroid32['android32'];
+  const read = () => manifestFromAssetsVersion(parseOk(versionJson({ files: withoutAndroid32 })), 'github');
   try {
     setAndroidAbiForTests('armeabi-v7a');
-    const manifest = manifestFromAssetsVersion(parseOk(versionJson({ files: withoutAndroid32 })), 'github');
-    assert.match(String(manifest.assets?.android?.url), /-android-arm64\.apk$/);
+    const v7 = read();
+    assert.equal(v7.assets?.android, undefined);
+    assert.match(String(v7.assets?.windows?.url), /-windows-x64-setup\.exe$/, '其它平台不受影响');
+    assert.deepEqual(planUpdateDownload(v7, 'android'), {
+      kind: 'unavailable',
+      reason: updateTaskCopy.android32Unsupported,
+      unsupported: true,
+    });
+
+    setAndroidAbiForTests('arm64-v8a');
+    const arm64 = read();
+    assert.match(String(arm64.assets?.android?.url), /-android-arm64\.apk$/);
+    assert.equal(planUpdateDownload(arm64, 'android').kind, 'download');
   } finally {
     setAndroidAbiForTests(null);
   }

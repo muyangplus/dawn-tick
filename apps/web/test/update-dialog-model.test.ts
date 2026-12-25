@@ -138,6 +138,20 @@ test('Web：有 web 包时直接下载，没有则刷新页面', () => {
 
 test('没有可安装资产：主按钮禁用并保留原因入口', () => {
   const view = describeUpdateDialog({ plan: { kind: 'unavailable', reason: '没有提供 Windows 安装包' }, task: null });
+  assert.equal(view.primaryKind, 'update');
   assert.equal(view.primaryDisabled, true);
   assert.equal(view.showBackground, false);
+});
+
+test('设备不再受支持：没有主按钮和后台下载，保留稍后与更多', () => {
+  const view = describeUpdateDialog({
+    plan: { kind: 'unavailable', reason: '新版本不再支持 32 位手机', unsupported: true },
+    task: null,
+  });
+  assert.equal(view.primaryKind, 'none');
+  assert.equal(view.showBackground, false);
+  assert.equal(view.showRetry, false);
+  assert.equal(view.showLater, true);
+  assert.equal(view.showMore, true);
+  assert.equal(view.statusText, '', '原因由正文提示承担');
 });

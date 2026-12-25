@@ -1,6 +1,7 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS } from '@dawn-tick/core';
+import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
 import { runAutoUpdate, type AutoUpdateInput } from '../src/lib/auto-update.ts';
 import { IGNORED_UPDATE_VERSION_META_KEY, STAGED_UPDATE_META_KEY } from '../src/lib/meta-keys.ts';
 import {
@@ -89,6 +90,23 @@ for (const [name, patch] of ANNOUNCE_ONLY) {
     assert.equal(updateTaskSnapshot().status, 'idle');
   });
 }
+
+test('32 位安卓遇到没有 32 位包的版本：只提示不下载', async () => {
+  const { android: _android, ...assets } = updateManifest('1.1.0').assets ?? {};
+  try {
+    setAndroidAbiForTests('armeabi-v7a');
+    const { outcome, announced, calls } = await run({
+      platform: 'android',
+      status: updateStatus('1.1.0', { manifest: { ...updateManifest('1.1.0'), assets } }),
+    });
+    assert.equal(outcome, 'available');
+    assert.deepEqual(announced, ['1.1.0']);
+    assert.deepEqual(calls.fetches, []);
+    assert.equal(updateTaskSnapshot().status, 'idle', '不留下失败任务');
+  } finally {
+    setAndroidAbiForTests(null);
+  }
+});
 
 test('没有新版本：不提示', async () => {
   const { outcome, announced } = await run({ status: updateStatus('1.0.0', { available: false }) });

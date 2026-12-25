@@ -41,7 +41,7 @@ function digest(text) {
   return createHash('sha256').update(text).digest('hex');
 }
 
-/** 造出 out/：五个产物（Android 两个 ABI）+ 派生的 `.sha256` 与校验清单（都应被清单排除）。 */
+/** 造出 out/：五个产物（含旧发布才有的 32 位包）+ 派生的 `.sha256` 与校验清单（都应被清单排除）。 */
 function seedProducts(dir, { omit = [] } = {}) {
   for (const key of PLATFORM_KEYS) {
     if (omit.includes(key)) continue;
@@ -130,14 +130,49 @@ test('缺任一平台产物时报可读错误，并列出缺哪个', () => {
   const dir = tempDir();
   try {
     seedProducts(dir, { omit: ['windowsPortable', 'android', 'android32', 'web'] });
-    assert.throws(() => readPlatformFiles(dir), /缺少发布产物：windowsPortable、android、android32、web/);
+    assert.throws(() => readPlatformFiles(dir), /缺少发布产物：windowsPortable、android、web（/);
     assert.throws(
       () => writeVersionJson({ outDir: dir, channel: CHANNEL, version: VERSION, tag: `v${VERSION}`, notes: '说明' }),
-      /缺少发布产物：windowsPortable、android、android32、web/,
+      /缺少发布产物：windowsPortable、android、web（/,
     );
-    // 只缺 v7 包也要报错：只发一个 ABI 会让 32 位设备更新不可用
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('必需的四个产物各缺一个都报错', () => {
+  for (const key of PLATFORM_KEYS.filter((item) => item !== 'android32')) {
+    const dir = tempDir();
+    try {
+      seedProducts(dir);
+      const files = readPlatformFiles(dir);
+      rmSync(join(dir, PRODUCTS[key]));
+      const pattern = new RegExp(`缺少发布产物：${key}(（|$)`);
+      assert.throws(() => readPlatformFiles(dir), pattern);
+      const base = { channel: CHANNEL, version: VERSION, tag: `v${VERSION}`, notes: '说明' };
+      assert.throws(() => buildVersionManifest({ ...base, files: { ...files, [key]: undefined } }), pattern);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('没有 32 位安装包：照常生成清单，files 不含 android32', () => {
+  const dir = tempDir();
+  try {
     seedProducts(dir, { omit: ['android32'] });
-    assert.throws(() => readPlatformFiles(dir), /缺少发布产物：android32/);
+    const manifest = writeVersionJson({
+      outDir: dir,
+      channel: CHANNEL,
+      version: VERSION,
+      tag: `v${VERSION}`,
+      notes: '说明',
+      releasedAt: 1_760_000_000_000,
+    });
+    assert.deepEqual(Object.keys(manifest.files), ['windowsSetup', 'windowsPortable', 'android', 'web']);
+    assert.equal(manifest.files.android.name, PRODUCTS.android);
+    assert.equal(manifest.artifacts.includes(PRODUCTS.android32), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, VERSION_JSON_FILE), 'utf8')), manifest);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

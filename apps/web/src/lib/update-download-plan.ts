@@ -1,6 +1,7 @@
 /** 自动更新的下载计划：渠道与平台 → 资产、文件名，以及 SHA256SUMS 校验。纯函数。 */
 import type { UpdateAsset, UpdateManifest } from '../update.ts';
 import type { UpdatePlatform } from './update-download-state.ts';
+import { preferredAndroidAbi } from './android-abi.ts';
 import { updateTaskCopy } from '../copy/update-task.ts';
 
 export interface UpdateDownloadTarget {
@@ -31,7 +32,8 @@ export interface UpdateDownloadTarget {
 export type UpdatePlan =
   | { kind: 'download'; target: UpdateDownloadTarget }
   | { kind: 'refresh' }
-  | { kind: 'unavailable'; reason: string };
+  /** `unsupported`：发布里没有这台设备能装的包，重试或去发布页都没有用 */
+  | { kind: 'unavailable'; reason: string; unsupported?: true };
 
 /** Windows 运行形态：便携版用 zip 覆盖 exe，安装版交给安装程序。 */
 export type WindowsInstallKind = 'portable' | 'installed';
@@ -85,6 +87,9 @@ export function planUpdateDownload(
   if (platform === 'android') {
     const asset: UpdateAsset | undefined = assets?.android;
     if (asset === undefined || asset.url === '') {
+      if (preferredAndroidAbi() === 'armeabi-v7a') {
+        return { kind: 'unavailable', reason: updateTaskCopy.android32Unsupported, unsupported: true };
+      }
       return { kind: 'unavailable', reason: updateTaskCopy.noAndroidPackage };
     }
     const fileName = installerFileName('android', asset.url, asset.name);

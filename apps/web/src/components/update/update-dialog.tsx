@@ -281,7 +281,7 @@ export function UpdateDialog({ info, onClose }: UpdateDialogProps) {
         )}
         {plan.kind === 'unavailable' && (
           <p className="text-xs text-muted" data-role="update-unavailable">
-            {updateDialogCopy.unavailable(plan.reason)}
+            {plan.unsupported === true ? plan.reason : updateDialogCopy.unavailable(plan.reason)}
           </p>
         )}
         {view.statusText !== '' && (

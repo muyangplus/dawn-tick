@@ -10,6 +10,7 @@
  * commit / releasedAt / files（各产物的名字、体积、SHA256）/ checksums。
  * Android 两个 ABI 包分别占 `android`（arm64-v8a）与 `android32`（armeabi-v7a）：
  * 旧客户端只认识 `android`，所以它永远拿到 arm64；新客户端按设备 ABI 二选一。
+ * 停发 32 位包后的清单没有 `android32`，解析仍要认它：已发布的旧清单不会改。
  * 客户端读的地址：
  *
  *   GitHub: https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/<branch>/version.json
@@ -203,12 +204,13 @@ function assetFor(file: VersionFile, fileUrl: FileUrlOf): UpdateAsset {
 /**
  * 按设备首选 ABI 选 Android 包：
  * - arm64-v8a → `android`（arm64 包；缺失时退回 `android32`，至少还有包可下）；
- * - armeabi-v7a → `android32`（v7 包；缺失时退回 `android`，老清单只有 `android`）。
+ * - armeabi-v7a → 只用 `android32`；停发 32 位包后的清单没有它，返回 undefined，
+ *   不退回 arm64 包（32 位设备装不上）。
  */
 function pickAndroidFile(files: VersionFiles): VersionFile | undefined {
   const arm64 = files.android;
   const v7 = files.android32;
-  return preferredAndroidAbi() === 'armeabi-v7a' ? (v7 ?? arm64) : (arm64 ?? v7);
+  return preferredAndroidAbi() === 'armeabi-v7a' ? v7 : (arm64 ?? v7);
 }
 
 /**

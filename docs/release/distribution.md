@@ -11,7 +11,6 @@
 | `…-windows-x64-setup.exe` | Windows 安装包 |
 | `…-windows-x64-portable.zip` | Windows 便携版 |
 | `…-android-arm64.apk` | 64 位 ARM 安装包 |
-| `…-android-arm32.apk` | 32 位 ARM 安装包 |
 | `…-web.zip` | Web 静态文件 |
 | `version.json` | 更新清单 |
 | `version.signed.json` | 更新清单加签名，经镜像取清单时使用 |
@@ -19,11 +18,11 @@
 
 - 文件名只用 ASCII，因为 GitHub 会去掉 Release 文件名中的中文。
 - 标签为 `vX.Y.Z-beta.<n>` 时，`<channel>` 写作 `beta.<n>`。
-- Android 没有通用包。应用从 0.6.12 起按设备选择安装包，更早版本的 32 位设备需要手动安装一次 arm32 包。
+- Android 没有通用包。0.15.0 是最后一个带 32 位安装包（`…-android-arm32.apk`）的版本，之后只发 arm64。
 
 ## 更新清单
 
-`version.json`（v2）包含渠道、版本、标签、提交、发布时间、发布说明，以及每个产物的文件名、大小与 SHA-256。`files.android` 是 arm64 包，`files.android32` 是 arm32 包。
+`version.json`（v2）包含渠道、版本、标签、提交、发布时间、发布说明，以及每个产物的文件名、大小与 SHA-256。`files.android` 是 arm64 包。0.15.0 及以前的清单还有 `files.android32`，是 arm32 包；已发布的清单不改。
 
 GitHub Release 与产物仓库使用同一份清单，由 `tools/release/version-json.mjs` 生成。
 
@@ -90,6 +89,8 @@ node tools/release/publish-assets.mjs --dry-run
 | Windows 安装版 | 以 `/P /UPDATE /R` 运行 NSIS 安装包并退出：只显示进度条，装完重新打开 |
 | Windows 便携版 | 退出后替换程序；失败时自动打开原版本 |
 | Android | 按设备 ABI 选择安装包，交给系统安装器 |
+
+32 位 Android 设备遇到没有 32 位包的版本时不下载，更新弹窗说明不再支持，不显示「立即更新」。0.15.0 及更早的应用没有这项判断，会下载 arm64 包，由系统安装器拒绝安装。
 
 两个构建的基础版本相同且都带构建时间时，按时间比较先后。没有构建时间的本地构建只比较基础版本。
 

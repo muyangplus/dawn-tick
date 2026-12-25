@@ -40,8 +40,7 @@ The app interface is currently in Chinese only. The English pages quote interfac
 |---|---|---|---|
 | Windows, installer | x64 | `windows-x64-setup.exe` | Run the installer |
 | Windows, portable | x64 | `windows-x64-portable.zip` | Extract to its own folder and run `DawnTick.exe` |
-| Android, most phones | 7.0 or later, 64-bit | `android-arm64.apk` | Open the file on your phone and install it |
-| Android, older devices | 7.0 or later, 32-bit | `android-arm32.apk` | Open the file on your phone and install it |
+| Android | 7.0 or later, 64-bit | `android-arm64.apk` | Open the file on your phone and install it |
 | Web | A browser | `web.zip` | Extract and host as a static site |
 
 Beta and dev builds are listed under [all releases](https://github.com/muyangplus/dawn-tick/releases) and install the same way. They are updated more often and may be unstable. For later updates, see [App and interface](docs/en/product/app.md#updates).

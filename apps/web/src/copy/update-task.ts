@@ -23,6 +23,7 @@ export const updateTaskCopy = {
 
   // 安装包选择（update-download-plan.ts）
   noAndroidPackage: '这次发布没有提供 Android 安装包',
+  android32Unsupported: '新版本不再支持 32 位手机，可继续使用当前版本',
   androidNotApk: '发布里的 Android 产物不是 APK',
   noWindowsPortable: '这次发布没有提供 Windows 便携包',
   noWindowsInstaller: '这次发布没有提供 Windows 安装包',
