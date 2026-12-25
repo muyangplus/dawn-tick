@@ -44,12 +44,13 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 | 2×2 | Exam countdown |
 | 4×2 | Today's timetable, with the current class marked |
 | 4×4 | Week overview, laid out by weekday and period, moving to the new week automatically after Sunday |
-| 4×3 | Upcoming homework and to-dos, adjustable in height |
+| 4×3 | Upcoming homework, to-dos and exams, adjustable in height |
 
 - The style can be soft cards, gradient glass or course color blocks, and follows the interface style by default. Colors follow the theme, and the background follows 「小组件背景」 (Widget background).
 - When today's timetable does not fit, finished classes are left out first. If it still does not fit, 「还有 N 节」 (N more classes) is shown.
 - The week overview shows only Monday to Friday when the weekend has no classes. In small cells, the course name comes first, and the location is added if there is room.
 - Items can be marked as done directly in the to-do widget, even while the app is closed. The mark is kept on the phone and written to your data the next time DawnTick opens. Until then, tap again to cancel it.
+- Exams in the to-do widget show the days left, cannot be marked as done, and disappear once they are over. By default they are mixed with to-dos by date; the nearest one can be pinned to the top instead, or exams can be hidden. When the widget is too narrow, only the days left are shown.
 - Between marking and writing, the item no longer reminds you, but the nightly preview may still list it.
 - Marking repeating homework affects only this week. Labs are not listed here.
 - The settings page can add each widget to the home screen, and distinguishes between added, cancelled, not supported by the launcher and component disabled.
