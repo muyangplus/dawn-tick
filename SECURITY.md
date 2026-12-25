@@ -9,7 +9,7 @@
 请不要公开提交 issue，改用以下任一方式：
 
 - 在仓库的 Security 页选择 Report a vulnerability；
-- 发邮件到 muyangplus@outlook.com。
+- 发邮件到 muyangplus@163.com。
 
 报告请包含受影响的版本、复现步骤、预期与实际结果。附上日志前，请自行确认其中没有个人信息。
 
