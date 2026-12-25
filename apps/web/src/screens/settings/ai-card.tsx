@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { probeAiClient, type AppSettings, type Storage } from '@dawn-tick/core';
 import { SettingsSection } from '../../components/settings-section.tsx';
 import { Button } from '../../components/ui/button.tsx';
-import { Combobox } from '../../components/ui/combobox.tsx';
 import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
@@ -14,10 +13,14 @@ import { uiCopy } from '../../copy/ui.ts';
 import { useAction } from '../../lib/action.ts';
 import { readAiKey, saveAiKey, type AiKeyInfo } from '../../lib/ai-key.ts';
 import { AI_PROVIDERS, originOf, providerOf } from '../../lib/ai-providers.ts';
-import { loadAiClient, loadAiModels } from '../../lib/ai.ts';
+import { forgetAiService, listAiServices, onAiKeyChange, switchAiService, type SavedAiService } from '../../lib/ai-services.ts';
+import { loadAiClient } from '../../lib/ai.ts';
 import { isWebApp } from '../../lib/capabilities.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { secretTail } from '../../lib/secret-tail.ts';
 import { useTextDraft } from '../../lib/use-text-draft.ts';
+import { logWarn } from '../../log.ts';
+import { AiModelField } from './ai-model-field.tsx';
 import { said } from './format.ts';
 
 export interface AiCardProps {
@@ -27,8 +30,8 @@ export interface AiCardProps {
 }
 
 const CUSTOM = 'custom';
-/** 模型候选最多列几项：有的服务一次返回几百个 */
-const MODEL_OPTION_LIMIT = 50;
+
+const hostOf = (origin: string): string => origin.replace(/^https?:\/\//, '');
 
 interface KeyView {
   text: string;
@@ -39,49 +42,47 @@ function keyStatus(info: AiKeyInfo | null, busy: boolean, saveError: string | nu
   if (busy) return { text: copy.keySaving, tone: 'muted' };
   if (saveError !== null) return { text: saveError, tone: 'danger' };
   if (info === null) return { text: copy.keyReading, tone: 'muted' };
-  const { secret, foreignOrigin } = info;
+  const { secret } = info;
+  const tail = secretTail(secret.password);
+  const withTail = (text: string): string => (tail === null ? text : copy.keyWithTail(text, tail));
   if (secret.state === 'error') return { text: copy.keyDecryptFailed, tone: 'danger' };
-  if (foreignOrigin !== null) return { text: copy.keyForeign(foreignOrigin), tone: needsKey ? 'danger' : 'muted' };
   if (secret.state === 'plaintext') {
-    return { text: secret.encryptionAvailable ? copy.keyEncryptFailed : copy.keyPlaintext, tone: 'danger' };
+    return { text: withTail(secret.encryptionAvailable ? copy.keyEncryptFailed : copy.keyPlaintext), tone: 'danger' };
   }
-  if (secret.state === 'encrypted' || secret.state === 'migrated') return { text: copy.keyEncrypted, tone: 'success' };
+  if (secret.state === 'encrypted' || secret.state === 'migrated') return { text: withTail(copy.keyEncrypted), tone: 'success' };
   if (!needsKey) return { text: copy.keyOptional, tone: 'muted' };
   return secret.encryptionAvailable ? { text: copy.keyEmpty, tone: 'muted' } : { text: copy.keyNoEncryption, tone: 'danger' };
 }
 
 function keyPlaceholder(info: AiKeyInfo | null): string {
   if (info === null) return '';
-  const { state } = info.secret;
-  if (state === 'error' || info.foreignOrigin !== null) return copy.keyPlaceholderReenter;
-  if (state === 'encrypted' || state === 'migrated') return copy.keyPlaceholderEncrypted;
-  if (state === 'plaintext') return copy.keyPlaceholderPlaintext;
+  const { state, password } = info.secret;
+  if (state === 'error') return copy.keyPlaceholderReenter;
+  if (state !== 'empty') {
+    const tail = secretTail(password);
+    return tail === null ? copy.keyPlaceholderSaved : copy.keyPlaceholderTail(tail);
+  }
   return copy.keyPlaceholder;
-}
-
-/** 输入的名称放在最前：列表里没有的模型也能直接用；没有输入时列出全部。 */
-function modelOptions(models: readonly string[], typed: string): string[] {
-  const query = typed.trim().toLowerCase();
-  if (query === '' || models.includes(typed.trim())) return models.slice(0, MODEL_OPTION_LIMIT);
-  return [typed.trim(), ...models.filter((model) => model.toLowerCase().includes(query)).slice(0, MODEL_OPTION_LIMIT)];
 }
 
 /**
  * 设置 → AI：服务商、接口地址、模型与密钥。
- * 密钥与 WebDAV 密码同一套加密存储：只写不回显，离开输入框才保存；清空输入框不会清除已保存的密钥。
+ * 每个服务的模型与密钥各存一份，换回来时直接可用。
+ * 密钥与 WebDAV 密码同一套加密存储：只显示末 4 位，离开输入框才保存；清空输入框不会清除已保存的密钥。
  */
 export function AiCard({ storage, settings, onPatch }: AiCardProps) {
   const action = useAction();
   const baseUrl = useTextDraft(settings.aiBaseUrl, (aiBaseUrl) => onPatch({ aiBaseUrl }));
   const model = useTextDraft(settings.aiModel, (aiModel) => onPatch({ aiModel }));
   const [status, setStatus] = useState<StatusMessage | null>(null);
-  const [models, setModels] = useState<{ origin: string; ids: string[] } | null>(null);
+  const [services, setServices] = useState<SavedAiService[]>([]);
   const [customPicked, setCustomPicked] = useState(false);
   const [keyInfo, setKeyInfo] = useState<AiKeyInfo | null>(null);
   const [keyDraft, setKeyDraft] = useState('');
   const [keyBusy, setKeyBusy] = useState(false);
   const [keySaveError, setKeySaveError] = useState<string | null>(null);
   const draftRef = useRef('');
+  const switchRef = useRef(0);
   const baseUrlRef = useRef<HTMLInputElement | null>(null);
 
   const provider = providerOf(baseUrl.input.value);
@@ -89,11 +90,19 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
 
   useEffect(() => {
     let alive = true;
-    void readAiKey(storage, settings.aiBaseUrl).then((info) => {
-      if (alive) setKeyInfo(info);
-    });
+    const read = async (): Promise<void> => {
+      const info = await readAiKey(storage, settings.aiBaseUrl);
+      // 在密钥之后读：旧版保存的密钥这时才归入服务
+      const saved = await listAiServices(storage).catch(() => []);
+      if (!alive) return;
+      setKeyInfo(info);
+      setServices(saved);
+    };
+    void read();
+    const off = onAiKeyChange(() => void read());
     return () => {
       alive = false;
+      off();
     };
   }, [storage, settings.aiBaseUrl]);
 
@@ -128,43 +137,104 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
     if (ok) await writeKey('', copy.keyClearWhat);
   }
 
-  function pickProvider(id: string): void {
-    setStatus(null);
-    const next = AI_PROVIDERS.find((item) => item.id === id);
-    setCustomPicked(next === undefined);
-    if (next === undefined) {
-      if (provider !== null) baseUrl.set('');
-      // 选单关闭后焦点会回到触发按钮，等它回去再移到地址框
-      setTimeout(() => baseUrlRef.current?.focus(), 0);
-    } else if (originOf(next.baseUrl) !== originOf(baseUrl.current())) {
-      baseUrl.set(next.baseUrl);
-      // 模型名称各家不同，换了服务就要重选
-      model.set('');
-    }
-    void baseUrl.commit().then(() => model.commit());
-  }
-
-  /** 先保存没离开输入框的改动，再跑一次可取消的请求；失败时写明原因。 */
-  async function request(label: string, what: string, next: string, task: (signal: AbortSignal) => Promise<string>): Promise<void> {
+  /** 换到另一个服务：先记下现在的，再填上那个服务上次的配置。 */
+  async function moveTo(url: string): Promise<void> {
+    const turn = ++switchRef.current;
+    const saved = await switchAiService(storage, {
+      from: { baseUrl: baseUrl.current(), model: model.current() },
+      to: url,
+      typed: false,
+    }).catch(switchFailed);
+    // 等待期间又换了一次，以后一次为准
+    if (turn !== switchRef.current) return;
+    baseUrl.set(saved?.baseUrl ?? url);
+    // 模型名称各家不同，没用过的服务要重选
+    model.set(saved?.model ?? '');
     await baseUrl.commit();
     await model.commit();
+  }
+
+  function switchFailed(cause: unknown): null {
+    logWarn('settings', '读取保存的 AI 服务失败', { message: errorMessage(cause) });
+    return null;
+  }
+
+  function pickProvider(id: string): void {
+    setStatus(null);
+    setCustomPicked(id === CUSTOM);
+    if (id === CUSTOM) {
+      void moveTo('');
+      // 选单关闭后焦点会回到触发按钮，等它回去再移到地址框
+      setTimeout(() => baseUrlRef.current?.focus(), 0);
+      return;
+    }
+    const next = AI_PROVIDERS.find((item) => item.id === id)?.baseUrl ?? services.find((item) => item.origin === id)?.baseUrl;
+    if (next !== undefined && originOf(next) !== originOf(baseUrl.current())) void moveTo(next);
+  }
+
+  /** 直接改地址也算换服务；新服务没有保存过模型时保留现在的。 */
+  async function commitBaseUrl(): Promise<void> {
+    const from = settings.aiBaseUrl;
+    const to = baseUrl.current();
+    await baseUrl.commit();
+    if (originOf(from) === originOf(to)) return;
+    const saved = await switchAiService(storage, { from: { baseUrl: from, model: model.current() }, to, typed: true }).catch(switchFailed);
+    if (saved === null || saved.model === '' || baseUrl.current() !== to) return;
+    model.set(saved.model);
+    await model.commit();
+  }
+
+  async function forgetService(): Promise<void> {
+    const url = baseUrl.current();
+    const ok = await confirmAction({
+      title: copy.serviceForgetTitle,
+      description: copy.serviceForgetDescription(hostOf(originOf(url))),
+      confirmLabel: copy.serviceForget,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await forgetAiService(storage, url);
+    } catch (cause: unknown) {
+      toast.error(fail(copy.serviceForgetWhat, errorMessage(cause), copy.retryLater));
+      return;
+    }
+    setStatus(null);
+    baseUrl.set('');
+    model.set('');
+    await baseUrl.commit();
+    await model.commit();
+  }
+
+  /** 先保存没离开输入框的改动；返回要请求的地址。 */
+  async function saveDrafts(): Promise<string> {
+    await commitBaseUrl();
+    await model.commit();
     await commitKey();
-    setStatus(said(label));
+    return baseUrl.current();
+  }
+
+  /** 跑一次可取消的测试请求；失败时写明原因。 */
+  async function test(): Promise<void> {
+    await saveDrafts();
+    setStatus(said(copy.testing));
     const failed = (reason: string): void => {
-      const message = fail(what, reason, next);
+      const message = fail(copy.testWhat, reason, copy.testNext);
       setStatus({ ...said(message), tone: 'danger' });
       toast.error(message);
     };
     const result = await action.run({
       scope: 'settings',
-      label,
+      label: copy.testing,
       fail: false,
       // 只读：Esc / 返回键可取消，请求一起中止
       cancellable: true,
       task: async (signal) => {
         try {
-          const done = await task(signal);
-          if (!signal.aborted) setStatus({ ...said(done), tone: 'success' });
+          const probe = await probeAiClient(await loadAiClient(storage), signal);
+          if (signal.aborted) return;
+          toast.success(copy.testOk);
+          setStatus({ ...said(copy.testDetail(probe.tools, probe.streaming)), tone: 'success' });
         } catch (cause: unknown) {
           if (!signal.aborted) failed(errorMessage(cause));
         }
@@ -175,27 +245,17 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
     else if (result.error !== null) failed(result.error);
   }
 
-  const test = (): Promise<void> =>
-    request(copy.testing, copy.testWhat, copy.testNext, async (signal) => {
-      const probe = await probeAiClient(await loadAiClient(storage), signal);
-      if (!signal.aborted) toast.success(copy.testOk);
-      return copy.testDetail(probe.tools, probe.streaming);
-    });
-
-  const readModels = (): Promise<void> =>
-    request(copy.modelsLoading, copy.modelsWhat, copy.modelsNext, async (signal) => {
-      const url = baseUrl.current();
-      const ids = await loadAiModels(storage, url, signal);
-      if (!signal.aborted) setModels({ origin: originOf(url), ids });
-      return ids.length === 0 ? copy.modelsEmpty : copy.modelsLoaded(ids.length);
-    });
-
   const keyView = keyStatus(keyInfo, keyBusy, keySaveError, needsKey);
   const hasBaseUrl = baseUrl.input.value.trim() !== '';
   const hasModel = model.input.value.trim() !== '';
-  // 换了服务后旧的模型列表不再适用
-  const modelIds = models !== null && models.origin === originOf(baseUrl.input.value) ? models.ids : [];
-  const providerLabel = provider?.label ?? (hasBaseUrl || customPicked ? copy.providerCustom : copy.providerPlaceholder);
+  const origin = originOf(baseUrl.input.value);
+  const customServices = services.filter((item) => providerOf(item.baseUrl) === null);
+  const savedCustom = customServices.find((item) => item.origin === origin);
+  const custom = hasBaseUrl || customPicked;
+  const providerValue = provider?.id ?? savedCustom?.origin ?? (custom ? CUSTOM : '');
+  const providerLabel = provider?.label ?? (savedCustom !== undefined ? hostOf(origin) : custom ? copy.providerCustom : copy.providerPlaceholder);
+  const savedNote = (saved: SavedAiService | undefined) =>
+    saved?.hasKey === true && <span className="ml-2 text-xs font-normal text-muted">{copy.providerKeySaved}</span>;
 
   return (
     <SettingsSection title={copy.serviceTitle} dataRole="ai-settings">
@@ -206,7 +266,7 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
         </p>
       )}
       <Field label={copy.providerLabel}>
-        <Select value={provider?.id ?? (hasBaseUrl || customPicked ? CUSTOM : '')} onValueChange={pickProvider}>
+        <Select value={providerValue} onValueChange={pickProvider}>
           <SelectTrigger aria-label={copy.providerLabel} data-role="ai-provider">
             <span>{providerLabel}</span>
           </SelectTrigger>
@@ -214,6 +274,13 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
             {AI_PROVIDERS.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.label}
+                {savedNote(services.find((saved) => saved.origin === originOf(item.baseUrl)))}
+              </SelectItem>
+            ))}
+            {customServices.map((item) => (
+              <SelectItem key={item.origin} value={item.origin}>
+                {hostOf(item.origin)}
+                {savedNote(item)}
               </SelectItem>
             ))}
             <SelectItem value={CUSTOM}>{copy.providerCustom}</SelectItem>
@@ -221,8 +288,13 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
         </Select>
       </Field>
       <Field label={copy.baseUrlLabel}>
-        <Input ref={baseUrlRef} data-role="ai-base-url" inputMode="url" {...baseUrl.input} placeholder={copy.baseUrlPlaceholder} />
+        <Input ref={baseUrlRef} data-role="ai-base-url" inputMode="url" {...baseUrl.input} onBlur={() => void commitBaseUrl()} placeholder={copy.baseUrlPlaceholder} />
       </Field>
+      {savedCustom !== undefined && (
+        <Button size="sm" variant="ghost" className="self-start" data-role="ai-service-forget" disabled={keyBusy} onClick={() => void forgetService()}>
+          {copy.serviceForget}
+        </Button>
+      )}
       <Field label={copy.keyLabel} hint={needsKey ? copy.keyHint : copy.keyHintOptional}>
         <Input
           data-role="ai-api-key"
@@ -251,33 +323,10 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
       >
         {keyView.text}
       </StatusLine>
-      <Field label={copy.modelLabel}>
-        {modelIds.length === 0 ? (
-          <Input data-role="ai-model" {...model.input} placeholder={copy.modelPlaceholder} />
-        ) : (
-          <Combobox
-            dataRole="ai-model"
-            items={modelOptions(modelIds, model.input.value)}
-            keyOf={(id) => id}
-            value={model.input.value}
-            onValueChange={model.set}
-            onSelect={(id) => {
-              model.set(id);
-              void model.commit();
-            }}
-            onBlur={() => void model.commit()}
-            renderItem={(id) => <span className="truncate">{modelIds.includes(id) ? id : copy.modelTyped(id)}</span>}
-            placeholder={copy.modelPlaceholder}
-            ariaLabel={copy.modelLabel}
-          />
-        )}
-      </Field>
+      <AiModelField storage={storage} model={model} baseUrl={baseUrl.input.value} prepare={saveDrafts} keyRevision={keyInfo?.usable} />
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" data-role="ai-test" loading={action.busy} disabled={!hasBaseUrl || !hasModel} onClick={() => void test()}>
           {copy.testButton}
-        </Button>
-        <Button size="sm" variant="secondary" data-role="ai-models" disabled={action.busy || !hasBaseUrl} onClick={() => void readModels()}>
-          {copy.modelsButton}
         </Button>
       </div>
       {status !== null && (

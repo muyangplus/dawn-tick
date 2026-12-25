@@ -50,6 +50,7 @@
 ## 密钥与隐私
 
 - 密钥与令牌的保存方式见[存储与同步](storage-and-sync.md#凭据)。
-- AI 密钥记录保存时的服务来源，接口地址换到其他来源后不再发送。
+- 地址、模型与密钥按服务来源（协议、域名与端口）各存一份，在 `app_meta` 的 `ai_services_v1`，读写见 `apps/web/src/lib/ai-services.ts` 与 `ai-key.ts`。密钥只发给它所属的来源。
+- 旧版的 `ai_api_key` 在首次读取时归入对应的服务。还没填地址时先填的密钥也暂存在这个键。
 - 助手不能读写密码与密钥，也不能修改接口地址、WebDAV 地址与账号、镜像地址和开机自启。名单是 `apps/web/src/assistant/actions-app.ts` 的 `AI_LOCKED_SETTINGS`。
 - 提示词、对话内容、调用参数与返回结果不写入日志。
