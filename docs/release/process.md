@@ -86,6 +86,7 @@ node tools/release/plan.mjs --ref=refs/heads/main --event=workflow_dispatch --ch
 3. **构建**：并行构建 Windows、Android 与 Web。
 4. **发布**：给更新清单签名，再创建或更新 GitHub Release。只有这一步有写权限，同一渠道排队执行。
 5. **同步产物仓库**：推送到 `dawn-tick-assets`，失败不影响 Release。
+6. **推到官网**：测试版与正式版推送到官网下载目录，失败不影响 Release。用「补推官网」重来，见[分发与更新](distribution.md#官网下载)。
 
 更新 `dev-latest` 时先上传新产物，再删除旧产物并移动标签。中途失败时，用户仍能下载上一版。
 
@@ -125,6 +126,7 @@ gh secret set UPDATE_SIGNING_KEY -R muyangplus/dawn-tick < keys/update-signing.p
 - 没有内置公钥时跳过签名。
 - 有公钥而缺少 `UPDATE_SIGNING_KEY`，或两者不配套时，所有渠道的发布都会中止。
 - 私钥不提交到仓库，请另行备份。遗失后，已安装的版本不再接受经镜像取得的新清单，改为直连更新。
+- 官网也用这把公钥验签。更换密钥之前先在官网更新公钥，否则官网停在旧版。
 - 更换密钥时，把旧私钥移走后重新生成。旧公钥留在列表中，直到不再需要验证旧密钥签名的清单。已安装的旧版本不认识新密钥，会改为直连。
 
 ## 仓库设置
@@ -141,3 +143,5 @@ gh secret set UPDATE_SIGNING_KEY -R muyangplus/dawn-tick < keys/update-signing.p
 | `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | Android 签名 |
 | `UPDATE_SIGNING_KEY` | 更新清单签名私钥（PEM） |
 | `ASSETS_TOKEN` | 推送 `dawn-tick-assets`，需要该仓库的内容写权限；未配置时跳过同步 |
+| `DOWNLOADS_URL` | 官网后台接口的网址。不公开，不要写进代码、文档或 PR |
+| `DOWNLOADS_TOKEN` | 推送到官网的凭据，未配置时跳过 |
