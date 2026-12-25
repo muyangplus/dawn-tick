@@ -115,4 +115,12 @@
 2. 在 `packages/core/package.json` 的 `exports` 登记。
 3. 加入两份迁移列表：Windows 在 `apps/desktop/src-tauri/src/lib.rs`，Web 与 Android 在 `apps/web/src/db/platform.ts` 的 `MIGRATIONS`。
 4. 更新 `tools/schema-check/validate_schema.py`。
-5. 运行[数据模型校验](../development/testing.md#单独运行)，并补充迁移测试。
+5. 按下面的写法检查 SQL，由 `packages/core/test/migrate-android.test.ts` 核对。
+6. 运行[数据模型校验](../development/testing.md#单独运行)，并补充迁移测试。
+
+Android 的 SQLite 插件按「分号加换行」切分语句，切错时整个迁移回滚，或漏执行后一条语句。迁移文件中不要出现：
+
+- 空语句，如连续两个分号；
+- 语句后跟同一行的注释，以半角分号结尾的注释行，或以注释结尾的文件；
+- 含 `--` 的字符串；
+- 含多条语句的触发器。
