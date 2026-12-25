@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronLeft, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import type { ConversationItem } from '../assistant/chat-store.ts';
 import { assistantPanelCopy as copy } from '../copy/assistant.ts';
 import { cn } from '../lib/cn.ts';
@@ -32,11 +32,7 @@ export function AssistantConversations({ items, activeId, onOpen, onRename, onRe
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-role="assistant-conversations">
-      <Button type="button" size="sm" variant="ghost" className="self-start" data-role="assistant-conversations-back" onClick={onClose}>
-        <ChevronLeft className="size-4" aria-hidden />
-        {copy.conversationsBack}
-      </Button>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-role="assistant-conversations">
       {items.length === 0 && <p className="text-sm text-muted">{copy.conversationsEmpty}</p>}
       <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain" aria-label={copy.conversations}>
         {items.map((item) => {

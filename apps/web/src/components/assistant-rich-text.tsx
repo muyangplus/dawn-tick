@@ -11,7 +11,7 @@ function Inlines({ inlines }: { inlines: readonly RichInline[] }) {
             {inline.text}
           </strong>
         ) : inline.kind === 'code' ? (
-          <code key={index} className="rounded bg-surface px-1 font-mono text-[0.9em]">
+          <code key={index} className="rounded bg-surface-muted px-1 font-mono text-[0.9em]">
             {inline.text}
           </code>
         ) : inline.kind === 'link' ? (
@@ -36,7 +36,7 @@ function Block({ block }: { block: RichBlock }) {
       );
     case 'code':
       return (
-        <pre className="overflow-x-auto rounded-md bg-surface p-2 font-mono text-xs" tabIndex={0}>
+        <pre className="overflow-x-auto rounded-md bg-surface-muted p-2 font-mono text-xs" tabIndex={0}>
           {block.text}
         </pre>
       );

@@ -46,7 +46,8 @@ import {
 import { useConversations, type Chat, type Conversations } from './use-conversations.ts';
 
 export interface AssistantDeps extends Omit<AssistantHostDeps, 'storage' | 'userId' | 'settings'> {
-  onOpenChange: (open: boolean) => void;
+  /** 助手要跳转页面或打开导入时先调用：全屏面板借此让出界面 */
+  onLeave: () => void;
   storage: Storage;
   userId: string;
   settings: AppSettings;
@@ -139,11 +140,11 @@ export function useAssistant(deps: AssistantDeps): Assistant {
       reloadSettings: () => latest.current.reloadSettings(),
       onDataChanged: () => latest.current.onDataChanged(),
       navigate: (target) => {
-        latest.current.onOpenChange(false);
+        latest.current.onLeave();
         latest.current.navigate(target);
       },
       openImport: (text) => {
-        latest.current.onOpenChange(false);
+        latest.current.onLeave();
         latest.current.openImport(text);
       },
     });

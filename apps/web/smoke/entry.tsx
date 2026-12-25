@@ -85,6 +85,7 @@ import { classSessionCopy } from '../src/copy/class-session.ts';
 import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload } from '../src/lib/plugins.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
+import { appShellCopy } from '../src/copy/app-shell.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
 import { loadConversation, loadIndex } from '../src/assistant/chat-store.ts';
 import { listSnapshots } from '../src/backup.ts';
@@ -1112,6 +1113,40 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '桌面侧栏有 AI 助手入口，点击打开助手',
     (sidebarEntry?.textContent ?? '').trim() === assistantPanelCopy.title && sidebarAssistant === 1,
     `${sidebarEntry?.textContent ?? '(无)'} 点击=${sidebarAssistant}`,
+  );
+  const sidebarView = (props: { assistantOpen?: boolean; tight?: boolean }): void =>
+    sidebar.root.render(
+      <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => {}} onShortcuts={() => {}} {...props} />,
+    );
+  const sidebarState = (): string => {
+    const entry = sidebar.container.querySelector<HTMLElement>('[data-role="open-assistant"]');
+    const toggle = sidebar.container.querySelector(
+      `button[aria-label="${appShellCopy.nav.collapseSidebar}"], button[aria-label="${appShellCopy.nav.expandSidebar}"]`,
+    );
+    const folded = (entry?.textContent ?? '').trim() === '' && entry?.getAttribute('aria-label') === appShellCopy.nav.assistant;
+    return `${folded ? '折叠' : '展开'}/${toggle === null ? '无按钮' : '有按钮'}/${entry?.getAttribute('aria-expanded') ?? '(无)'}`;
+  };
+  const storedFold = (): string | null => globalThis.localStorage.getItem('dt.settings.collapsed');
+  const foldBefore = storedFold();
+  const sidebarClosed = sidebarState();
+  sidebarView({ assistantOpen: true });
+  await flush(4);
+  const sidebarOpened = sidebarState();
+  check(
+    '侧栏助手入口的 aria-expanded 跟随面板开合',
+    sidebarClosed === '展开/有按钮/false' && sidebarOpened === '展开/有按钮/true',
+    `关=${sidebarClosed} 开=${sidebarOpened}`,
+  );
+  sidebarView({ assistantOpen: true, tight: true });
+  await flush(4);
+  const sidebarTight = sidebarState();
+  const foldTight = storedFold();
+  sidebarView({});
+  await flush(4);
+  check(
+    '侧栏空间不够时临时折叠并隐藏折叠按钮，不改本地记录，空间够了恢复展开',
+    sidebarTight === '折叠/无按钮/true' && sidebarState() === '展开/有按钮/false' && foldTight === foldBefore && storedFold() === foldBefore,
+    `临时=${sidebarTight} 恢复=${sidebarState()} 记录=${foldBefore ?? '(无)'} → ${storedFold() ?? '(无)'}`,
   );
   sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} onShortcuts={() => {}} />);
   await flush(4);

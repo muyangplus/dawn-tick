@@ -139,6 +139,11 @@
     --text-2xl--line-height: calc(40px * var(--dt-font-scale));
   }
 
+  /* 右侧停靠栏占去的宽度：底栏与悬浮按钮按它让位 */
+  :root {
+    --dt-dock: 0px;
+  }
+
   /* 视口高度交给外壳自己的 fixed inset-0，这里只保证根节点不撑出滚动条 */
   html,
   body,
@@ -595,6 +600,33 @@
 
   .dt-panel[data-state='closed'] {
     animation: dt-pop-out 120ms ease-in forwards;
+  }
+
+  @keyframes dt-screen-in {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes dt-screen-out {
+    to { opacity: 0; transform: translateY(24px); }
+  }
+
+  .dt-screen[data-state='open'] {
+    animation: dt-screen-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dt-screen[data-state='closed'] {
+    animation: dt-screen-out 140ms ease-in forwards;
+  }
+
+  .dt-docked {
+    --dt-dock: 22.5rem;
+  }
+
+  @media (min-width: 1440px) {
+    .dt-docked {
+      --dt-dock: 26rem;
+    }
   }
 
   /* 抽屉的滑入滑出由 vaul 提供，这里只缩短时长；:where 让停用规则仍能压过它 */

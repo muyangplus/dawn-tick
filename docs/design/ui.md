@@ -79,6 +79,8 @@
 | `tablet` | 768px 起 | 卡片可以并排 |
 | `desktop` | 1024px 起 | 主区与侧列并排 |
 
+AI 助手在 900px 及以上停靠在右侧，宽度取 `--dt-dock`，更窄时占满全屏。停靠时贴窗口右侧的固定元素按 `--dt-dock` 让位。1440px 以下临时折叠侧栏，课程详情改用覆盖层。
+
 外壳固定占满窗口，只有主区和对话框正文可以滚动。周视图在任何宽度下都不横向滚动。
 
 ### 导航
@@ -136,6 +138,10 @@ Esc 与 Android 返回键按以下顺序处理：
 |---|---|
 | `Button` | 按钮，`loading` 时自动禁用 |
 | `Field` | 带标签、提示与帮助的表单项 |
+| `NumberInput` | 数字框，可清空后重新输入，未填时离开恢复原值 |
+| `PasswordInput` | 密码与密钥，可点「眼睛」查看正在输入的内容 |
+| `SuggestInput` | 可直接输入，也可从用过的内容里选，如教师与地点 |
+| `Combobox` | 可搜索的下拉框 |
 | `HelpHint` | 「?」弹层，放较长的说明 |
 | `Dialog`、`Sheet` | 对话框与移动端底部面板 |
 | `ConfirmDialog` | 二次确认 |
@@ -143,6 +149,7 @@ Esc 与 Android 返回键按以下顺序处理：
 | `BusyOverlay` | 全屏等待蒙版 |
 | `EmptyState`、`InlineError`、`StatusLine` | 空状态、错误与状态提示 |
 
+- 选择起止节次使用 `apps/web/src/components/period-select.tsx` 的 `PeriodRangeFields`，选项带上课时间。
 - 焦点管理与读屏语义由 Radix 负责，不自行实现弹窗。
 - 图标来自 `lucide-react`。
 - 变体使用 `class-variance-authority`，合并类名使用 `lib/cn.ts`。
