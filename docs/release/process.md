@@ -56,10 +56,11 @@ pnpm version:check         # 检查是否一致
 
 ## 发版步骤
 
-1. 在 `dev` 上运行 `pnpm version:set <X.Y.Z>`。
-2. 把 `CHANGELOG.md` 的「未发布」改为 `## [X.Y.Z] - YYYY-MM-DD`，补上比较链接，并在上方保留空的「未发布」。
-3. 推送 `dev`，通过 PR 合入 `main`。
-4. 发布测试版：
+1. 把 `main` 用合并提交合回 `dev`。`main` 要求分支为最新，落后时发版 PR 不能合入。
+2. 在 `dev` 上运行 `pnpm version:set <X.Y.Z>`。
+3. 把 `CHANGELOG.md` 的「未发布」改为 `## [X.Y.Z] - YYYY-MM-DD`，补上比较链接，并在上方保留空的「未发布」。
+4. 推送 `dev`，通过 PR 合入 `main`。
+5. 发布测试版：
 
    ```bash
    git fetch origin main
@@ -67,9 +68,9 @@ pnpm version:check         # 检查是否一致
    git push origin vX.Y.Z
    ```
 
-5. 真机验收后，在 `main` 上手动运行 `publish.yml` 并选择 release，把同版本的测试版转为正式版。转正前 `main` 不要合入新改动。
+6. 真机验收后，在 `main` 上手动运行 `publish.yml` 并选择 release，把同版本的测试版转为正式版。转正前 `main` 不要合入新改动。
 
-不需要测试版时，跳过第 4 步，直接推送不带 `[prerelease]` 说明的标签。
+不需要测试版时，跳过第 5 步，直接推送不带 `[prerelease]` 说明的标签。
 
 标签中的版本必须与 `package.json` 一致，否则发布中止。发布前可以预览结果：
 

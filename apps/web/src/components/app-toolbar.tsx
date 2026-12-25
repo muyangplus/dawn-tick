@@ -49,6 +49,7 @@ export interface AppToolbarProps {
   onScan?: (() => void) | null;
   /** 手机上打开 AI 助手；桌面入口在侧栏。null 表示当前渠道不提供 */
   onAssistant?: (() => void) | null;
+  assistantOpen?: boolean;
   compact: boolean;
 }
 
@@ -76,12 +77,13 @@ export function AppToolbar({
   addActions,
   onScan = null,
   onAssistant = null,
+  assistantOpen = false,
   compact,
 }: AppToolbarProps) {
   const actions = (
     <div className={cn('ml-auto flex items-center', compact ? 'tablet:order-last' : 'gap-2')}>
       {compact && onAssistant !== null && (
-        <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.assistantAria} data-role="open-assistant" onClick={onAssistant}>
+        <Button variant="ghost" size="icon" aria-label={appShellCopy.toolbar.assistantAria} aria-expanded={assistantOpen} data-role="open-assistant" onClick={onAssistant}>
           <Sparkles className="size-4" aria-hidden />
         </Button>
       )}
