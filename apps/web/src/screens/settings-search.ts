@@ -96,7 +96,7 @@ function settingsIndex(): GroupIndex[] {
     ]),
     page('slots', [periodsCopy.durationLabel, periodsCopy.breakLabel, periodsCopy.presetLabel, schoolCopy.cardTitle]),
     page('widget', [
-      ...(hasMobileWidgets() ? [widgetCopy.mobileTitle, widgetCopy.styleLabel] : []),
+      ...(hasMobileWidgets() ? [widgetCopy.mobileTitle, widgetCopy.styleLabel, widgetCopy.todoExamsLabel] : []),
       ...(canUseWidget() ? [widgetCopy.floatingTitle, widgetCopy.variantLabel] : []),
       widgetCopy.backgroundLabel,
       widgetCopy.tomorrowLabel,
