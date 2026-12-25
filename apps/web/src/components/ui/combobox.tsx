@@ -77,7 +77,7 @@ export function Combobox<T>({
   };
 
   const shown = open && !(hideEmpty && items.length === 0);
-  // 弹窗里按 Esc 先收起列表
+  // 弹窗与安卓返回键先收起列表；页面上焦点在输入框时 Esc 不走返回栈，由 onKeyDown 处理
   useBackHandler(shown, () => setOpen(false));
 
   useEffect(() => {
@@ -156,6 +156,8 @@ export function Combobox<T>({
               setOpen(false);
               onEnter?.();
             }
+          } else if (event.key === 'Escape') {
+            setOpen(false);
           }
         }}
       />
