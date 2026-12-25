@@ -213,7 +213,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   /** 新安装默认不显示周末；存量用户显式存过的 0/1 优先 */
   hideWeekends: true,
   theme: 'system',
-  themePreset: 'vivid',
+  themePreset: 'fresh',
   uiStyle: 'soft',
   motion: 'system',
   fontSize: 'standard',

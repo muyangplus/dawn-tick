@@ -223,40 +223,40 @@ test('不显示周末时一周概览仍含补课的周末', () => {
 test('快照携带设计令牌语义色（含卡面底色与强调色）', () => {
   const snapshot = buildWidgetSnapshot(appData(), DEFAULT_SETTINGS, 1);
   assert.deepEqual(snapshot.colors, {
-    ink: PRESETS.vivid.light.text,
-    muted: PRESETS.vivid.light.muted,
-    surface: PRESETS.vivid.light.surface,
-    accent: PRESETS.vivid.light.primaryStrong,
-    danger: PRESETS.vivid.light.dangerStrong,
-    line: PRESETS.vivid.light.border,
-    outline: PRESETS.vivid.light.borderStrong,
-    selected: PRESETS.vivid.light.selected,
-    onSelected: ensureContrast(PRESETS.vivid.light.primaryStrong, PRESETS.vivid.light.selected),
-    surfaceFrom: PRESETS.vivid.light.surface,
-    surfaceTo: PRESETS.vivid.light.surface,
-    heroFrom: PRESETS.vivid.light.heroFrom,
-    heroTo: PRESETS.vivid.light.heroTo,
-    onHero: PRESETS.vivid.light.onHero,
-    row: PRESETS.vivid.light.bg,
-    dangerRow: '#FFE9EB',
-    onDangerRow: ensureContrast(PRESETS.vivid.light.dangerStrong, '#FFE9EB'),
+    ink: PRESETS.fresh.light.text,
+    muted: PRESETS.fresh.light.muted,
+    surface: PRESETS.fresh.light.surface,
+    accent: PRESETS.fresh.light.primaryStrong,
+    danger: PRESETS.fresh.light.dangerStrong,
+    line: PRESETS.fresh.light.border,
+    outline: PRESETS.fresh.light.borderStrong,
+    selected: PRESETS.fresh.light.selected,
+    onSelected: ensureContrast(PRESETS.fresh.light.primaryStrong, PRESETS.fresh.light.selected),
+    surfaceFrom: PRESETS.fresh.light.surface,
+    surfaceTo: PRESETS.fresh.light.surface,
+    heroFrom: PRESETS.fresh.light.heroFrom,
+    heroTo: PRESETS.fresh.light.heroTo,
+    onHero: PRESETS.fresh.light.onHero,
+    row: PRESETS.fresh.light.bg,
+    dangerRow: '#FDEBEB',
+    onDangerRow: ensureContrast(PRESETS.fresh.light.dangerStrong, '#FDEBEB'),
   });
 });
 
 test('深色底取暗色令牌、浅色底取亮色令牌', () => {
   const dark = buildWidgetSnapshot(appData(), { ...DEFAULT_SETTINGS, widgetBackground: 'dark' }, 1);
-  assert.equal(dark.colors?.ink, PRESETS.vivid.dark.text);
-  assert.equal(dark.colors?.muted, PRESETS.vivid.dark.muted);
-  assert.equal(dark.colors?.surface, PRESETS.vivid.dark.surface);
-  assert.equal(dark.colors?.accent, PRESETS.vivid.dark.primaryStrong);
+  assert.equal(dark.colors?.ink, PRESETS.fresh.dark.text);
+  assert.equal(dark.colors?.muted, PRESETS.fresh.dark.muted);
+  assert.equal(dark.colors?.surface, PRESETS.fresh.dark.surface);
+  assert.equal(dark.colors?.accent, PRESETS.fresh.dark.primaryStrong);
 
   const light = buildWidgetSnapshot(
     appData(),
     { ...DEFAULT_SETTINGS, widgetBackground: 'light', theme: 'dark' },
     1,
   );
-  assert.equal(light.colors?.ink, PRESETS.vivid.light.text);
-  assert.equal(light.colors?.surface, PRESETS.vivid.light.surface);
+  assert.equal(light.colors?.ink, PRESETS.fresh.light.text);
+  assert.equal(light.colors?.surface, PRESETS.fresh.light.surface);
 });
 
 test('透明底与主题预设都会影响快照配色', () => {
@@ -265,11 +265,11 @@ test('透明底与主题预设都会影响快照配色', () => {
     { ...DEFAULT_SETTINGS, widgetBackground: 'transparent', theme: 'dark' },
     1,
   );
-  assert.equal(transparent.colors?.ink, PRESETS.vivid.dark.text);
+  assert.equal(transparent.colors?.ink, PRESETS.fresh.dark.text);
   // 透明底只在预设 surface 上降低不透明度，色相仍随主题
   assert.equal(
     transparent.colors?.surface,
-    withAlpha(PRESETS.vivid.dark.surface, WIDGET_TRANSPARENT_ALPHA),
+    withAlpha(PRESETS.fresh.dark.surface, WIDGET_TRANSPARENT_ALPHA),
   );
 
   const mono = buildWidgetSnapshot(appData(), { ...DEFAULT_SETTINGS, themePreset: 'mono' }, 1);
@@ -376,7 +376,7 @@ test('透明背景在三种样式下都用同一个不透明度', () => {
   for (const theme of MODES) {
     for (const widgetStyle of STYLES) {
       const { surface } = buildWidgetColors(settingsOf({ widgetBackground: 'transparent', theme, widgetStyle }));
-      assert.equal(surface, withAlpha(PRESETS.vivid[theme].surface, WIDGET_TRANSPARENT_ALPHA), `${theme} ${widgetStyle}`);
+      assert.equal(surface, withAlpha(PRESETS.fresh[theme].surface, WIDGET_TRANSPARENT_ALPHA), `${theme} ${widgetStyle}`);
     }
   }
 });
@@ -387,7 +387,7 @@ test('课程的三种颜色：色条用原色，浅色块随深浅变化，今�
   assert.equal(light.tint, '#E3EDFF');
   assert.equal(light.solid, ensureContrast('#4F8DFD', '#FFFFFF'));
   const dark = widgetCourseColors('#4F8DFD', settingsOf({ widgetBackground: 'dark' }));
-  assert.equal(dark.tint, mix(PRESETS.vivid.dark.surface, '#4F8DFD', 0.3));
+  assert.equal(dark.tint, mix(PRESETS.fresh.dark.surface, '#4F8DFD', 0.3));
   assert.equal(dark.solid, light.solid);
 
   const data = appData({

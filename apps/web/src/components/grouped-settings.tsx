@@ -28,7 +28,7 @@ export const GroupVisibleContext = createContext(true);
 export interface SettingsGroup {
   id: string;
   title: string;
-  /** 清单里的一行摘要，例如「青春活力 · 跟随系统」 */
+  /** 清单里的一行摘要，例如「清爽学院 · 跟随系统」 */
   summary: string;
   icon?: LucideIcon;
   /** 有值时显示圆点，内容供读屏朗读 */

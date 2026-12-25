@@ -76,7 +76,7 @@ The image is from the 0.15.0 beta.
 
 ## Appearance
 
-- Four color schemes, with light, dark and follow-system modes.
+- Four color schemes, 「清爽学院」 (Fresh, blue) by default, with light, dark and follow-system modes.
 - Widget backgrounds can be light, dark or transparent. The setting applies to both the floating window and Android widgets.
 - The interface style can be soft cards (default) or gradient glass, combined with any color scheme and mode. It affects the main window and Android widgets whose style is set to follow it, not the floating window or exported images.
 - Text size can be standard, larger or extra large. It enlarges only text in the main window, and timetable rows grow with it. The floating window and Android widgets stay the same.

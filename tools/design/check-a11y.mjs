@@ -103,12 +103,12 @@ function toPx(value) {
 
 const normalizeColor = (value) => String(value).toLowerCase().replace(/\s+/g, '');
 
-/** `:root` 的默认颜色供 applyTheme 运行前使用，应等于「青春活力 + 浅色 + soft」。 */
+/** `:root` 的默认颜色供 applyTheme 运行前使用，应等于「清爽学院 + 浅色 + soft」。 */
 export function checkRootColors(stylesSource = readFileSync(STYLES_PATH, 'utf8')) {
   const root = cssBlock(stylesSource, '  :root {');
-  const variables = cssVariables('vivid', 'light', 'soft');
+  const variables = cssVariables('fresh', 'light', 'soft');
   const kebab = (key) => key.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
-  const required = Object.keys(resolveTokens('vivid', 'light', 'soft')).map((key) => `--dt-${kebab(key)}`);
+  const required = Object.keys(resolveTokens('fresh', 'light', 'soft')).map((key) => `--dt-${kebab(key)}`);
   const courses = Object.keys(root).filter((name) => name.startsWith('--dt-course-'));
   return [...required, ...courses]
     .filter((name) => root[name] === undefined || normalizeColor(root[name]) !== normalizeColor(variables[name]))
