@@ -38,8 +38,7 @@
 |---|---|---|---|
 | Windows，安装版 | x64 | `windows-x64-setup.exe` | 运行安装程序 |
 | Windows，便携版 | x64 | `windows-x64-portable.zip` | 解压到单独的文件夹，运行 `DawnTick.exe` |
-| Android，多数手机 | 7.0 及以上，64 位 | `android-arm64.apk` | 在手机上打开文件并安装 |
-| Android，旧设备 | 7.0 及以上，32 位 | `android-arm32.apk` | 在手机上打开文件并安装 |
+| Android | 7.0 及以上，64 位 | `android-arm64.apk` | 在手机上打开文件并安装 |
 | Web | 浏览器 | `web.zip` | 解压后部署为静态站点 |
 
 测试版与开发版在[全部发布](https://github.com/muyangplus/dawn-tick/releases)中，安装方法相同，更新更频繁，可能不稳定。后续更新见[应用与界面](docs/product/app.md#更新)。
