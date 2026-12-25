@@ -14,6 +14,7 @@ import { useAction } from '../../lib/action.ts';
 import { canRunLocalMcp, isWebApp } from '../../lib/capabilities.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { toast } from '../../components/ui/toaster.tsx';
+import { secretHint } from '../../mcp/secret-hint.ts';
 import { refreshServer, removeServer, saveServer, setServerEnabled } from '../../mcp/save-server.ts';
 import { EMPTY_SERVER_FORM, formOf, targetChanged, type ServerForm } from '../../mcp/server-form.ts';
 import { loadServers, patchTool, updateServers, type McpServer, type McpServerKind } from '../../mcp/servers.ts';
@@ -24,6 +25,9 @@ export function McpBlock({ storage }: { storage: Storage }) {
   const [servers, setServers] = useState<McpServer[]>([]);
   /** 打开的表单：'new' 为添加，其余为正在修改的服务 */
   const [editing, setEditing] = useState<McpServer | 'new' | null>(null);
+
+  /** 各服务已保存机密的辨认字样 */
+  const [hints, setHints] = useState<ReadonlyMap<string, string>>(new Map());
 
   const reload = useCallback(async () => setServers(await loadServers(storage)), [storage]);
 
@@ -36,6 +40,16 @@ export function McpBlock({ storage }: { storage: Storage }) {
       alive = false;
     };
   }, [storage]);
+
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(servers.map(async (server) => [server.id, await secretHint(server)] as const)).then((pairs) => {
+      if (alive) setHints(new Map(pairs.flatMap(([id, hint]) => (hint === null ? [] : [[id, hint] as const]))));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [servers]);
 
   /** 改配置：失败时提示，界面始终以存储为准。 */
   async function change(task: () => Promise<unknown>, what: string = copy.updateWhat): Promise<void> {
@@ -88,6 +102,11 @@ export function McpBlock({ storage }: { storage: Storage }) {
               <span className="break-all text-xs text-muted">
                 {server.kind === 'http' ? server.url : [server.program, ...server.args].join(' ')}
               </span>
+              {hints.has(server.id) && (
+                <span className="break-all text-xs text-muted" data-role="mcp-secret-hint">
+                  {hints.get(server.id)}
+                </span>
+              )}
             </div>
             <Switch
               checked={server.enabled}
@@ -155,6 +174,7 @@ export function McpBlock({ storage }: { storage: Storage }) {
           key={editing === 'new' ? 'new' : editing.id}
           storage={storage}
           server={editing === 'new' ? null : editing}
+          savedHint={editing === 'new' ? null : (hints.get(editing.id) ?? null)}
           onClose={() => setEditing(null)}
           onSaved={(saved) => {
             setEditing(null);
@@ -170,11 +190,13 @@ export function McpBlock({ storage }: { storage: Storage }) {
 interface ServerDialogProps {
   storage: Storage;
   server: McpServer | null;
+  /** 已保存机密的辨认字样 */
+  savedHint: string | null;
   onClose: () => void;
   onSaved: (server: McpServer) => void;
 }
 
-function ServerDialog({ storage, server, onClose, onSaved }: ServerDialogProps) {
+function ServerDialog({ storage, server, savedHint, onClose, onSaved }: ServerDialogProps) {
   const action = useAction();
   const [form, setForm] = useState<ServerForm>(() => (server === null ? EMPTY_SERVER_FORM : formOf(server)));
   const [error, setError] = useState<string | null>(null);
@@ -257,6 +279,11 @@ function ServerDialog({ storage, server, onClose, onSaved }: ServerDialogProps) 
             />
           </Field>
         </>
+      )}
+      {hasSecret && savedHint !== null && (
+        <span className="break-all text-xs text-muted" data-role="mcp-secret-saved">
+          {savedHint}
+        </span>
       )}
       {hasSecret && (
         <label className="flex min-h-tap items-center gap-3 text-sm text-ink">

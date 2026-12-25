@@ -24,6 +24,7 @@ import {
   saveWebdavPassword,
   type WebdavPasswordInfo,
 } from '../../lib/credentials.ts';
+import { secretTail } from '../../lib/secret-tail.ts';
 import { fail } from '../../copy/common.ts';
 import { toast } from '../../components/ui/toaster.tsx';
 import { uiCopy } from '../../copy/ui.ts';
@@ -53,15 +54,20 @@ function passwordStatus(
   if (info === null) return { text: copy.passwordReading, tone: 'muted' };
   if (info.state === 'error') return { text: info.message ?? copy.passwordDecryptFailed, tone: 'danger' };
   if (info.state === 'plaintext') return { text: info.message ?? ENCRYPTION_UNAVAILABLE_TEXT, tone: 'danger' };
-  if (info.state === 'encrypted' || info.state === 'migrated') return { text: copy.passwordEncrypted, tone: 'success' };
+  if (info.state === 'encrypted' || info.state === 'migrated') {
+    const tail = secretTail(info.password);
+    return { text: tail === null ? copy.passwordEncrypted : copy.passwordEncryptedTail(tail), tone: 'success' };
+  }
   return info.encryptionAvailable
     ? { text: copy.passwordEmpty, tone: 'muted' }
     : { text: copy.passwordNoEncryption, tone: 'danger' };
 }
 
-/** 密码框只写不回显：占位文案说明当前存储状态，真正的值从不回填。 */
+/** 密码框只写不回显：占位文案说明当前存储状态，较长的密码带上末 4 位供辨认。 */
 function passwordPlaceholder(info: WebdavPasswordInfo | null): string {
   if (info === null) return '';
+  const tail = secretTail(info.password);
+  if (tail !== null) return copy.passwordPlaceholderTail(tail);
   if (info.state === 'encrypted' || info.state === 'migrated') return copy.passwordPlaceholderEncrypted;
   if (info.state === 'error') return copy.passwordPlaceholderReenter;
   if (info.state === 'plaintext') return copy.passwordPlaceholderPlaintext;
@@ -72,7 +78,7 @@ function passwordPlaceholder(info: WebdavPasswordInfo | null): string {
  * WebDAV 块：地址账号、自动同步开关、测试连接 / 上传 / 下载。
  *
  * 下载会改动本机数据，因此先让用户选方式；整库恢复登记待重启，合并与只应用设置则热加载。
- * 密码框只写：输入后离开输入框（或回车）才加密保存，存储值不回显，只显示「已加密保存」。
+ * 密码框只写：输入后离开输入框（或回车）才加密保存，存储值不回显，只显示「已加密保存」与末 4 位。
  */
 export function WebdavBlock({
   storage,
