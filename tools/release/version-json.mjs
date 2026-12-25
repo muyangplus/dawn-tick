@@ -8,8 +8,8 @@ import { readChangelog, releaseHistory } from './changelog.mjs';
  *
  * v2 字段：沿用旧字段（channel / version / tag / notes / artifacts），新增
  * schema=2、commit / releasedAt、files（各产物名字 / 体积 / SHA256）与
- * checksums、history（往期版本说明）。Android 从 0.6.12 起按 ABI 拆成两个 APK：`android` 是 arm64-v8a
- * （旧客户端仍读这个键，永远拿到 arm64 包），`android32` 是 armeabi-v7a。
+ * checksums、history（往期版本说明）。`android` 是 arm64-v8a 包；`android32` 是 armeabi-v7a 包，
+ * 已停发，只有旧发布带它，产物里有才写进清单。
  * GitHub Release 与独立 assets 仓库放同一份，客户端只维护一份清单。
  */
 export const VERSION_JSON_FILE = 'version.json';
@@ -29,6 +29,13 @@ export const PLATFORM_SUFFIXES = {
 };
 
 export const PLATFORM_KEYS = Object.keys(PLATFORM_SUFFIXES);
+/** 可以缺的产物：32 位安装包已停发，旧发布仍带。 */
+export const OPTIONAL_PLATFORM_KEYS = ['android32'];
+
+/** 必需产物里缺了哪些；`has` 判断某个平台键是否存在。 */
+export function missingPlatformKeys(has) {
+  return PLATFORM_KEYS.filter((key) => !OPTIONAL_PLATFORM_KEYS.includes(key) && !has(key));
+}
 
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 
@@ -55,7 +62,7 @@ export function listArtifacts(outDir) {
     .sort();
 }
 
-/** 从目录里按后缀挑出各产物文件名（Android 两个 ABI 各一个）；缺的键为 null。 */
+/** 从目录里按后缀挑出各产物文件名；缺的键为 null。 */
 export function collectPlatformFileNames(outDir) {
   const names = readdirSync(outDir, { withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -70,19 +77,20 @@ export function collectPlatformFileNames(outDir) {
 
 /**
  * 读 out/ 里各平台产物的名字、体积与 SHA256。
- * 缺任一产物都报错：半套产物发出去，该平台的更新会直接不可用。
+ * 缺任一必需产物都报错：半套产物发出去，该平台的更新会直接不可用。
  */
 export function readPlatformFiles(outDir) {
   const names = collectPlatformFileNames(outDir);
-  const missing = PLATFORM_KEYS.filter((key) => names[key] === null);
+  const missing = missingPlatformKeys((key) => names[key] !== null);
   if (missing.length > 0) {
     throw new Error(
-      `缺少发布产物：${missing.join('、')}（${outDir} 里需要五个产物：Windows 安装包 / 便携包、Android arm64-v8a / armeabi-v7a、Web 包）`,
+      `缺少发布产物：${missing.join('、')}（${outDir} 里需要四个产物：Windows 安装包 / 便携包、Android arm64-v8a、Web 包）`,
     );
   }
   const files = {};
   for (const key of PLATFORM_KEYS) {
     const name = names[key];
+    if (name === null) continue;
     const path = join(outDir, name);
     files[key] = { name, size: statSync(path).size, sha256: sha256File(path) };
   }
@@ -108,9 +116,8 @@ function checkFileEntry(key, value) {
 /**
  * 生成 v2 清单：旧字段原样保留，新增 schema / files / checksums。
  *
- * `files` 由 `readPlatformFiles(outDir)` 或调用方按同一结构提供；五个产物缺一
- * 不可（`android` 固定是 arm64-v8a，`android32` 是 armeabi-v7a）。`commit` 有值时
- * 按 7 位短哈希写入（与旧 mirror.json 同一口径）。
+ * `files` 由 `readPlatformFiles(outDir)` 或调用方按同一结构提供；除 `android32` 外
+ * 缺一不可。`commit` 有值时按 7 位短哈希写入（与旧 mirror.json 同一口径）。
  */
 export function buildVersionManifest({
   channel,
@@ -130,11 +137,12 @@ export function buildVersionManifest({
   if (typeof releasedAt !== 'number' || !Number.isFinite(releasedAt) || releasedAt <= 0) {
     throw new Error('releasedAt 不是有效毫秒时间戳');
   }
-  if (typeof files !== 'object' || files === null) throw new Error('缺少 files（五个产物，含两个 Android ABI 包）');
-  const missing = PLATFORM_KEYS.filter((key) => files[key] === undefined || files[key] === null);
+  if (typeof files !== 'object' || files === null) throw new Error('缺少 files');
+  const present = (key) => files[key] !== undefined && files[key] !== null;
+  const missing = missingPlatformKeys(present);
   if (missing.length > 0) throw new Error(`缺少发布产物：${missing.join('、')}`);
   const platformFiles = {};
-  for (const key of PLATFORM_KEYS) platformFiles[key] = checkFileEntry(key, files[key]);
+  for (const key of PLATFORM_KEYS.filter(present)) platformFiles[key] = checkFileEntry(key, files[key]);
 
   const names = [...new Set(artifacts.map((name) => String(name).trim()))]
     .filter((name) => name.length > 0)
@@ -196,6 +204,6 @@ if (invokedDirectly) {
     releasedAt,
   });
   process.stdout.write(
-    `写入 ${join(outDir, VERSION_JSON_FILE)}（v2，${manifest.artifacts.length} 个产物，${PLATFORM_KEYS.length} 个平台文件）\n`,
+    `写入 ${join(outDir, VERSION_JSON_FILE)}（v2，${manifest.artifacts.length} 个产物，${Object.keys(manifest.files).length} 个平台文件）\n`,
   );
 }
