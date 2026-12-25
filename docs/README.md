@@ -44,7 +44,7 @@
 |---|---|
 | [发布流程](release/process.md) | 渠道、版本号、发版步骤与密钥 |
 | [分发与更新](release/distribution.md) | 产物、下载源与应用更新 |
-| [截图](screenshots/README.md) | 官网与介绍页使用的应用截图 |
+| [截图](images/README.md) | 官网与介绍页使用的应用截图 |
 
 ## 契约与工具文档
 
