@@ -67,3 +67,5 @@
 ## 许可证
 
 [Apache-2.0](LICENSE)。依赖的许可证见[第三方许可证](THIRD-PARTY-LICENSES.md)。
+
+用着顺手的话，欢迎点个 Star。
