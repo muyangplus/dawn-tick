@@ -1,7 +1,15 @@
-import { addDays, dateWallClockToEpoch, weekOfDate, weekStart, type AppSettings, type Storage } from '@dawn-tick/core';
-import type { AppData } from './data.ts';
-import { parseHex } from './design/contrast.ts';
-import { resolveTokens } from './design/tokens.ts';
+import {
+  addDays,
+  dateWallClockToEpoch,
+  weekOfDate,
+  weekStart,
+  type AppSettings,
+  type Storage,
+  type WidgetStyle,
+} from '@dawn-tick/core';
+import type { AppData, LessonCell } from './data.ts';
+import { ensureContrast, mix, parseHex } from './design/contrast.ts';
+import { resolveTokens, type ColorTokens } from './design/tokens.ts';
 import { writeMetaJson } from './lib/meta.ts';
 import { WIDGET_SNAPSHOT_META_KEY } from './lib/meta-keys.ts';
 import { isDesktopApp } from './lib/capabilities.ts';
@@ -21,12 +29,39 @@ export interface WidgetColors {
   ink: string;
   /** 次要文字色，对应 `ColorTokens.muted`。 */
   muted: string;
-  /** 卡面底色，对应 `ColorTokens.surface`；透明背景为带 alpha 的 `#AARRGGBB`。 */
+  /** 卡面底色，对应 `ColorTokens.surface`；透明背景与渐变玻璃为带 alpha 的 `#AARRGGBB`。 */
   surface: string;
   /** 强调色（倒计时/天数），取 AA 达标的 `ColorTokens.primaryStrong`，与悬浮窗倒计时一致。 */
   accent: string;
   /** A-15 旧字段：`ColorTokens.dangerStrong`；新快照继续携带，旧版 APK 仍能读到强调色。 */
   danger: string;
+  /** 分隔线与进度条底色。 */
+  line: string;
+  /** 勾选框轮廓，与卡面对比不低于 3:1。 */
+  outline: string;
+  /** 今天、正在上的课等当前项的底色。 */
+  selected: string;
+  /** 卡面渐变的两端；与 `surface` 同色时不画渐变。 */
+  surfaceFrom: string;
+  surfaceTo: string;
+  /** 渐变玻璃里强调卡片的两端与上面的文字色。 */
+  heroFrom: string;
+  heroTo: string;
+  onHero: string;
+  /** 课程色块里待办行的底色，以及过期行的底色与文字。 */
+  row: string;
+  dangerRow: string;
+  onDangerRow: string;
+}
+
+/** 一门课在小组件里的三种颜色。 */
+export interface WidgetCourseColors {
+  /** 色条：课程原色。 */
+  color: string;
+  /** 浅色块底色，上面放 `ink`。 */
+  tint: string;
+  /** 实色块底色，上面放白字。 */
+  solid: string;
 }
 
 export interface WidgetLesson {
@@ -34,6 +69,9 @@ export interface WidgetLesson {
   room: string | null;
   startsAt: number;
   endsAt: number;
+  color: string;
+  tint: string;
+  solid: string;
 }
 
 /** 某一天的课；没课的日子也有一项，小组件据此区分「没课」与「快照没覆盖到」。 */
@@ -50,9 +88,13 @@ export interface WidgetGridLesson {
   title: string;
   room: string | null;
   color: string;
+  tint: string;
+  solid: string;
   dayOfWeek: number;
   periodStart: number;
   periodEnd: number;
+  /** 上课时刻，用来认出正在上的那一节；没有节次时间为 0 */
+  startsAt: number;
   /** 该课所在日期被停课：小组件在课名后标注 */
   cancelled: boolean;
 }
@@ -82,6 +124,8 @@ export interface WidgetTodo {
   hideAt: number;
 }
 
+export type ResolvedWidgetStyle = Exclude<WidgetStyle, 'follow'>;
+
 export interface WidgetSnapshot {
   updatedAt: number;
   week: number;
@@ -89,6 +133,8 @@ export interface WidgetSnapshot {
   weekStart: string;
   timeZone: string;
   background: AppSettings['widgetBackground'];
+  /** 实际使用的样式，「跟随界面风格」在写入时已换成具体一种 */
+  style: ResolvedWidgetStyle;
   /** 主题语义色（含卡面底色与强调色）；旧版快照可能没有该字段，Android 侧回退内置常量。 */
   colors?: WidgetColors | null;
   /** 从写入当天起连续 7 天的课：小组件按显示时刻自己选今天、正在上与下一节。 */
@@ -145,16 +191,57 @@ export function buildWidgetSurface(
   return background === 'transparent' ? withAlpha(surface, WIDGET_TRANSPARENT_ALPHA) : surface;
 }
 
+/** 渐变玻璃的卡面不透明度：壁纸透出一点，文字仍看得清。 */
+export const WIDGET_GLASS_ALPHA = 0.92;
+
+/** 「跟随界面风格」换成当前的界面风格。 */
+export function resolveWidgetStyle(settings: AppSettings): ResolvedWidgetStyle {
+  return settings.widgetStyle === 'follow' ? settings.uiStyle : settings.widgetStyle;
+}
+
+function widgetTokens(settings: AppSettings): ColorTokens {
+  const uiStyle = resolveWidgetStyle(settings) === 'glass' ? 'glass' : 'soft';
+  return resolveTokens(settings.themePreset, widgetColorMode(settings), uiStyle);
+}
+
+/** 色块里原色的占比：深色底要更浓才看得出是哪种颜色。 */
+const TINT_AMOUNT = { light: 0.16, dark: 0.3 };
+const DANGER_ROW_AMOUNT = { light: 0.12, dark: 0.28 };
+
 /** 快照配色：预设与模式都来自设置，保证小组件与悬浮窗的配色随主题一致。 */
 export function buildWidgetColors(settings: AppSettings): WidgetColors {
-  const tokens = resolveTokens(settings.themePreset, widgetColorMode(settings));
+  const tokens = widgetTokens(settings);
+  const mode = widgetColorMode(settings);
+  const glass = resolveWidgetStyle(settings) === 'glass';
+  const dangerRow = mix(tokens.surface, tokens.danger, DANGER_ROW_AMOUNT[mode]);
   return {
     ink: tokens.text,
     muted: tokens.muted,
-    surface: buildWidgetSurface(settings.widgetBackground, tokens.surface),
+    surface:
+      glass && settings.widgetBackground !== 'transparent'
+        ? withAlpha(tokens.surface, WIDGET_GLASS_ALPHA)
+        : buildWidgetSurface(settings.widgetBackground, tokens.surface),
     accent: tokens.primaryStrong,
     danger: tokens.dangerStrong,
+    line: tokens.border,
+    outline: tokens.borderStrong,
+    selected: tokens.selected,
+    surfaceFrom: glass ? tokens.glowPrimary : tokens.surface,
+    surfaceTo: glass ? tokens.glowAccent : tokens.surface,
+    heroFrom: tokens.heroFrom,
+    heroTo: tokens.heroTo,
+    onHero: tokens.onHero,
+    row: mode === 'dark' ? mix(tokens.surface, '#FFFFFF', 0.06) : tokens.bg,
+    dangerRow,
+    onDangerRow: ensureContrast(tokens.dangerStrong, dangerRow),
   };
+}
+
+/** 由课程原色得出小组件用的三种颜色。 */
+export function widgetCourseColors(color: string, settings: AppSettings): WidgetCourseColors {
+  const tokens = widgetTokens(settings);
+  const tint = mix(tokens.surface, color, TINT_AMOUNT[widgetColorMode(settings)]);
+  return { color, tint, solid: ensureContrast(color, '#FFFFFF') };
 }
 
 /** 快照覆盖的天数（含写入当天）：几天不打开应用，小组件仍能显示当天的课。 */
@@ -191,6 +278,17 @@ function widgetTodos(data: AppData, now: number): WidgetTodo[] {
 }
 
 /**
+ * 上课时刻，自定义时间优先于节次时间；都没有为 0。
+ * 课程的钟点按学期时区；实验等日程的钟点在 `data/grid.ts` 里按显示时区写出，要按同一时区换回。
+ */
+function startOf(lesson: LessonCell, data: AppData): number {
+  const clock = lesson.customStart ?? lesson.startTime;
+  if (clock === '') return 0;
+  const zone = lesson.lab ? data.timeZone : (data.semester?.time_zone ?? data.timeZone);
+  return dateWallClockToEpoch(lesson.date, clock, zone);
+}
+
+/**
  * 从 `monday` 起一周实际要上的课：别周的虚线课与已调走的原位置都不进。
  * 按日期筛选，`data` 的窗口多出几天或被学期边界夹住都不影响结果。
  */
@@ -206,10 +304,11 @@ function weekGrid(data: AppData, monday: string, settings: AppSettings): WidgetG
       grid.push({
         title: lesson.name,
         room: lesson.room,
-        color: lesson.color,
+        ...widgetCourseColors(lesson.color, settings),
         dayOfWeek: lesson.dayOfWeek,
         periodStart: lesson.periodStart,
         periodEnd: lesson.periodEnd,
+        startsAt: startOf(lesson, data),
         cancelled: lesson.cancelled,
       });
     }
@@ -234,6 +333,7 @@ export function buildWidgetSnapshot(
     room: item.room,
     startsAt: item.startAt,
     endsAt: item.endAt,
+    ...widgetCourseColors(item.color, settings),
   });
 
   const days = Array.from({ length: WIDGET_SNAPSHOT_DAYS }, (_, offset): WidgetDay => {
@@ -254,6 +354,7 @@ export function buildWidgetSnapshot(
     weekStart: monday,
     timeZone: data.timeZone,
     background: settings.widgetBackground,
+    style: resolveWidgetStyle(settings),
     colors: buildWidgetColors(settings),
     days,
     current: data.currentLesson === undefined ? null : toLesson(data.currentLesson),

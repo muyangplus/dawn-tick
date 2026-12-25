@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一周概览的一天：星期，下面叠放课程块 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_marginEnd="4dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/widget_weekday_height"
+        android:layout_marginBottom="@dimen/widget_weekday_gap">
+
+        <ImageView
+            android:id="@+id/widget_day_fill"
+            style="@style/WidgetFill"
+            android:src="@drawable/widget_pill"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_day_name"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_day_lessons"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</LinearLayout>

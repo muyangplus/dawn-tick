@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 今日课表的一行 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/widget_lesson_row_height">
+
+    <ImageView
+        android:id="@+id/widget_row_fill"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_block"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_row_hero"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_block_hero"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <ImageView
+            android:id="@+id/widget_row_bar"
+            android:layout_width="4dp"
+            android:layout_height="16dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_pill" />
+
+        <TextView
+            android:id="@+id/widget_row_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFeatureSettings="tnum"
+            android:ellipsize="none"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/widget_row_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:ellipsize="none"
+            android:singleLine="true"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_row_room"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:ellipsize="none"
+            android:singleLine="true"
+            android:maxWidth="110dp"
+            android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

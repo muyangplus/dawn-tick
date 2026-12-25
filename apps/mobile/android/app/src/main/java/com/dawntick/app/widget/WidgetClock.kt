@@ -19,6 +19,9 @@ data class WidgetWeek(val week: Int, val lessons: List<WidgetGridLesson>)
  * 只依赖 JDK，不碰 Android 类。
  */
 object WidgetClock {
+    /** 上课时进度条的重绘间隔。 */
+    private const val PROGRESS_STEP = 5 * 60_000L
+
     /** 快照时区；为空或系统不认识时用设备时区。 */
     fun zoneOf(snapshot: WidgetSnapshot?): TimeZone {
         val id = snapshot?.timeZone.orEmpty()
@@ -66,16 +69,44 @@ object WidgetClock {
     fun todos(snapshot: WidgetSnapshot, now: Long): List<WidgetTodo> =
         snapshot.todos.filter { it.hideAt <= 0L || it.hideAt > now }
 
+    /** 课已上了多少，0 到 10000，供进度条使用。 */
+    fun progress(lesson: WidgetLesson, now: Long): Int {
+        val total = lesson.endsAt - lesson.startsAt
+        if (total <= 0) return 0
+        return ((now - lesson.startsAt).coerceIn(0, total) * 10_000 / total).toInt()
+    }
+
+    /**
+     * [lessons] 放不下时显示哪一段：先略过已下课的，仍放不下的留在后面。
+     * 返回要显示的课与后面没显示的节数。
+     */
+    fun fit(lessons: List<WidgetLesson>, capacity: Int, now: Long): Pair<List<WidgetLesson>, Int> {
+        if (capacity <= 0) return emptyList<WidgetLesson>() to lessons.count { it.endsAt > now }
+        val finished = lessons.count { it.endsAt <= now }
+        val start = minOf(finished, maxOf(0, lessons.size - capacity))
+        val shown = lessons.drop(start).take(capacity)
+        return shown to lessons.size - start - shown.size
+    }
+
     /**
      * 下一次内容会变的时刻：上课、下课、考试消失、待办过期、过零点里最早的一个，一定晚于 [now]。
+     * [withProgress] 为真时，上课期间另按 [PROGRESS_STEP] 重绘进度条。
      */
-    fun nextBoundary(snapshot: WidgetSnapshot, now: Long): Long {
+    fun nextBoundary(snapshot: WidgetSnapshot, now: Long, withProgress: Boolean): Long {
         val moments = lessons(snapshot).flatMap { listOf(it.startsAt, it.endsAt) } +
             snapshot.exams.map { it.hideAt } +
             snapshot.todos.flatMap { listOf(it.overdueAt, it.hideAt) } +
-            nextMidnight(now, zoneOf(snapshot))
+            nextMidnight(now, zoneOf(snapshot)) +
+            listOfNotNull(if (withProgress && current(snapshot, now) != null) now + PROGRESS_STEP else null)
         return moments.filter { it > now }.min()
     }
+
+    /** [instant] 是周几，周一为 1。 */
+    fun dayOfWeek(instant: Long, zone: TimeZone): Int =
+        Calendar.getInstance(zone).run {
+            timeInMillis = instant
+            (get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+        }
 
     /** `YYYY-MM-DD`，与快照里的日期同一写法。 */
     fun dateOf(instant: Long, zone: TimeZone): String =

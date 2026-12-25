@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 五个小组件共用的卡面，自下而上：底色、渐变玻璃的两处高光、强调渐变与描边。颜色由 WidgetPaint 写入。 -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <ImageView
+        android:id="@+id/widget_surface"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_card" />
+
+    <ImageView
+        android:id="@+id/widget_surface_from"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_card_from"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_surface_to"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_card_to"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_surface_hero"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_card_hero"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_surface_edge"
+        style="@style/WidgetFill"
+        android:src="@drawable/widget_card_edge"
+        android:visibility="gone" />
+</merge>

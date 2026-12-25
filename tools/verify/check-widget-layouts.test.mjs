@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { checkWidgetLayouts, findDisallowedViews, providerLayouts, referencedLayouts } from './check-widget-layouts.mjs';
 
 const xml = (body) => `<?xml version="1.0" encoding="utf-8"?>\n${body}`;
@@ -71,6 +74,51 @@ test('provider 声明里取 initialLayout 与 previewLayout', () => {
     android:initialLayout="@layout/widget_today"
     android:previewLayout="@layout/widget_today_preview" />`;
   assert.deepEqual(providerLayouts(info), ['widget_today', 'widget_today_preview']);
+});
+
+/** 临时 res 目录：键为相对路径，值为文件内容。 */
+function resDirOf(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'dt-widget-layouts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), xml(body));
+  }
+  return dir;
+}
+
+const INFO = '<appwidget-provider android:initialLayout="@layout/widget_today" />';
+
+test('代码里 addView 的 widget_ 布局没有被引用也要扫描', (t) => {
+  const resDir = resDirOf(t, {
+    'xml/widget_today_info.xml': INFO,
+    'layout/widget_today.xml': '<FrameLayout><TextView/></FrameLayout>',
+    'layout/widget_today_row.xml': '<LinearLayout>\n  <View />\n</LinearLayout>',
+    'layout-v31/widget_today_row.xml': '<LinearLayout>\n\n  <Space />\n</LinearLayout>',
+    'layout/activity_main.xml': '<LinearLayout><View /></LinearLayout>',
+  });
+  const { files, failures, missing } = checkWidgetLayouts({ resDir, minSdk: 24 });
+  assert.deepEqual(
+    failures.map(({ file, tag, line }) => [basename(dirname(file)), basename(file), tag, line]).toSorted(),
+    [
+      ['layout', 'widget_today_row.xml', 'View', 3],
+      ['layout-v31', 'widget_today_row.xml', 'Space', 4],
+    ],
+  );
+  assert.deepEqual(missing, []);
+  assert.equal(files.length, 3, '每份布局只扫一次，其他界面的布局不扫');
+});
+
+test('只被代码引用的布局里，include 的布局同样扫描', (t) => {
+  const resDir = resDirOf(t, {
+    'xml/widget_today_info.xml': INFO,
+    'layout/widget_today.xml': '<FrameLayout />',
+    'layout/widget_today_row.xml': '<LinearLayout><include layout="@layout/row_line" /><include layout="@layout/row_gone" /></LinearLayout>',
+    'layout/row_line.xml': '<View />',
+  });
+  const { failures, missing } = checkWidgetLayouts({ resDir, minSdk: 24 });
+  assert.deepEqual(failures.map(({ file, tag }) => [basename(file), tag]), [['row_line.xml', 'View']]);
+  assert.deepEqual(missing, ['row_gone']);
 });
 
 test('仓库内的小组件布局没有白名单外的标签', () => {
