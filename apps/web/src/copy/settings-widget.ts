@@ -39,6 +39,7 @@ export const widgetCopy = {
   semesterCountdownDescription: '开学前显示剩余天数',
   holidayCountdownLabel: '假期倒计时',
   holidayCountdownDescription: '显示距下一个法定假日的天数',
+  styleLabel: '小组件样式',
   backgroundLabel: '小组件背景',
   backgroundHelpMobile: '浅色、深色为固定底色。透明跟随主题。',
   backgroundHelpDesktop: '浅色、深色为固定底色。透明跟随当前主题。悬浮窗同样生效。',

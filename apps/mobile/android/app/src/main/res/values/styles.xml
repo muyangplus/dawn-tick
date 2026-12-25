@@ -20,12 +20,19 @@
         <item name="android:background">@drawable/splash</item>
     </style>
 
-    <style name="WidgetRow">
+    <!-- 铺满父布局的着色层，纯装饰 -->
+    <style name="WidgetFill">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">@dimen/widget_row_height</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:paddingTop">2dp</item>
-        <item name="android:paddingBottom">2dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitXY</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <!-- 单行文字：放不下时裁掉，不显示省略号，也不在空格处折行丢掉后半截 -->
+    <style name="WidgetText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">none</item>
     </style>
 </resources>

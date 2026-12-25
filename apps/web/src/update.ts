@@ -185,7 +185,7 @@ function manifestStatus(status: UpdateStatus, manifest: UpdateManifest, currentV
 interface ManifestAttempt {
   manifest: UpdateManifest | null;
   error: string | null;
-  /** 网络/HTTP 失败可退回旧 Releases；清单结构或渠道不对属于配置问题，不兜底 */
+  /** 网络/HTTP 失败或正文读不出 JSON 时可退回旧 Releases；清单结构或渠道不对属于配置问题，不兜底 */
   canFallback: boolean;
 }
 
@@ -210,7 +210,8 @@ async function queryAssetsVersion(
   try {
     parsed = await withTimeout(response.json() as Promise<unknown>, 15_000, updateTaskCopy.manifestTimeout);
   } catch {
-    return { manifest: null, error: updateTaskCopy.manifestInvalid, canFallback: false };
+    // 正文传到一半断开、超时，或被网关换成网页：不是清单本身的问题
+    return { manifest: null, error: updateTaskCopy.manifestUnreadable, canFallback: true };
   }
   return manifestAttempt(parsed, feed, source);
 }
@@ -320,12 +321,13 @@ async function queryLegacyGitHub(
       updateTaskCopy.releaseTimeout,
     );
     if (!response.ok) return { status: null, error: describeApiStatus(source, response.status) };
-    let parsed: unknown;
-    try {
-      parsed = await response.json();
-    } catch {
-      return { status: null, error: updateTaskCopy.manifestInvalid };
-    }
+    const parsed: unknown = await withTimeout(
+      response.json() as Promise<unknown>,
+      15_000,
+      updateTaskCopy.releaseTimeout,
+    ).catch(() => {
+      throw new Error(updateTaskCopy.manifestUnreadable);
+    });
     if (feed === 'beta') {
       const candidate = pickBetaCandidate(parsed);
       if (candidate === null) return { status: null, error: updateTaskCopy.feedEmpty };
@@ -338,7 +340,7 @@ async function queryLegacyGitHub(
     if (manifest === null) return { status: null, error: updateTaskCopy.manifestInvalid };
     return { status: manifestStatus(base, manifest, currentVersion), error: null };
   } catch (cause: unknown) {
-    // 网络异常：记住原始原因，下面回退；回退也失败时把它交出去（不吞掉真实原因）
+    // 网络异常或正文不完整：记住原始原因，下面回退；回退也失败时把它交出去（不吞掉真实原因）
     networkError = errorMessage(cause);
   }
 
@@ -351,7 +353,7 @@ async function queryLegacyGitHub(
       updateTaskCopy.manifestTimeout,
     );
     if (!response.ok) return { status: null, error: networkError };
-    const parsed: unknown = await response.json();
+    const parsed = await withTimeout(response.json() as Promise<unknown>, 15_000, updateTaskCopy.manifestTimeout);
     const manifest = manifestFromReleaseVersionJson(parsed, fallbackUrl);
     if (manifest === null) return { status: null, error: networkError };
     if (manifest.channel !== feed) {

@@ -8,6 +8,7 @@ export const updateTaskCopy = {
   httpStatus: (status: number) => `更新源返回 ${status}`,
   manifestTimeout: '读取更新清单超时',
   releaseTimeout: '查询更新发布超时',
+  manifestUnreadable: '没有取到完整的更新清单',
   manifestInvalid: '更新清单格式不正确',
   manifestInvalidDetail: (detail: string) => `更新清单格式不正确（${detail}）`,
   signatureMismatch: '更新清单签名不符',

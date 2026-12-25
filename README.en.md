@@ -4,7 +4,7 @@
 
 <h1 align="center">DawnTick 晓刻</h1>
 
-<p align="center"><a href="README.md">中文</a> · English</p>
+<p align="center"><a href="README.md">中文</a> · English · <a href="https://www.muyangplus.top/projects/dawn-tick/">Project page (Chinese)</a></p>
 
 <p align="center">A timetable and reminder app. Import your timetable once, sync it across devices, get reminded before class, and check it at a glance from desktop and home screen widgets.</p>
 
@@ -69,3 +69,5 @@ Beta and dev builds are listed under [all releases](https://github.com/muyangplu
 ## License
 
 [Apache-2.0](LICENSE). For the licenses of dependencies, see [third-party licenses](THIRD-PARTY-LICENSES.md).
+
+If DawnTick helps you, a star is welcome.

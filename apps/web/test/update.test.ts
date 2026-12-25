@@ -16,6 +16,7 @@ import {
 import { assetsVersionUrl } from '../src/lib/download-source.ts';
 import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
 import { CHANNEL_LABEL } from '../src/channel.ts';
+import { updateTaskCopy } from '../src/copy/update-task.ts';
 
 const VERSION_RELEASE = assetsVersionUrl('github', 'release');
 const VERSION_BETA = assetsVersionUrl('github', 'beta');
@@ -419,6 +420,140 @@ test('GitHub 的 version.json 不可达时退回旧 Releases 接口（兼容兜�
   assert.equal(status.latest, '0.2.0');
   assert.equal(status.manifest?.assets?.windows?.url, 'https://example.com/setup.exe');
   assert.equal(status.manifest?.commit, '4f2a1cd');
+});
+
+/** 状态码为 200 但读不出 JSON 的几种正文。 */
+const UNREADABLE_BODIES: ReadonlyArray<readonly [string, () => Response]> = [
+  ['正文截断', () => new Response(JSON.stringify(versionBody()).slice(0, 80))],
+  [
+    '传输中断',
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"schema":2,'));
+          },
+          pull(controller) {
+            controller.error(new TypeError('network error'));
+          },
+        }),
+      ),
+  ],
+  ['是网页', () => new Response('<!doctype html><title>登录</title>', { headers: { 'content-type': 'text/html' } })],
+];
+
+for (const [name, unreadable] of UNREADABLE_BODIES) {
+  test(`GitHub 的 version.json ${name}：改读旧 Releases 接口`, async () => {
+    const seen: string[] = [];
+    const status = await checkForUpdate({
+      channel: 'release',
+      receiveBeta: false,
+      currentVersion: '0.1.0',
+      fetchImpl: async (input) => {
+        const url = String(input);
+        seen.push(url);
+        return url === VERSION_RELEASE ? unreadable() : manifestResponse(releaseBody());
+      },
+    });
+    assert.deepEqual(seen, [VERSION_RELEASE, UPDATE_API_FEEDS.release]);
+    assert.equal(status.error, null);
+    assert.equal(status.available, true);
+    assert.equal(status.latest, '0.2.0');
+    assert.equal(status.manifest?.assets?.windows?.url, 'https://example.com/setup.exe');
+  });
+
+  test(`旧 Releases 接口也${name}：release 退回直连 version.json`, async () => {
+    const seen: string[] = [];
+    const status = await checkForUpdate({
+      channel: 'release',
+      receiveBeta: false,
+      currentVersion: '0.1.0',
+      fetchImpl: async (input) => {
+        const url = String(input);
+        seen.push(url);
+        return url === UPDATE_FEEDS.release ? manifestResponse(versionBody()) : unreadable();
+      },
+    });
+    assert.deepEqual(seen, [VERSION_RELEASE, UPDATE_API_FEEDS.release, UPDATE_FEEDS.release]);
+    assert.equal(status.error, null);
+    assert.equal(status.available, true);
+    assert.equal(status.latest, '0.2.0');
+  });
+
+  test(`GitHub 各处清单都${name}：报没有取到完整清单，不报格式不正确`, async () => {
+    const seen: string[] = [];
+    const status = await checkForUpdate({
+      channel: 'release',
+      receiveBeta: false,
+      currentVersion: '0.1.0',
+      fetchImpl: async (input) => {
+        seen.push(String(input));
+        return unreadable();
+      },
+    });
+    assert.deepEqual(seen, [VERSION_RELEASE, UPDATE_API_FEEDS.release, UPDATE_FEEDS.release]);
+    assert.equal(status.available, false);
+    assert.equal(status.error, updateTaskCopy.manifestUnreadable);
+  });
+}
+
+test('version.json 是合法 JSON 但结构或渠道不对：不回退旧 Releases', async () => {
+  for (const [body, error] of [
+    [{ version: 123 }, /^更新清单格式不正确/],
+    [versionBody({ channel: 'beta', version: '0.2.0-beta.1' }), updateTaskCopy.channelMismatch('beta', 'release')],
+  ] as const) {
+    const seen: string[] = [];
+    const status = await checkForUpdate({
+      channel: 'release',
+      receiveBeta: false,
+      currentVersion: '0.1.0',
+      fetchImpl: async (input) => {
+        seen.push(String(input));
+        return manifestResponse(body);
+      },
+    });
+    assert.deepEqual(seen, [VERSION_RELEASE]);
+    assert.equal(status.available, false);
+    if (typeof error === 'string') assert.equal(status.error, error);
+    else assert.match(String(status.error), error);
+  }
+});
+
+test('Gitee 的 version.json 正文截断：不查 Gitee 旧接口，报没有取到完整清单', async () => {
+  const seen: string[] = [];
+  const status = await checkForUpdate({
+    channel: 'release',
+    receiveBeta: false,
+    currentVersion: '0.1.0',
+    source: 'gitee',
+    fetchImpl: async (input) => {
+      seen.push(String(input));
+      return new Response('{"schema":2,');
+    },
+  });
+  assert.deepEqual(seen, [GITEE_VERSION_RELEASE]);
+  assert.equal(status.error, updateTaskCopy.manifestUnreadable);
+});
+
+test('Gitee 正文截断且允许换源：改用 GitHub，不查 Gitee 旧接口', async () => {
+  const seen: string[] = [];
+  const status = await checkForUpdate({
+    channel: 'release',
+    receiveBeta: false,
+    currentVersion: '0.1.0',
+    source: 'gitee',
+    fallback: true,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      seen.push(url);
+      if (url === UPDATE_API_FEEDS.release) return manifestResponse(releaseBody());
+      return new Response('{"schema":2,');
+    },
+  });
+  assert.deepEqual(seen, [GITEE_VERSION_RELEASE, VERSION_RELEASE, UPDATE_API_FEEDS.release]);
+  assert.equal(status.source, 'github');
+  assert.equal(status.fallbackFrom, 'gitee');
+  assert.equal(status.latest, '0.2.0');
 });
 
 test('旧 Releases 兜底也按设备 ABI 选拆分包', async () => {

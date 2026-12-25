@@ -16,10 +16,10 @@ object WidgetRefresher {
         for (id in nextIds) manager.updateAppWidget(id, WidgetRenderer.buildNext(context, read, id))
 
         val todayIds = manager.getAppWidgetIds(ComponentName(context, TodayWidget::class.java))
-        for (id in todayIds) manager.updateAppWidget(id, WidgetRenderer.buildToday(context, read, id))
+        for (id in todayIds) manager.updateAppWidget(id, WidgetTodayRenderer.build(context, read, id))
 
         val weekIds = manager.getAppWidgetIds(ComponentName(context, WeekOverviewWidget::class.java))
-        for (id in weekIds) manager.updateAppWidget(id, WidgetRenderer.buildWeekOverview(context, read, id))
+        for (id in weekIds) manager.updateAppWidget(id, WidgetWeekRenderer.build(context, read, id))
 
         val examIds = manager.getAppWidgetIds(ComponentName(context, ExamCountdownWidget::class.java))
         for (id in examIds) manager.updateAppWidget(id, WidgetRenderer.buildExamCountdown(context, read, id))

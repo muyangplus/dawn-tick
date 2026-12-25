@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   WIDGET_BACKGROUNDS,
+  WIDGET_STYLE_LABEL,
+  WIDGET_STYLES,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   type AppSettings,
   type WidgetBackground,
+  type WidgetStyle,
   type WidgetVariant,
 } from '@dawn-tick/core';
 import { canUseWidget, hasMobileWidgets, isAndroidApp } from '../../lib/capabilities.ts';
@@ -210,6 +213,22 @@ export function WidgetCard({ settings, onPatch }: WidgetCardProps) {
         )}
         {canUseWidget() && (
           <StatusLine dataRole="tray-status">{widgetCopy.trayStatus(trayStatus)}</StatusLine>
+        )}
+        {hasMobileWidgets() && (
+          <Field label={widgetCopy.styleLabel}>
+            <Select value={settings.widgetStyle} onValueChange={(value) => void onPatch({ widgetStyle: value as WidgetStyle })}>
+              <SelectTrigger aria-label={widgetCopy.styleLabel}>
+                <span>{WIDGET_STYLE_LABEL[settings.widgetStyle]}</span>
+              </SelectTrigger>
+              <SelectContent>
+                {WIDGET_STYLES.map((style) => (
+                  <SelectItem key={style} value={style}>
+                    {WIDGET_STYLE_LABEL[style]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         )}
         <Field
           label={widgetCopy.backgroundLabel}

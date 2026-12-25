@@ -4,7 +4,7 @@
 
 <h1 align="center">晓刻 DawnTick</h1>
 
-<p align="center">中文 · <a href="README.en.md">English</a></p>
+<p align="center">中文 · <a href="README.en.md">English</a> · <a href="https://www.muyangplus.top/projects/dawn-tick/">项目主页</a></p>
 
 <p align="center">课表与日程提醒工具。课表导入一次，多端同步，课前准时提醒，桌面与主屏小组件随时看。</p>
 
@@ -67,3 +67,5 @@
 ## 许可证
 
 [Apache-2.0](LICENSE)。依赖的许可证见[第三方许可证](THIRD-PARTY-LICENSES.md)。
+
+用着顺手的话，欢迎点个 Star。

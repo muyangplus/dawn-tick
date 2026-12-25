@@ -9,7 +9,7 @@ How to report a vulnerability, which versions receive fixes, and how the app han
 Please do not open a public issue. Use one of these instead:
 
 - Choose "Report a vulnerability" on the repository's Security page.
-- Email muyangplus@outlook.com.
+- Email muyangplus@163.com.
 
 Include the affected version, steps to reproduce, and the expected and actual results. Before attaching logs, check that they contain no personal information.
 
