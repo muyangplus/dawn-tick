@@ -1,30 +1,40 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  DEFAULT_COURSE_COLOR,
   DEFAULT_SETTINGS,
+  EXAM_COLOR,
+  LAB_COLOR,
   MemoryStorage,
+  THEME_PRESETS,
   createCourse,
+  createEvent,
   createSchedule,
   createSemester,
   expandRepeats,
   validatedStorage,
   weeksToMask,
+  type AppSettings,
   type EventRow,
   type SemesterRow,
 } from '@dawn-tick/core';
 import { semesterRow } from '@dawn-tick/core/testing';
 import {
+  WIDGET_GLASS_ALPHA,
   WIDGET_SNAPSHOT_KEY,
   WIDGET_TODO_LIMIT,
   WIDGET_TRANSPARENT_ALPHA,
   buildWidgetColors,
   buildWidgetSnapshot,
   buildWidgetSurface,
+  resolveWidgetStyle,
+  widgetCourseColors,
   withAlpha,
   writeWidgetSnapshot,
   type WidgetTodo,
 } from '../src/widget-snapshot.ts';
+import { AA_LARGE, AA_TEXT, contrastRatio, ensureContrast, mix } from '../src/design/contrast.ts';
 import { PRESETS } from '../src/design/tokens.ts';
 import { loadAppData, type LessonCell } from '../src/data.ts';
 import { appDataOf, eventRowOf, lessonCellOf, occurrenceOf } from './kit/app-data.ts';
@@ -218,6 +228,17 @@ test('快照携带设计令牌语义色（含卡面底色与强调色）', () =>
     surface: PRESETS.vivid.light.surface,
     accent: PRESETS.vivid.light.primaryStrong,
     danger: PRESETS.vivid.light.dangerStrong,
+    line: PRESETS.vivid.light.border,
+    outline: PRESETS.vivid.light.borderStrong,
+    selected: PRESETS.vivid.light.selected,
+    surfaceFrom: PRESETS.vivid.light.surface,
+    surfaceTo: PRESETS.vivid.light.surface,
+    heroFrom: PRESETS.vivid.light.heroFrom,
+    heroTo: PRESETS.vivid.light.heroTo,
+    onHero: PRESETS.vivid.light.onHero,
+    row: PRESETS.vivid.light.bg,
+    dangerRow: '#FFE9EB',
+    onDangerRow: ensureContrast(PRESETS.vivid.light.dangerStrong, '#FFE9EB'),
   });
 });
 
@@ -278,51 +299,229 @@ test('透明底 surface 补 alpha，产出 Android 可解析的 #AARRGGBB', () =
 });
 
 /**
- * Kotlin 无法在 Node 侧编译，这里对渲染器的取色顺序做静态断言：
- * 快照色优先、旧快照只有 danger 时按同一槽位回退、整组缺失时回退内置常量。
+ * Kotlin 无法在 Node 侧编译，这里对取色顺序做静态断言：
+ * 快照色优先，没有 accent 的旧快照用 danger，整组缺失时用内置的一套。
  */
-test('Kotlin 渲染器优先快照色，缺失 colors 时回退常量', () => {
-  const renderer = readFileSync(
-    new URL(
-      '../../mobile/android/app/src/main/java/com/dawntick/app/widget/WidgetRenderer.kt',
-      import.meta.url,
-    ),
-    'utf8',
-  );
-  const store = readFileSync(
-    new URL(
-      '../../mobile/android/app/src/main/java/com/dawntick/app/widget/WidgetStore.kt',
-      import.meta.url,
-    ),
-    'utf8',
-  );
+test('Kotlin 取色优先快照色，缺失 colors 时回退常量', () => {
+  const readKotlin = (name: string): string =>
+    readFileSync(new URL(`../../mobile/android/app/src/main/java/com/dawntick/app/widget/${name}`, import.meta.url), 'utf8');
+  const palette = readKotlin('WidgetPalette.kt');
+  const store = readKotlin('WidgetStore.kt');
 
-  // 快照字段齐全：正文/次要/强调/卡面都从快照读
-  assert.match(renderer, /parseColor\(colors\?\.ink\) \?: fallback\.ink/);
-  assert.match(renderer, /parseColor\(colors\?\.muted\) \?: fallback\.muted/);
-  assert.match(renderer, /parseColor\(colors\?\.accent\) \?: parseColor\(colors\?\.danger\) \?: fallback\.accent/);
-  assert.match(renderer, /val surface = parseColor\(colors\?\.surface\) \?: fallback\.surface/);
-  assert.match(renderer, /views\.setInt\(R\.id\.widget_surface, "setBackgroundColor", surface\)/);
-  // RemoteViews 没有 setBackgroundResource：旧快照也走 setBackgroundColor + 回退色
-  assert.ok(!/views\.setBackgroundResource\(/.test(renderer), 'RemoteViews 不支持 setBackgroundResource');
-  // 回退常量仍在
-  for (const constant of [
-    'INK_LIGHT',
-    'MUTED_LIGHT',
-    'ACCENT_LIGHT',
-    'INK_DARK',
-    'MUTED_DARK',
-    'ACCENT_DARK',
-    'SURFACE_LIGHT',
-    'SURFACE_DARK',
-  ]) {
-    assert.ok(renderer.includes(constant), `缺少回退常量 ${constant}`);
+  for (const key of ['ink', 'muted', 'danger', 'surface']) {
+    assert.match(palette, new RegExp(`val ${key} = parse\\(colors\\?\\.${key}\\) \\?: if \\(dark\\)`), `${key} 没有内置颜色`);
   }
-  // Kotlin 读取端与 TS 契约同名
-  for (const key of ['ink', 'muted', 'surface', 'accent', 'danger']) {
+  assert.match(palette, /val accent = parse\(colors\?\.accent\) \?: danger/);
+  // 两端都要有：快照的每种颜色都被读出，也都被用到
+  for (const key of Object.keys(buildWidgetColors(DEFAULT_SETTINGS))) {
     assert.match(store, new RegExp(`optString\\("${key}"\\)`), `WidgetStore 未读取 ${key}`);
+    assert.match(palette, new RegExp(`parse\\(colors\\?\\.${key}\\) \\?:`), `WidgetPalette 未使用 ${key}`);
+  }
+  for (const style of ['glass', 'block']) {
+    assert.ok(palette.includes(`"${style}" -> WidgetStyle.${style.toUpperCase()}`), `WidgetPalette 不认识 ${style}`);
+  }
+  // RemoteViews 没有 setBackgroundResource
+  for (const name of ['WidgetPalette.kt', 'WidgetRenderer.kt', 'WidgetTodayRenderer.kt', 'WidgetWeekRenderer.kt', 'WidgetTodoRenderer.kt']) {
+    assert.doesNotMatch(readKotlin(name), /\.setBackgroundResource\(/, name);
   }
 });
+
+/* ---------- 小组件样式 ---------- */
+
+const STYLES = ['soft', 'glass', 'block'] as const;
+const MODES = ['light', 'dark'] as const;
+const settingsOf = (overrides: Partial<AppSettings>): AppSettings => ({ ...DEFAULT_SETTINGS, ...overrides });
+
+test('样式：跟随时写入当前界面风格，选定后不受界面风格影响', () => {
+  for (const uiStyle of ['soft', 'glass'] as const) {
+    assert.equal(resolveWidgetStyle(settingsOf({ widgetStyle: 'follow', uiStyle })), uiStyle);
+    assert.equal(buildWidgetSnapshot(appData(), settingsOf({ widgetStyle: 'follow', uiStyle }), 1).style, uiStyle);
+    for (const widgetStyle of STYLES) {
+      assert.equal(buildWidgetSnapshot(appData(), settingsOf({ widgetStyle, uiStyle }), 1).style, widgetStyle);
+    }
+    // 固定样式的配色同样与界面风格无关
+    for (const widgetStyle of STYLES) {
+      assert.deepEqual(
+        buildWidgetColors(settingsOf({ widgetStyle, uiStyle })),
+        buildWidgetColors(settingsOf({ widgetStyle, uiStyle: 'soft' })),
+        widgetStyle,
+      );
+    }
+  }
+  assert.deepEqual(
+    buildWidgetColors(settingsOf({ widgetStyle: 'follow', uiStyle: 'glass' })),
+    buildWidgetColors(settingsOf({ widgetStyle: 'glass' })),
+  );
+});
+
+test('渐变玻璃的卡面带透明度且渐变两端不同色，柔和卡片与课程色块为纯色', () => {
+  for (const themePreset of THEME_PRESETS) {
+    for (const widgetBackground of MODES) {
+      const name = `${themePreset} ${widgetBackground}`;
+      const base = PRESETS[themePreset][widgetBackground].surface;
+      const glass = buildWidgetColors(settingsOf({ themePreset, widgetBackground, widgetStyle: 'glass' }));
+      assert.equal(glass.surface, withAlpha(base, WIDGET_GLASS_ALPHA), name);
+      assert.match(glass.surface, /^#EB[0-9A-F]{6}$/, name);
+      assert.notEqual(glass.surfaceFrom, glass.surfaceTo, name);
+      for (const widgetStyle of ['soft', 'block'] as const) {
+        const colors = buildWidgetColors(settingsOf({ themePreset, widgetBackground, widgetStyle }));
+        assert.deepEqual([colors.surface, colors.surfaceFrom, colors.surfaceTo], [base, base, base], `${name} ${widgetStyle}`);
+      }
+    }
+  }
+});
+
+test('透明背景在三种样式下都用同一个不透明度', () => {
+  for (const theme of MODES) {
+    for (const widgetStyle of STYLES) {
+      const { surface } = buildWidgetColors(settingsOf({ widgetBackground: 'transparent', theme, widgetStyle }));
+      assert.equal(surface, withAlpha(PRESETS.vivid[theme].surface, WIDGET_TRANSPARENT_ALPHA), `${theme} ${widgetStyle}`);
+    }
+  }
+});
+
+test('课程的三种颜色：色条用原色，浅色块随深浅变化，今日与周网格一致', () => {
+  const light = widgetCourseColors('#4F8DFD', DEFAULT_SETTINGS);
+  assert.equal(light.color, '#4F8DFD');
+  assert.equal(light.tint, '#E3EDFF');
+  assert.equal(light.solid, ensureContrast('#4F8DFD', '#FFFFFF'));
+  const dark = widgetCourseColors('#4F8DFD', settingsOf({ widgetBackground: 'dark' }));
+  assert.equal(dark.tint, mix(PRESETS.vivid.dark.surface, '#4F8DFD', 0.3));
+  assert.equal(dark.solid, light.solid);
+
+  const data = appData({
+    todayLessons: [lesson],
+    currentLesson: lesson,
+    nextLesson: lesson,
+    lessonsByDate: new Map([['2026-09-21', [lesson]]]),
+    grid: new Map([['2026-09-21:1', [cell]]]),
+  });
+  const snapshot = buildWidgetSnapshot(data, DEFAULT_SETTINGS, 1);
+  for (const item of [snapshot.current, snapshot.next, snapshot.today[0], snapshot.days[0]?.lessons[0], snapshot.grid[0]]) {
+    assert.ok(item);
+    assert.deepEqual({ color: item.color, tint: item.tint, solid: item.solid }, light);
+  }
+});
+
+test('四套预设、深浅、三种样式下文字与轮廓的对比度达标', () => {
+  const courses = [
+    ...THEME_PRESETS.flatMap((preset) => PRESETS[preset].courses),
+    DEFAULT_COURSE_COLOR,
+    LAB_COLOR,
+    EXAM_COLOR,
+    // 自定义颜色的极端取值
+    '#000000', '#FFFFFF', '#FFFF00', '#00FF00', '#00FFFF', '#FF00FF', '#FF0000', '#0000FF', '#808080',
+  ];
+  const problems: string[] = [];
+  for (const themePreset of THEME_PRESETS) {
+    for (const widgetBackground of MODES) {
+      for (const widgetStyle of STYLES) {
+        const settings = settingsOf({ themePreset, widgetBackground, widgetStyle });
+        const colors = buildWidgetColors(settings);
+        const surface = `#${colors.surface.slice(-6)}`;
+        const check = (name: string, foreground: string, background: string, target = AA_TEXT): void => {
+          const ratio = contrastRatio(foreground, background);
+          if (ratio >= target) return;
+          problems.push(`${themePreset}/${widgetBackground}/${widgetStyle} ${name} ${foreground} / ${background} = ${ratio.toFixed(2)}`);
+        };
+        for (const [name, background] of Object.entries({
+          surface,
+          surfaceFrom: colors.surfaceFrom,
+          surfaceTo: colors.surfaceTo,
+          selected: colors.selected,
+          row: colors.row,
+        })) {
+          check(`ink@${name}`, colors.ink, background);
+          check(`muted@${name}`, colors.muted, background);
+        }
+        for (const [name, background] of Object.entries({ surface, surfaceFrom: colors.surfaceFrom, surfaceTo: colors.surfaceTo })) {
+          check(`accent@${name}`, colors.accent, background);
+          check(`danger@${name}`, colors.danger, background);
+        }
+        check('ink@dangerRow', colors.ink, colors.dangerRow);
+        check('onDangerRow@dangerRow', colors.onDangerRow, colors.dangerRow);
+        check('onHero@heroFrom', colors.onHero, colors.heroFrom);
+        check('onHero@heroTo', colors.onHero, colors.heroTo);
+        check('outline@surface', colors.outline, surface, AA_LARGE);
+        for (const course of courses) {
+          const { tint, solid } = widgetCourseColors(course, settings);
+          check(`ink@tint(${course})`, colors.ink, tint);
+          check(`white@solid(${course})`, '#FFFFFF', solid);
+        }
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('周网格的上课时刻：自定义时间优先于节次时间，都没有为 0', () => {
+  const starts = (overrides: Partial<LessonCell>): number | undefined =>
+    buildWidgetSnapshot(appData({ grid: new Map([['2026-09-21:1', [{ ...cell, ...overrides }]]]) }), DEFAULT_SETTINGS, 1).grid[0]?.startsAt;
+  assert.equal(starts({}), Date.parse('2026-09-21T08:00:00+08:00'));
+  assert.equal(starts({ customStart: null }), Date.parse('2026-09-21T08:00:00+08:00'));
+  assert.equal(starts({ customStart: '08:20', customEnd: '09:50' }), Date.parse('2026-09-21T08:20:00+08:00'));
+  assert.equal(starts({ startTime: '', endTime: '', customStart: '19:05' }), Date.parse('2026-09-21T19:05:00+08:00'));
+  assert.equal(starts({ startTime: '', endTime: '' }), 0);
+});
+
+/** 2026-09-22（周二）的两门课与一条日程，学期时区可与显示时区不同 */
+async function zonedSnapshot(t: TestContext, semesterZone: string): Promise<ReturnType<typeof buildWidgetSnapshot>> {
+  freezeDate(t);
+  t.mock.timers.setTime(Date.parse('2026-09-22T06:00:00+08:00'));
+  const storage = validatedStorage(new MemoryStorage());
+  const semester = await createSemester(storage, {
+    userId: 'u1',
+    name: '测试学期',
+    startDate: '2026-09-07',
+    totalWeeks: 4,
+    timeZone: semesterZone,
+  });
+  const semesterId = String(semester['id']);
+  for (const [name, custom] of [['节次课', {}], ['自定义课', { startTime: '10:15', endTime: '11:30' }]] as const) {
+    const course = await createCourse(storage, { semesterId, name });
+    await createSchedule(storage, {
+      courseId: String(course['id']),
+      dayOfWeek: 2,
+      periodStart: name === '节次课' ? 1 : 3,
+      periodEnd: name === '节次课' ? 2 : 4,
+      weeks: [3],
+      ...custom,
+    });
+  }
+  await createEvent(storage, {
+    userId: 'u1',
+    semesterId,
+    type: 'temp',
+    title: '日程',
+    onDate: '2026-09-22',
+    startAt: Date.parse('2026-09-22T14:10:00+08:00'),
+    endAt: Date.parse('2026-09-22T15:00:00+08:00'),
+    showInTimetable: true,
+  });
+  const settings = settingsOf({ viewDays: 7, timeZone: 'Asia/Shanghai', autoTimeZone: false });
+  const data = await loadAppData(storage, settings, { windowStart: '2026-09-21' });
+  return buildWidgetSnapshot(data, settings, Date.now());
+}
+
+for (const [zone, offset] of [['Asia/Shanghai', '+08:00'], ['America/New_York', '-04:00'], ['Asia/Kolkata', '+05:30']] as const) {
+  test(`周网格的上课时刻按学期时区换算，与当天课表的同一节相等（${zone}）`, async (t) => {
+    const { grid, days } = await zonedSnapshot(t, zone);
+    const fromDays = new Map(days.flatMap((day) => day.lessons.map((item) => [item.title, item.startsAt] as const)));
+    const expected = {
+      节次课: Date.parse(`2026-09-22T08:00:00${offset}`),
+      自定义课: Date.parse(`2026-09-22T10:15:00${offset}`),
+    };
+    for (const [title, startsAt] of Object.entries(expected)) {
+      assert.equal(fromDays.get(title), startsAt, `days ${title}`);
+      assert.equal(grid.find((item) => item.title === title)?.startsAt, startsAt, `grid ${title}`);
+    }
+  });
+
+  test(`周网格里日程的开始时刻就是它自己的时刻（学期时区 ${zone}）`, async (t) => {
+    const { grid } = await zonedSnapshot(t, zone);
+    assert.equal(grid.find((item) => item.title === '日程')?.startsAt, Date.parse('2026-09-22T14:10:00+08:00'));
+  });
+}
 
 test('A13 一周概览只含本周实际要上的课：别周虚线课、已调走的原位置与窗口外日期都不进', () => {
   const data = appData({
@@ -399,7 +598,16 @@ test('下一周的课取自第 4 个参数，按日期筛选，与本周互不�
   const snapshot = buildWidgetSnapshot(data, settings, 1, nextData);
   assert.deepEqual(snapshot.grid.map((item) => item.title), ['高数']);
   assert.deepEqual(snapshot.nextGrid, [
-    { title: '下周课', room: '教三-201', color: '#4F8DFD', dayOfWeek: 2, periodStart: 1, periodEnd: 2, cancelled: false },
+    {
+      title: '下周课',
+      room: '教三-201',
+      ...widgetCourseColors('#4F8DFD', settings),
+      dayOfWeek: 2,
+      periodStart: 1,
+      periodEnd: 2,
+      startsAt: Date.parse('2026-09-29T08:00:00+08:00'),
+      cancelled: false,
+    },
   ]);
 });
 

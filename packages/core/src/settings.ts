@@ -24,6 +24,16 @@ export const THEME_PRESETS: readonly ThemePreset[] = ['vivid', 'fresh', 'mono', 
 export const VIEW_DAY_OPTIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
 export const WIDGET_BACKGROUNDS: readonly WidgetBackground[] = ['light', 'dark', 'transparent'];
 
+/** 安卓桌面小组件的样式：follow 取界面风格，其余固定为一种。 */
+export type WidgetStyle = 'follow' | 'soft' | 'glass' | 'block';
+export const WIDGET_STYLES: readonly WidgetStyle[] = ['follow', 'soft', 'glass', 'block'];
+export const WIDGET_STYLE_LABEL: Record<WidgetStyle, string> = {
+  follow: '跟随界面风格',
+  soft: '柔和卡片',
+  glass: '渐变玻璃',
+  block: '课程色块',
+};
+
 /** 日志级别；dev 渠道默认 trace，其余默认 info。 */
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
@@ -88,6 +98,8 @@ export interface AppSettings {
   /** 主窗口字号 */
   fontSize: FontSizeMode;
   widgetBackground: WidgetBackground;
+  /** 安卓桌面小组件样式 */
+  widgetStyle: WidgetStyle;
   /** 注册开机自启 */
   autoStart: boolean;
   /** 开机自启时隐藏主窗口，仅驻留托盘 */
@@ -195,6 +207,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   motion: 'system',
   fontSize: 'standard',
   widgetBackground: 'light',
+  widgetStyle: 'follow',
   autoStart: false,
   startHidden: true,
   globalShortcuts: false,
@@ -359,6 +372,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   motion: oneOf('motion', MOTION_MODES, '动效'),
   fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
+  widgetStyle: oneOf('widget_style', WIDGET_STYLES, '小组件样式'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),
   globalShortcuts: flag('global_shortcuts'),
