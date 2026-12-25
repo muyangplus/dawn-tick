@@ -5,6 +5,8 @@
 
 ## [未发布]
 
+## [0.15.0] - 2026-12-25
+
 ### 新增
 
 - **小组件样式**（安卓）：桌面小组件可选柔和卡片、渐变玻璃或课程色块，默认跟随界面风格。在「设置 → 悬浮窗与小组件」里切换
@@ -695,7 +697,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.14.0...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.15.0...dev
+[0.15.0]: https://github.com/muyangplus/dawn-tick/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/muyangplus/dawn-tick/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/muyangplus/dawn-tick/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/muyangplus/dawn-tick/compare/v0.12.0...v0.13.0
