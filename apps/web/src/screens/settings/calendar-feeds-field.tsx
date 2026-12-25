@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Pencil, Trash2 } from 'lucide-react';
 import { FEED_ENTRY_LIMIT, formatDateTime, type Storage } from '@dawn-tick/core';
 import { Button } from '../../components/ui/button.tsx';
 import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
+import { FormDialog } from '../../components/ui/dialog.tsx';
 import { HelpHint } from '../../components/ui/help-hint.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
@@ -11,6 +12,8 @@ import { calendarFeedsCopy as copy } from '../../copy/calendar-feeds.ts';
 import { useAction } from '../../lib/action.ts';
 import {
   addCalendarFeed,
+  editCalendarFeed,
+  feedHost,
   readCalendarFeeds,
   refreshCalendarFeeds,
   removeCalendarFeed,
@@ -29,6 +32,7 @@ export function CalendarFeedsField({ storage, timeZone, onChanged }: CalendarFee
   const [feeds, setFeeds] = useState<CalendarFeed[]>([]);
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
+  const [editing, setEditing] = useState<{ id: string; url: string; name: string } | null>(null);
   const { busy, run } = useAction();
 
   useEffect(() => {
@@ -76,6 +80,22 @@ export function CalendarFeedsField({ storage, timeZone, onChanged }: CalendarFee
     });
   }
 
+  async function saveEdit(): Promise<void> {
+    if (editing === null) return;
+    await run({
+      scope: 'timetable',
+      label: copy.editing,
+      logLevel: 'warn',
+      fail: { what: copy.editWhat, next: copy.checkNext },
+      task: async () => {
+        const feed = await editCalendarFeed(storage, editing.id, editing, { timeZone });
+        setEditing(null);
+        await reload();
+        toast.success(copy.edited(feed.name));
+      },
+    });
+  }
+
   async function remove(feed: CalendarFeed): Promise<void> {
     await run({
       scope: 'timetable',
@@ -105,11 +125,23 @@ export function CalendarFeedsField({ storage, timeZone, onChanged }: CalendarFee
             <li key={feed.id} className="flex items-center gap-2" data-role="calendar-feed">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="truncate text-sm text-ink">{feed.name}</span>
+                <span className="truncate text-xs text-muted" data-role="calendar-feed-host">
+                  {feedHost(feed)}
+                </span>
                 <span className="text-xs text-muted">{copy.status(formatDateTime(feed.updatedAt, timeZone), feed.entries.length)}</span>
                 {feed.truncated && <span className="text-xs text-muted">{copy.truncated(FEED_ENTRY_LIMIT)}</span>}
                 {feed.unsupported > 0 && <span className="text-xs text-muted">{copy.unsupported(feed.unsupported)}</span>}
                 {feed.error !== null && <StatusLine tone="danger">{copy.statusFailed(feed.error)}</StatusLine>}
               </div>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={copy.edit(feed.name)}
+                disabled={busy}
+                onClick={() => setEditing({ id: feed.id, url: feed.url, name: feed.name })}
+              >
+                <Pencil className="size-4" aria-hidden />
+              </Button>
               <Button size="icon" variant="ghost" aria-label={copy.remove(feed.name)} onClick={() => void remove(feed)}>
                 <Trash2 className="size-4" aria-hidden />
               </Button>
@@ -158,6 +190,41 @@ export function CalendarFeedsField({ storage, timeZone, onChanged }: CalendarFee
           )}
         </div>
       </form>
+      {editing !== null && (
+        <FormDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditing(null);
+          }}
+          title={copy.editTitle}
+          submitLabel={copy.editSave}
+          submitting={busy}
+          submitDisabled={editing.url.trim() === ''}
+          onSubmit={() => void saveEdit()}
+          contentAttrs={{ 'data-role': 'calendar-feed-dialog' }}
+        >
+          <Field label={copy.editNameLabel}>
+            <Input
+              placeholder={copy.namePlaceholder}
+              maxLength={40}
+              value={editing.name}
+              onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+            />
+          </Field>
+          <Field label={copy.urlLabel}>
+            <Input
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={copy.urlPlaceholder}
+              value={editing.url}
+              onChange={(event) => setEditing({ ...editing, url: event.target.value })}
+            />
+          </Field>
+        </FormDialog>
+      )}
     </div>
   );
 }
