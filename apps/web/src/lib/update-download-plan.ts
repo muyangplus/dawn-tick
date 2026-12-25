@@ -10,9 +10,11 @@ export interface UpdateDownloadTarget {
    * `portable` 是 Windows 便携版 zip，退出应用后由原生脚本覆盖 exe。
    */
   kind: 'installer' | 'portable';
-  /** 清单里的绝对地址：version.json 的文件名由客户端拼成同源 assets raw URL */
+  /** 清单里的绝对地址：version.json 的文件名由客户端拼成 GitHub 地址 */
   url: string;
-  /** 镜像地址：先用它下载，失败或校验不符时改用 `url` */
+  /** 官网地址：最先用它下载，失败或校验不符时改用后面的地址 */
+  siteUrl?: string;
+  /** 镜像地址：先于 `url` 使用，失败或校验不符时改用 `url` */
   mirrorUrl?: string | null;
   /** 落盘文件名：固定名，重复下载覆盖旧安装包 */
   fileName: string;
@@ -54,7 +56,7 @@ function baseNameFromUrl(url: string): string {
 export const ANDROID_PACKAGE_NAME = 'DawnTick-update.apk';
 
 /** 固定落盘名：从资产名（优先）或地址取出安装包扩展名，非安装包（如便携 zip）返回 null。 */
-/** Gitee 的下载地址可能是 `…/download/v0.2.0/asset-1` 这类不带扩展名的 id，必须按发布里的原始文件名判断。 */
+/** 下载地址不一定带扩展名，优先按发布里的原始文件名判断。 */
 export function installerFileName(platform: 'windows' | 'android', url: string, name?: string): string | null {
   const lower = (name ?? baseNameFromUrl(url)).toLowerCase();
   const suffix = INSTALLER_SUFFIXES[platform].find((item) => lower.endsWith(item));
@@ -138,6 +140,7 @@ function downloadTarget(
     platform,
     kind,
     url: asset.url,
+    ...(asset.siteUrl === undefined ? {} : { siteUrl: asset.siteUrl }),
     ...(asset.mirrorUrl === undefined ? {} : { mirrorUrl: asset.mirrorUrl }),
     fileName,
     size: asset.size ?? null,

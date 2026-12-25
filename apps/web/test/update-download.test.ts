@@ -662,6 +662,181 @@ test('镜像与原始地址的内容都不符时失败，不写盘', async () =>
   assert.equal(calls.installs.length, 0);
 });
 
+// —— 官网：先走官网，失败或校验不符时换镜像，再换 GitHub ——
+
+const SITE_ASSET = { ...MIRRORED_ASSET, siteUrl: `https://www.muyangplus.top/dl/dawn-tick/release/${WINDOWS_ASSET.name}` };
+const CHUNKED_SIZE = 1024 * 1024;
+const CHUNKED = new Uint8Array(CHUNKED_SIZE).map((_byte, index) => index % 251);
+const CHUNKED_ASSET = { ...SITE_ASSET, size: CHUNKED_SIZE, sha256: digestOf(CHUNKED) };
+
+type RouteName = '官网' | '镜像' | 'GitHub';
+type Responder = (init: RequestInit | undefined) => Response | Promise<Response>;
+
+/** 按线路应答，记录每条请求走的线路与 Range。 */
+function routeFetch(routes: Partial<Record<RouteName, Responder>>): {
+  fetchImpl: typeof fetch;
+  requests: Array<{ route: RouteName; range: string | null }>;
+  order: () => RouteName[];
+} {
+  const requests: Array<{ route: RouteName; range: string | null }> = [];
+  const fetchImpl = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const route: RouteName = url === SITE_ASSET.siteUrl ? '官网' : url === SITE_ASSET.mirrorUrl ? '镜像' : 'GitHub';
+    if (route === 'GitHub') assert.equal(url, SITE_ASSET.url);
+    requests.push({ route, range: new Headers(init?.headers).get('range') });
+    const respond = routes[route];
+    if (respond === undefined) assert.fail(`不应请求${route}`);
+    return respond(init);
+  }) as unknown as typeof fetch;
+  return { fetchImpl, requests, order: () => [...new Set(requests.map((item) => item.route))] };
+}
+
+/** 按 Range 给出 CHUNKED 的一段。 */
+function partOf(init: RequestInit | undefined): Response {
+  const match = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range') ?? '');
+  assert.ok(match !== null, '应当分片请求');
+  return new Response(CHUNKED.slice(Number(match[1]), Number(match[2]) + 1), { status: 206 });
+}
+
+function runSiteDownload(
+  fetchImpl: typeof fetch,
+  host: UpdateDownloadHost,
+  extra: { asset?: typeof SITE_ASSET; signal?: AbortSignal; onState?: (state: UpdateDownloadState) => void } = {},
+): Promise<UpdateDownloadState> {
+  const { asset = SITE_ASSET, ...rest } = extra;
+  return runUpdateDownload({ plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'), host, fetchImpl, ...rest });
+}
+
+test('官网下载校验通过时不请求镜像和 GitHub', async () => {
+  const { host, calls } = fakeHost();
+  const { fetchImpl, order } = routeFetch({ 官网: () => streamResponse([GOOD]) });
+  assert.equal((await runSiteDownload(fetchImpl, host)).phase, 'done');
+  assert.deepEqual(order(), ['官网']);
+  assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+});
+
+test('官网校验不符换镜像，镜像也不符换 GitHub，每次进度从头开始', async () => {
+  const { host, calls } = fakeHost();
+  const { fetchImpl, requests } = routeFetch({
+    官网: () => streamResponse([BAD]),
+    镜像: () => streamResponse([BAD]),
+    GitHub: () => streamResponse([GOOD]),
+  });
+  const states: UpdateDownloadState[] = [];
+  const final = await runSiteDownload(fetchImpl, host, { onState: (state) => states.push(state) });
+  assert.equal(final.phase, 'done');
+  assert.deepEqual(requests.map((item) => item.route), ['官网', '镜像', 'GitHub']);
+  assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+  assert.equal(states.filter((state) => state.phase === 'downloading' && state.received === 0).length, 3);
+  assert.equal(states.some((state) => state.phase === 'failed'), false);
+});
+
+test('没有镜像时官网失败直接换 GitHub；三条线路都不符时失败且不写盘', async () => {
+  const { mirrorUrl: _mirrorUrl, ...noMirror } = SITE_ASSET;
+  const direct = routeFetch({ 官网: () => streamResponse([BAD]), GitHub: () => streamResponse([GOOD]) });
+  const plan = planUpdateDownload(manifestWith({ windows: noMirror }), 'windows');
+  const recovered = await runUpdateDownload({ plan, host: fakeHost().host, fetchImpl: direct.fetchImpl });
+  assert.equal(recovered.phase, 'done');
+  assert.deepEqual(direct.order(), ['官网', 'GitHub']);
+
+  const bad = (): Response => streamResponse([BAD]);
+  const { host, calls } = fakeHost();
+  const failed = await runSiteDownload(routeFetch({ 官网: bad, 镜像: bad, GitHub: bad }).fetchImpl, host);
+  assert.equal(failed.phase, 'failed');
+  assert.match(String(failed.error), /校验/);
+  assert.equal(calls.writes.length, 0);
+});
+
+test('官网 4 片一起开始，不先用第一片探测', async () => {
+  const { host, calls } = fakeHost();
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { fetchImpl, requests } = routeFetch({
+    官网: async (init) => {
+      if (requests.length === 4) release();
+      // 少于 4 片同时在途时这里不会放行
+      await gate;
+      return partOf(init);
+    },
+  });
+  assert.equal((await runSiteDownload(fetchImpl, host, { asset: CHUNKED_ASSET })).phase, 'done');
+  assert.equal(requests.length, 4);
+  assert.equal(new Set(requests.map((item) => item.range)).size, 4);
+  assert.equal(digestOf(calls.writes[0]!.bytes), CHUNKED_ASSET.sha256);
+});
+
+test('官网返回 429 或中途断开时不重试官网，中止其余分片后换线路', async () => {
+  const broken = (): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(1024));
+        },
+        pull(controller) {
+          controller.error(new Error('connection reset'));
+        },
+      }),
+      { status: 206 },
+    );
+  for (const [name, fail] of [
+    ['429', () => new Response(null, { status: 429 })],
+    ['中途断开', broken],
+  ] as const) {
+    const { host, calls } = fakeHost();
+    let aborted = 0;
+    const { fetchImpl, requests, order } = routeFetch({
+      官网: (init) => {
+        if (new Headers(init?.headers).get('range')?.startsWith('bytes=0-') === true) return fail();
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted += 1;
+            reject(new Error('aborted'));
+          }, { once: true });
+        });
+      },
+      镜像: partOf,
+    });
+    const final = await runSiteDownload(fetchImpl, host, { asset: CHUNKED_ASSET });
+    assert.equal(final.phase, 'done', name);
+    assert.deepEqual(order(), ['官网', '镜像'], name);
+    assert.equal(requests.filter((item) => item.route === '官网').length, 4, `${name}：每片只请求一次`);
+    assert.equal(aborted, 3, `${name}：其余三片都中止`);
+    assert.equal(digestOf(calls.writes[0]!.bytes), CHUNKED_ASSET.sha256, name);
+  }
+});
+
+test('官网下载中取消：回到 idle，不再换线路', async () => {
+  const controller = new AbortController();
+  const { host, calls } = fakeHost();
+  const { fetchImpl, order } = routeFetch({
+    官网: (init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        setImmediate(() => controller.abort());
+      }),
+  });
+  const final = await runSiteDownload(fetchImpl, host, { asset: CHUNKED_ASSET, signal: controller.signal });
+  assert.equal(final.phase, 'idle');
+  assert.deepEqual(order(), ['官网']);
+  assert.equal(calls.writes.length, 0);
+});
+
+test('官网下载前必须先有校验值', async () => {
+  const { sha256: _sha256, ...asset } = SITE_ASSET;
+  const { host } = fakeHost({ checksum: null });
+  const { fetchImpl, requests } = routeFetch({});
+  const final = await runUpdateDownload({
+    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
+    host,
+    fetchImpl,
+  });
+  assert.equal(final.phase, 'failed');
+  assert.ok(final.error?.includes(updateTaskCopy.noChecksum), final.error ?? '(无)');
+  assert.deepEqual(requests, []);
+});
+
 // —— 状态机 ——
 
 test('状态机只接受合法转移', () => {
@@ -721,34 +896,34 @@ test('路径拼接与进度文案', () => {
   assert.equal(formatDownloadProgress({ ...INITIAL_UPDATE_STATE, phase: 'verifying', message: '正在校验安装包…' }), '正在校验安装包…');
 });
 
-// —— Gitee 资产：下载地址不带扩展名，扩展名按发布里的原始文件名判断 ——
+// —— 下载地址不带扩展名时，扩展名按发布里的原始文件名判断 ——
 
-const GITEE_WINDOWS_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-1',
+const BARE_WINDOWS_ASSET = {
+  url: 'https://example.com/download/asset-1',
   name: 'DawnTick-0.5.0-release-windows-x64-setup.exe',
   size: 12,
 };
-const GITEE_PORTABLE_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-2',
+const BARE_PORTABLE_ASSET = {
+  url: 'https://example.com/download/asset-2',
   name: 'DawnTick-0.5.0-release-windows-x64-portable.zip',
   size: 14,
 };
-const GITEE_ANDROID_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-3',
+const BARE_ANDROID_ASSET = {
+  url: 'https://example.com/download/asset-3',
   name: 'DawnTick-0.5.0-release-android.apk',
   size: 9,
 };
 
-test('Gitee 下载地址不以 .exe 结尾时按资产名判定安装包', () => {
-  const plan = planUpdateDownload(manifestWith({ windows: GITEE_WINDOWS_ASSET }), 'windows');
+test('下载地址不以 .exe 结尾时按资产名判定安装包', () => {
+  const plan = planUpdateDownload(manifestWith({ windows: BARE_WINDOWS_ASSET }), 'windows');
   assert.equal(plan.kind, 'download');
   if (plan.kind !== 'download') return;
-  assert.equal(plan.target.url, GITEE_WINDOWS_ASSET.url, '下载仍用清单里的绝对地址');
+  assert.equal(plan.target.url, BARE_WINDOWS_ASSET.url, '下载仍用清单里的绝对地址');
   assert.equal(plan.target.fileName, 'DawnTick-update.exe');
-  assert.equal(plan.target.assetName, GITEE_WINDOWS_ASSET.name, 'SHA256SUMS.txt 仍按资产原名匹配');
+  assert.equal(plan.target.assetName, BARE_WINDOWS_ASSET.name, 'SHA256SUMS.txt 仍按资产原名匹配');
 
   const portable = planUpdateDownload(
-    manifestWith({ windowsPortable: GITEE_PORTABLE_ASSET }),
+    manifestWith({ windowsPortable: BARE_PORTABLE_ASSET }),
     'windows',
     'portable',
   );
@@ -756,17 +931,17 @@ test('Gitee 下载地址不以 .exe 结尾时按资产名判定安装包', () =>
   if (portable.kind === 'download') {
     assert.equal(portable.target.kind, 'portable');
     assert.equal(portable.target.fileName, 'DawnTick-update.zip');
-    assert.equal(portable.target.assetName, GITEE_PORTABLE_ASSET.name);
+    assert.equal(portable.target.assetName, BARE_PORTABLE_ASSET.name);
   }
 
-  const android = planUpdateDownload(manifestWith({ android: GITEE_ANDROID_ASSET }), 'android');
+  const android = planUpdateDownload(manifestWith({ android: BARE_ANDROID_ASSET }), 'android');
   assert.equal(android.kind, 'download');
   if (android.kind === 'download') assert.equal(android.target.fileName, 'DawnTick-update.apk');
 });
 
 test('资产名与扩展名不符时仍按资产名判定，不把 zip 当安装包', () => {
   const notInstaller = planUpdateDownload(
-    manifestWith({ windows: { url: 'https://gitee.com/x/asset-1', name: 'DawnTick-0.5.0-release-windows-x64-portable.zip' } }),
+    manifestWith({ windows: { url: 'https://example.com/x/asset-1', name: 'DawnTick-0.5.0-release-windows-x64-portable.zip' } }),
     'windows',
   );
   assert.equal(notInstaller.kind, 'unavailable');
@@ -774,9 +949,9 @@ test('资产名与扩展名不符时仍按资产名判定，不把 zip 当安装
 
   // 没有 name 时退回地址判扩展名（旧清单/version.json 直连清单）
   assert.equal(installerFileName('windows', 'https://x/DawnTick-0.5.0-release-windows-x64-setup.exe'), 'DawnTick-update.exe');
-  assert.equal(installerFileName('windows', 'https://gitee.com/x/asset-1', GITEE_WINDOWS_ASSET.name), 'DawnTick-update.exe');
-  assert.equal(portableFileName('https://gitee.com/x/asset-2', GITEE_PORTABLE_ASSET.name), 'DawnTick-update.zip');
-  assert.equal(portableFileName('https://gitee.com/x/asset-2'), null);
+  assert.equal(installerFileName('windows', 'https://example.com/x/asset-1', BARE_WINDOWS_ASSET.name), 'DawnTick-update.exe');
+  assert.equal(portableFileName('https://example.com/x/asset-2', BARE_PORTABLE_ASSET.name), 'DawnTick-update.zip');
+  assert.equal(portableFileName('https://example.com/x/asset-2'), null);
 });
 
 test('C1 安装包暂存句柄可持久化并原样还原', async () => {

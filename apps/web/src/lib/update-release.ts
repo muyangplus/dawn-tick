@@ -182,7 +182,7 @@ function assetsFromRelease(
   return checksums === undefined ? { assets } : { assets, checksumsUrl: checksums.url };
 }
 
-/** 把发布响应（GitHub 与 Gitee 同形）转成本模块清单：channel 固定为本次查询的 feed，取不到版本或结构不符返回 null。 */
+/** 把发布响应转成本模块清单：channel 固定为本次查询的 feed，取不到版本或结构不符返回 null。 */
 /** 回滚到正式版也从发布列表里挑目标（`lib/update-preferences.ts`），因此导出这条纯转换。 */
 export function manifestFromRelease(feed: UpdateChannel, value: unknown): UpdateManifest | null {
   const record = asRecord(value);

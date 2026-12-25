@@ -36,7 +36,7 @@ import {
   updateStatus,
 } from './kit/update.ts';
 
-const WINDOWS = { platform: 'windows', installKind: 'installed', source: 'gitee' } as const;
+const WINDOWS = { platform: 'windows', installKind: 'installed', source: 'site' } as const;
 
 beforeEach(() => dismissUpdateTask());
 afterEach(() => dismissUpdateTask());
@@ -79,7 +79,7 @@ test('下载就绪后记下安装包，重启后恢复为可安装', async () =>
   }
   const record = await readStagedUpdate(storage);
   assert.equal(record?.manifest.version, '1.1.0');
-  assert.equal(record?.source, 'gitee');
+  assert.equal(record?.source, 'site');
   assert.equal(record?.sha256, PAYLOAD_SHA256);
 
   dismissUpdateTask();
@@ -98,9 +98,17 @@ test('下载就绪后记下安装包，重启后恢复为可安装', async () =>
   const task = updateTaskSnapshot();
   assert.equal(task.status, 'ready');
   assert.equal(task.version, '1.1.0');
-  assert.equal(task.source, 'gitee');
+  assert.equal(task.source, 'site');
   assert.equal(task.installed, false);
   assert.deepEqual(calls.installs, [], '恢复不等于安装');
+});
+
+test('旧记录里的来源 gitee 按未知处理，安装包仍可恢复', async () => {
+  const { source: _source, ...record } = stagedRecord('1.1.0');
+  const { storage } = metaStorage({ [STAGED_UPDATE_META_KEY]: JSON.stringify({ ...record, source: 'gitee' }) });
+  const staged = await readStagedUpdate(storage);
+  assert.equal(staged?.manifest.version, '1.1.0');
+  assert.equal(staged?.source, null);
 });
 
 test('Web 的就绪状态与失败的下载不写记录', async () => {
@@ -219,7 +227,7 @@ test('撤回判断：只认同一个源直连给出的更低版本', () => {
   } as const;
   assert.equal(isStagedWithdrawn(base), true);
   assert.equal(isStagedWithdrawn({ ...base, mirrored: true }), false, '经镜像');
-  assert.equal(isStagedWithdrawn({ ...base, source: 'gitee' }), false, '另一个源');
+  assert.equal(isStagedWithdrawn({ ...base, source: 'site' }), false, '另一个源');
   assert.equal(isStagedWithdrawn({ ...base, staged: { version: '1.1.0', source: null } }), false, '来源未知');
   assert.equal(isStagedWithdrawn({ ...base, latest: null }), false, '没有版本号');
   assert.equal(isStagedWithdrawn({ ...base, latest: '1.1.0' }), false, '相同');

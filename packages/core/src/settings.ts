@@ -55,12 +55,12 @@ export const TODO_SORTS: readonly TodoSort[] = ['start', 'type', 'priority'];
 export type WalMode = 'auto' | 'on' | 'off';
 export const WAL_MODES: readonly WalMode[] = ['auto', 'on', 'off'];
 
-/** 更新下载源：auto 自动探测延迟，gitee 国内镜像，github 国际源。 */
-export type DownloadSourceChoice = 'auto' | 'gitee' | 'github';
-export const DOWNLOAD_SOURCE_CHOICES: readonly DownloadSourceChoice[] = ['auto', 'gitee', 'github'];
+/** 更新下载源：auto 先用官网、不可用时用 GitHub；site 官网，github 国际源。旧值 gitee 读出来按 auto。 */
+export type DownloadSourceChoice = 'auto' | 'site' | 'github';
+export const DOWNLOAD_SOURCE_CHOICES: readonly DownloadSourceChoice[] = ['auto', 'site', 'github'];
 export const DOWNLOAD_SOURCE_CHOICE_LABEL: Record<DownloadSourceChoice, string> = {
   auto: '自动检测',
-  gitee: '国内（Gitee）',
+  site: '国内（官网）',
   github: '国际（GitHub）',
 };
 
@@ -161,7 +161,7 @@ export interface AppSettings {
   autoDownloadUpdate: boolean;
   /** 更新到新版本后弹出新版本内容 */
   releaseNotesOnUpdate: boolean;
-  /** 更新下载源：自动探测 / 国内 Gitee / 国际 GitHub；旧库缺键按 auto */
+  /** 更新下载源：自动 / 官网 / GitHub；旧库缺键或存着 gitee 时按 auto */
   downloadSource: DownloadSourceChoice;
   /** GitHub 源的镜像加速地址；空串为直连 */
   githubMirror: string;

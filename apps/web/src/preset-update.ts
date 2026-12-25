@@ -8,6 +8,7 @@ import {
   sha256HexSync,
   validateSystems,
   validateTimetables,
+  type AppSettings,
   type Storage,
   type SystemConfig,
   type TimetablePreset,
@@ -22,6 +23,7 @@ import {
 import { PRESET_CONTENT_META_KEY, PRESET_SNAPSHOT_META_KEY } from './lib/meta-keys.ts';
 import { errorMessage } from './lib/errors.ts';
 import { withTimeout } from './lib/timeout.ts';
+import { logDebug } from './log.ts';
 import type { PresetIndex } from './preset-index.ts';
 import { presetUpdateCopy } from './copy/update-preset.ts';
 
@@ -46,14 +48,14 @@ export const PRESET_VERSION_API_URL =
 export const PRESET_SNAPSHOT_API_URL = (version: string): string =>
   `https://api.github.com/repos/muyangplus/dawn-tick-presets/contents/snapshot/presets-${version}.json`;
 
-/** 预设数据的实际来源：`raw` 为 raw.githubusercontent.com / gitee.com 直连，`api` 为 contents 接口回退。 */
+/** 预设数据的实际来源：`raw` 为官网或 raw.githubusercontent.com 直连，`api` 为 contents 接口回退。 */
 export type PresetRemoteSource = 'raw' | 'api';
 
 /** GitHub 接口的 accept（raw 直连沿用 application/json）。 */
 const GITHUB_API_ACCEPT = 'application/vnd.github+json';
 
 /** 两个下载源互为回退。 */
-const OTHER_SOURCE: Record<DownloadSource, DownloadSource> = { github: 'gitee', gitee: 'github' };
+const OTHER_SOURCE: Record<DownloadSource, DownloadSource> = { github: 'site', site: 'github' };
 
 /** 内置预设的版本号：来自 core 的 `preset-version.json`（与预设仓库发布版一致）。 */
 export const BUILTIN_PRESET_VERSION: string = CORE_BUILTIN_PRESET_VERSION;
@@ -84,7 +86,7 @@ export interface PresetUpdateStatus {
   error: string | null;
   /** 实际取到数据的来源（raw / api）；失败时为 undefined（原有字段的含义与类型不变） */
   source?: PresetRemoteSource;
-  /** 实际使用的下载源：Gitee 或 GitHub */
+  /** 实际使用的下载源：官网或 GitHub */
   downloadSource?: DownloadSource;
 }
 
@@ -195,7 +197,7 @@ function requireJsonVersion(value: unknown): string | null {
 interface PresetFetchSource {
   kind: PresetRemoteSource;
   url: string;
-  /** 这条地址属于哪个下载源：界面与结果要标明 Gitee / GitHub */
+  /** 这条地址属于哪个下载源：界面与结果要标明 */
   downloadSource: DownloadSource;
 }
 
@@ -205,19 +207,25 @@ interface PresetFetchResult {
   downloadSource: DownloadSource;
 }
 
-/** 一个下载源内部的取源顺序：raw 直连 → contents API（base64）。 */
+/** 一个下载源内部的取源顺序：raw 直连 → contents API（base64）；官网只有文件。 */
 function sourcesOf(kind: 'version' | 'snapshot', source: DownloadSource, version: string): PresetFetchSource[] {
-  if (kind === 'version') {
-    return [
-      { kind: 'raw', url: presetVersionUrl(source), downloadSource: source },
-      { kind: 'api', url: presetContentsUrl(source, 'version.json'), downloadSource: source },
-    ];
-  }
-  const path = `snapshot/presets-${version}.json`;
-  return [
-    { kind: 'raw', url: presetSnapshotUrl(source, version), downloadSource: source },
-    { kind: 'api', url: presetContentsUrl(source, path), downloadSource: source },
-  ];
+  const url = kind === 'version' ? presetVersionUrl(source) : presetSnapshotUrl(source, version);
+  const raw: PresetFetchSource = { kind: 'raw', url, downloadSource: source };
+  if (source === 'site') return [raw];
+  const path = kind === 'version' ? 'version.json' : `snapshot/presets-${version}.json`;
+  return [raw, { kind: 'api', url: presetContentsUrl(path), downloadSource: source }];
+}
+
+/**
+ * 预设按下载源设置选线路，不探测：文件小，直接取比先测速快。
+ * 各渠道的应用用同一份预设，开发版也可以从官网取。
+ */
+export function presetFetchOptionsOf(
+  settings: Pick<AppSettings, 'downloadSource'>,
+): Required<PresetFetchOptions> {
+  return settings.downloadSource === 'github'
+    ? { source: 'github', fallback: false }
+    : { source: 'site', fallback: true };
 }
 
 /** 取源计划：首选源整条链路 → （允许时）另一个源整条链路。 */
@@ -271,6 +279,7 @@ function parseContentsPayload(payload: unknown): unknown {
 async function readPresetJson(
   sources: readonly PresetFetchSource[],
   doFetch: typeof fetch,
+  timeoutMs = 15_000,
 ): Promise<PresetFetchResult> {
   let lastError: string | null = null;
   for (const source of sources) {
@@ -279,13 +288,13 @@ async function readPresetJson(
         doFetch(source.url, {
           headers: { accept: source.kind === 'api' ? GITHUB_API_ACCEPT : 'application/json' },
         }),
-        15_000,
+        timeoutMs,
         presetUpdateCopy.manifestTimeout,
       );
       if (!response.ok) throw new Error(presetUpdateCopy.httpStatus(response.status));
       const payload: unknown = await withTimeout(
         response.json() as Promise<unknown>,
-        15_000,
+        timeoutMs,
         presetUpdateCopy.manifestTimeout,
       );
       const value = source.kind === 'api' ? parseContentsPayload(payload) : payload;
@@ -295,6 +304,14 @@ async function readPresetJson(
     }
   }
   throw new Error(lastError ?? presetUpdateCopy.sourceUnreachableBare);
+}
+
+/** 向 GitHub 确认官网是否晚一步时的等待上限。 */
+const CONFIRM_TIMEOUT_MS = 5_000;
+
+function isNewerPreset(value: unknown, cachedVersion: string): boolean {
+  const version = requireJsonVersion(value);
+  return version !== null && comparePresetVersions(version, cachedVersion) > 0;
 }
 
 /** 检查有没有更新的预设版本：按下载源 raw → api，允许时再回退另一个源；失败收敛为可读 error、不向界面抛出。 */
@@ -320,6 +337,18 @@ export async function checkPresetUpdate(options: {
   } catch (cause: unknown) {
     // 文案已是可读句子（最后一条来源的原因，网络类已包成「无法连接预设源（…）」），不再二次包装
     return { available: false, version: null, error: errorMessage(cause) };
+  }
+
+  // 官网可能晚一步：它没有更高版本时，再看一眼 GitHub；连不上就以官网为准
+  if (result.downloadSource === 'site' && options.fallback === true && !isNewerPreset(result.value, options.cachedVersion)) {
+    try {
+      const confirmed = await readPresetJson(sourcesOf('version', 'github', '').slice(0, 1), doFetch, CONFIRM_TIMEOUT_MS);
+      if (requireJsonVersion(result.value) === null || isNewerPreset(confirmed.value, options.cachedVersion)) {
+        result = confirmed;
+      }
+    } catch (cause: unknown) {
+      logDebug('preset', '没能向 GitHub 确认预设版本', { message: errorMessage(cause) });
+    }
   }
 
   const parsed = result.value;
@@ -355,9 +384,26 @@ export async function fetchSnapshot(
   if (typeof doFetch !== 'function') throw new Error(presetUpdateCopy.snapshotOffline);
 
   const trimmed = version.trim();
+  // 官网的文件坏了时整份改从 GitHub 取
+  if (options.source === 'site' && options.fallback === true) {
+    try {
+      return await readSnapshot(trimmed, doFetch, { source: 'site' });
+    } catch (cause: unknown) {
+      logDebug('preset', '官网快照不可用，改用 GitHub', { message: errorMessage(cause) });
+      return readSnapshot(trimmed, doFetch, { source: 'github' });
+    }
+  }
+  return readSnapshot(trimmed, doFetch, options);
+}
+
+async function readSnapshot(
+  version: string,
+  doFetch: typeof fetch,
+  options: PresetFetchOptions,
+): Promise<PresetSnapshot> {
   let parsed: unknown;
   try {
-    const result = await readPresetJson(presetSourcesFor('snapshot', options, trimmed), doFetch);
+    const result = await readPresetJson(presetSourcesFor('snapshot', options, version), doFetch);
     parsed = result.value;
   } catch (cause: unknown) {
     throw new Error(presetUpdateCopy.snapshotDownloadFailed(errorMessage(cause)));

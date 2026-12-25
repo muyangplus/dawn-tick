@@ -49,13 +49,13 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       {
         id: 'update-source',
         title: '下载源与自动检测',
-        summary: '默认同时探测 Gitee 与 GitHub，用较快的源',
-        keywords: ['下载源', '自动检测', 'Gitee', 'GitHub', '回退', '版本', '源', '镜像', '加速'],
+        summary: '默认先用官网，不可用时换 GitHub',
+        keywords: ['下载源', '自动检测', '官网', 'GitHub', '回退', '版本', '源', '镜像', '加速'],
         steps: [
           '进入「设置 → 更新」，找到「下载源」。',
-          '「自动检测」同时探测 Gitee 与 GitHub 的 version.json，用先完成的源。',
-          '一个源不可用或还没发布时，自动回退到另一个源。',
-          '要固定来源，选 Gitee 或 GitHub。',
+          '「自动检测」优先用官网，官网不可用或下载中断时改用 GitHub。',
+          '要指定先用哪个，选「国内（官网）」或「国际（GitHub）」。',
+          '开发版只能从 GitHub 更新。',
           'GitHub 较慢时，在「GitHub 镜像加速」选一个镜像，或选「自定义地址」自己填写。',
           '镜像不可用，或签名、校验不符时，自动改为直连。',
           '自动更新失败时，点「更多 → 复制下载链接」或「打开发布页」手动下载。',

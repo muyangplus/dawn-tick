@@ -415,7 +415,7 @@ test('update_settings 拒绝 AI 接口地址与 WebDAV 地址、用户名，参�
 
 test('update_settings 先去掉首尾空白再校验时区与枚举', async () => {
   assert.deepEqual(await parse('update_settings', { timeZone: ' Asia/Tokyo ' }, fakeHost()), { timeZone: 'Asia/Tokyo' });
-  assert.deepEqual(await parse('update_settings', { theme: ' dark ', downloadSource: '\tgitee\n' }, fakeHost()), { theme: 'dark', downloadSource: 'gitee' });
+  assert.deepEqual(await parse('update_settings', { theme: ' dark ', downloadSource: '\tsite\n' }, fakeHost()), { theme: 'dark', downloadSource: 'site' });
   // 去空白后与当前相同也算没改
   await assert.rejects(parse('update_settings', { theme: ' system ' }, fakeHost()), argError(/没有要改的设置/));
   await assert.rejects(parse('update_settings', { timeZone: ' Mars/Olympus ' }, fakeHost()), argError(/无效的时区/));
