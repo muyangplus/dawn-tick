@@ -1,5 +1,6 @@
 import { BACKUP_PASSWORD_MIN_LENGTH } from '../../lib/backup-crypto.ts';
-import { Field, Input } from '../../components/ui/input.tsx';
+import { Field } from '../../components/ui/input.tsx';
+import { PasswordInput } from '../../components/ui/password-input.tsx';
 import { FormDialog } from '../../components/ui/dialog.tsx';
 import { transferCopy as copy } from '../../copy/backup-transfer.ts';
 import { HelpLink } from '../../components/help-link.tsx';
@@ -53,20 +54,16 @@ export function ExportEncryptionFields({
             label={copy.passwordLabel}
             hint={copy.passwordHint(BACKUP_PASSWORD_MIN_LENGTH)}
           >
-            <Input
+            <PasswordInput
               data-role="export-password"
-              type="password"
-              autoComplete="new-password"
               aria-label={copy.passwordLabel}
               value={password}
               onChange={(event) => onPasswordChange(event.target.value)}
             />
           </Field>
           <Field label={copy.confirmLabel}>
-            <Input
+            <PasswordInput
               data-role="export-password-confirm"
-              type="password"
-              autoComplete="new-password"
               aria-label={copy.confirmAriaLabel}
               value={confirm}
               onChange={(event) => onConfirmChange(event.target.value)}
@@ -119,9 +116,8 @@ export function UnlockBackupDialog({
       contentAttrs={{ 'data-role': 'unlock-backup-dialog' }}
     >
       <Field label={copy.unlockLabel} hint={copy.unlockHint} error={error ?? undefined}>
-        <Input
+        <PasswordInput
           data-role="unlock-backup-password"
-          type="password"
           autoComplete="current-password"
           aria-label={copy.unlockLabel}
           value={password}

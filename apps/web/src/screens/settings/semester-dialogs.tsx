@@ -14,6 +14,8 @@ import { DangerDialog, FormDialog } from '../../components/ui/dialog.tsx';
 import { semestersCopy } from '../../copy/settings-semesters.ts';
 import { countForSemester, type SemesterCounts } from '../../delete-counts.ts';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { NumberInput } from '../../components/ui/number-input.tsx';
+import { TimeZonePicker } from '../../components/time-zone-picker.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import { NewSemesterFields, useNewSemester, type NewSemesterInput } from './new-semester.tsx';
 
@@ -101,16 +103,15 @@ export function EditSemesterDialog({ semester, storage, onClose, onChanged }: Ed
         <Input type="date" value={editStart} onChange={(event) => setEditStart(event.target.value)} />
       </Field>
       <Field label={semestersCopy.weeksLabel}>
-        <Input
-          type="number"
+        <NumberInput
           min={1}
           max={30}
           value={editWeeks}
-          onChange={(event) => setEditWeeks(Number(event.target.value))}
+          onValueChange={setEditWeeks}
         />
       </Field>
       <Field label={semestersCopy.timeZoneLabel} error={!isValidTimeZone(editZone) ? semestersCopy.timeZoneInvalid : undefined}>
-        <Input value={editZone} onChange={(event) => setEditZone(event.target.value)} />
+        <TimeZonePicker value={editZone} onSelect={setEditZone} ariaLabel={semestersCopy.timeZoneLabel} />
       </Field>
     </FormDialog>
   );

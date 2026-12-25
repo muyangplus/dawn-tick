@@ -1,6 +1,8 @@
 import type { AppData } from '../../data.ts';
 import { Button } from '../ui/button.tsx';
 import { Field, Input } from '../ui/input.tsx';
+import { SuggestInput } from '../ui/suggest-input.tsx';
+import { PeriodRangeFields } from '../period-select.tsx';
 import type { AdjustSectionProps } from './section-props.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
@@ -12,7 +14,7 @@ const SCOPE_ITEMS = [
 ] as const;
 
 /** 改期：生效范围 + 调整后的日期、节次与教室。 */
-export function AdjustMoveFields({ form, update, data }: AdjustSectionProps & { data: AppData }) {
+export function AdjustMoveFields({ form, update, data, places }: AdjustSectionProps & { data: AppData; places: readonly string[] }) {
   const { scope, targetWeek, newDate, newStart, newEnd, newRoom } = form;
   const scopeItem = SCOPE_ITEMS.find((item) => item.id === scope) ?? SCOPE_ITEMS[0];
   const newDateHint = adjustCopy.newDateHint[scope];
@@ -55,39 +57,24 @@ export function AdjustMoveFields({ form, update, data }: AdjustSectionProps & { 
           onChange={(event) => update({ newDate: event.target.value })}
         />
       </Field>
-      <div className="flex flex-wrap gap-3">
-        <Field label={adjustCopy.periodStartLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodStartLabel}
-            value={newStart}
-            onChange={(event) => update({ newStart: event.target.value })}
+      <PeriodRangeFields
+        slots={data.slots}
+        start={newStart}
+        end={newEnd}
+        onChange={(range) => update({ newStart: range.start, newEnd: range.end })}
+        startLabel={adjustCopy.periodStartLabel}
+        endLabel={adjustCopy.periodEndLabel}
+      />
+      {scope !== 'weekly' && (
+        <Field label={adjustCopy.roomLabel}>
+          <SuggestInput
+            value={newRoom}
+            onValueChange={(room) => update({ newRoom: room })}
+            suggestions={places}
+            ariaLabel={adjustCopy.roomLabel}
           />
         </Field>
-        <Field label={adjustCopy.periodEndLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodEndLabel}
-            value={newEnd}
-            onChange={(event) => update({ newEnd: event.target.value })}
-          />
-        </Field>
-        {scope !== 'weekly' && (
-          <Field label={adjustCopy.roomLabel}>
-            <Input
-              value={newRoom}
-              aria-label={adjustCopy.roomLabel}
-              onChange={(event) => update({ newRoom: event.target.value })}
-            />
-          </Field>
-        )}
-      </div>
+      )}
     </div>
   );
 }

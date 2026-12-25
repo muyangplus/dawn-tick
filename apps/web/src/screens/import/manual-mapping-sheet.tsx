@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { PageInspection } from '@dawn-tick/core';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '../../components/ui/button.tsx';
-import { Field, Input } from '../../components/ui/input.tsx';
+import { Field } from '../../components/ui/input.tsx';
+import { NumberInput } from '../../components/ui/number-input.tsx';
 import { InlineError } from '../../components/ui/inline-error.tsx';
 import { Sheet } from '../../components/ui/sheet.tsx';
 import { useBreakpoint } from '../../lib/use-media.ts';
@@ -106,41 +107,37 @@ export function ManualMappingSheet({
           </div>
           <div className="grid grid-cols-2 gap-2 tablet:flex tablet:flex-wrap tablet:items-end">
             <Field label={importMappingCopy.headerRowLabel}>
-              <Input
+              <NumberInput
                 ref={headerRowInput}
-                type="number"
                 min={0}
                 aria-label={importMappingCopy.headerRowLabel}
                 value={mapHeaderRow}
-                onChange={(event) => onMapHeaderRow(Number(event.target.value))}
+                onValueChange={onMapHeaderRow}
               />
             </Field>
             <Field label={importMappingCopy.dayStartLabel}>
-              <Input
-                type="number"
+              <NumberInput
                 min={0}
                 aria-label={importMappingCopy.dayStartLabel}
                 value={mapDayStart}
-                onChange={(event) => onMapDayStart(Number(event.target.value))}
+                onValueChange={onMapDayStart}
               />
             </Field>
             <Field label={importMappingCopy.dayCountLabel}>
-              <Input
-                type="number"
+              <NumberInput
                 min={1}
                 max={7}
                 aria-label={importMappingCopy.dayCountLabel}
                 value={mapDayCount}
-                onChange={(event) => onMapDayCount(Number(event.target.value))}
+                onValueChange={onMapDayCount}
               />
             </Field>
             <Field label={importMappingCopy.periodColumnLabel} help={importMappingCopy.periodColumnHelp}>
-              <Input
-                type="number"
+              <NumberInput
                 min={-1}
                 aria-label={importMappingCopy.periodColumnLabel}
                 value={mapPeriodColumn}
-                onChange={(event) => onMapPeriodColumn(Number(event.target.value))}
+                onValueChange={onMapPeriodColumn}
               />
             </Field>
           </div>

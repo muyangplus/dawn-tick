@@ -101,6 +101,15 @@ function changeFeeds(storage: Storage, change: (feeds: CalendarFeed[]) => Calend
   return next;
 }
 
+/** 列表里用来辨认的网站名；完整地址可能带访问口令，不显示。 */
+export function feedHost(feed: Pick<CalendarFeed, 'url'>): string {
+  try {
+    return new URL(feed.url).host;
+  } catch {
+    return '';
+  }
+}
+
 /** webcal 换成 https，没写协议的补上；不是网址返回 null。 */
 export function normalizeFeedUrl(raw: string): string | null {
   const text = raw.trim().replace(/^webcals?:\/\//i, 'https://');
@@ -181,6 +190,34 @@ export async function addCalendarFeed(
   return feed;
 }
 
+/** 改名称或地址。换了地址或清空名称才重新读取，读不到就保持原样并抛出可读原因。 */
+export async function editCalendarFeed(
+  storage: Storage,
+  id: string,
+  input: { url: string; name: string },
+  context: FeedContext,
+): Promise<CalendarFeed> {
+  const url = normalizeFeedUrl(input.url);
+  if (url === null) throw new Error(copy.badUrl);
+  const check = (feeds: readonly CalendarFeed[]): CalendarFeed => {
+    const target = feeds.find((feed) => feed.id === id);
+    if (target === undefined) throw new Error(copy.gone);
+    if (feeds.some((feed) => feed.id !== id && feed.url === url)) throw new Error(copy.duplicate);
+    return target;
+  };
+  const before = check(await readCalendarFeeds(storage));
+  const typed = input.name.trim();
+  const fresh = url !== before.url || typed === '' ? await readFeed(url, context) : null;
+  const name = typed || fresh?.calendarName || new URL(url).hostname;
+  let saved = before;
+  await changeFeeds(storage, (feeds) => {
+    saved = { ...check(feeds), name, url, ...fresh?.content };
+    return feeds.map((feed) => (feed.id === id ? saved : feed));
+  });
+  logInfo('timetable', '订阅日历已修改', { host: urlForLog(url), reread: fresh !== null });
+  return saved;
+}
+
 export async function removeCalendarFeed(storage: Storage, id: string): Promise<void> {
   await changeFeeds(storage, (feeds) => feeds.filter((feed) => feed.id !== id));
 }
@@ -209,7 +246,10 @@ export async function refreshCalendarFeeds(
       }
     }),
   );
-  await changeFeeds(storage, (feeds) => feeds.map((feed) => ({ ...feed, ...results.get(feed.id) })));
+  await changeFeeds(storage, (feeds) =>
+    // 更新期间换了地址的，旧地址的内容作废
+    feeds.map((feed) => (due.some((item) => item.id === feed.id && item.url === feed.url) ? { ...feed, ...results.get(feed.id) } : feed)),
+  );
   const failed = [...results.values()].filter((result) => typeof result.error === 'string').length;
   logInfo('timetable', '订阅日历已更新', { updated: due.length - failed, failed });
   return { updated: due.length - failed, failed };

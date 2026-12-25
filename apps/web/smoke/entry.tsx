@@ -1250,6 +1250,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       moveDateInput.value === dropColumnDate,
     `${moveDialogText.slice(-60)} / 落点=${dropColumnDate} / 弹窗=${moveDateInput instanceof window.HTMLInputElement ? moveDateInput.value : '(无日期)'}`,
   );
+  const adjustPeriods = [adjustCopy.periodStartLabel, adjustCopy.periodEndLabel].map((label) =>
+    moveDialog?.querySelector<HTMLElement>(`[aria-label="${label}"]`) ?? null,
+  );
+  check(
+    '调课弹窗的节次是下拉框，带上课时间',
+    adjustPeriods.every((item) => item?.tagName === 'BUTTON' && item.getAttribute('role') === 'combobox') &&
+      /^第 1 节 \d{2}:\d{2}$/.test(triggerText(adjustCopy.periodStartLabel)) &&
+      /^第 2 节 \d{2}:\d{2}$/.test(triggerText(adjustCopy.periodEndLabel)),
+    adjustPeriods.map((item) => (item === null ? '(无)' : `${item.tagName} ${item.textContent ?? ''}`)).join(' / '),
+  );
   if (clickByText(document.body, '取消')) await flush(6);
   check('取消调课弹窗后课表不变', (view.container.textContent ?? '').includes('高数'), '');
 
@@ -3071,6 +3081,45 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       document.querySelector('[aria-label="周次双周"]') !== null,
     '',
   );
+  // 教师框：可以从用过的教师里选，也可以直接输入
+  const teacherInput = document.querySelector<HTMLInputElement>(`input[aria-label="${courseFormCopy.teacherLabel}"]`);
+  const teacherToggle = `button[aria-label="${uiCopy.combobox.toggleAria(courseFormCopy.teacherLabel)}"]`;
+  const teacherOptions = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>(
+      `[role="listbox"][aria-label="${uiCopy.combobox.listAria(courseFormCopy.teacherLabel)}"] [role="option"]`,
+    ),
+  ];
+  const teacherNames = (): string[] => teacherOptions().map((item) => (item.textContent ?? '').trim());
+  await waitFor(() => document.querySelector(teacherToggle) !== null);
+  document.querySelector<HTMLElement>(teacherToggle)?.click();
+  await flush(4);
+  const listedTeachers = teacherNames();
+  // 选一位与当前不同的，才看得出填入
+  const pickedTeacher = ['张老师', '李老师'].find((name) => name !== teacherInput?.value) ?? '';
+  teacherOptions().find((item) => (item.textContent ?? '').trim() === pickedTeacher)?.click();
+  await flush(4);
+  check(
+    '课程表单的教师框点开列出已有教师，点一项填入',
+    listedTeachers.includes('张老师') &&
+      listedTeachers.includes('李老师') &&
+      teacherInput?.value === pickedTeacher &&
+      teacherOptions().length === 0,
+    `候选=${listedTeachers.join('、') || '(无)'} / 点选=${pickedTeacher} / 输入框=${teacherInput?.value ?? '(无)'}`,
+  );
+  // 输入内容能匹配到候选时按回车，也不能被候选替换
+  let typedTeachers: string[] = [];
+  if (teacherInput !== null) {
+    setInputValue(teacherInput, '张老');
+    await flush(4);
+    typedTeachers = teacherNames();
+    pressEnter(teacherInput);
+    await flush(4);
+  }
+  check(
+    '教师框直接输入后回车保留输入内容',
+    typedTeachers.join() === '张老师' && teacherInput?.value === '张老' && teacherOptions().length === 0,
+    `候选=${typedTeachers.join('、') || '(无)'} / 输入框=${teacherInput?.value ?? '(无)'}`,
+  );
   if (clickByText(document.body, '取消')) await flush(6);
   check(
     '默认关着开发者特性：诊断入口不显示，也没有示例数据按钮',
@@ -4744,6 +4793,33 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     (view.container.querySelector('[data-role="backup-settings"]')?.textContent ?? '').slice(0, 80),
   );
 
+  // 数字框：清空时不改设置，没填完就离开则恢复原值
+  const keepInput = view.container.querySelector<HTMLInputElement>('[data-role="backup-keep"]');
+  const keepStorage = validatedStorage(await openIndexedDbStorage());
+  const keepBefore = (await readSettings(keepStorage)).backupKeep;
+  const keepShown = keepInput?.value ?? '';
+  let keepCleared = '(无)';
+  if (keepInput !== null) {
+    setInputValue(keepInput, '');
+    await flush(8);
+    keepCleared = keepInput.value;
+  }
+  const keepWhileEmpty = (await readSettings(keepStorage)).backupKeep;
+  if (keepInput !== null) {
+    blurInput(keepInput);
+    await flush(8);
+  }
+  const keepAfterBlur = (await readSettings(keepStorage)).backupKeep;
+  check(
+    '备份份数可以清空，清空时设置不变，失焦后恢复原值',
+    keepShown === String(keepBefore) &&
+      keepCleared === '' &&
+      keepWhileEmpty === keepBefore &&
+      keepInput?.value === keepShown &&
+      keepAfterBlur === keepBefore,
+    `原值=${keepShown} 清空后=${keepCleared || '(空)'} 失焦后=${keepInput?.value ?? '(无)'} 设置=${keepBefore}/${keepWhileEmpty}/${keepAfterBlur}`,
+  );
+
   // —— P1-05 反馈双轨：动作结果走 toast，持续状态走带时间的 live region 状态行 ——
   if (clickByText(view.container, '新建快照')) await flush(18);
   const snapshotStatus = view.container.querySelector<HTMLElement>('[data-role="snapshot-message"]');
@@ -4794,6 +4870,49 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       storedPassword.startsWith('enc:v1:'),
     `状态=${passwordStateLine?.textContent?.trim() ?? '(无)'} 落库=${storedPassword.slice(0, 20)}`,
   );
+
+  // 较长的密码带末 4 位供辨认；输入时可以点「眼睛」查看
+  const longPassword = 'dav-long-secret-7Kq9';
+  const eyeButton = (label: string): HTMLElement | null =>
+    passwordInput?.parentElement?.querySelector<HTMLElement>(`button[aria-label="${label}"]`) ?? null;
+  const eyeWhenEmpty = eyeButton(uiCopy.password.showAria) !== null;
+  const passwordTypes: string[] = [];
+  if (passwordInput !== null) {
+    setInputValue(passwordInput, longPassword);
+    await flush(4);
+    passwordTypes.push(passwordInput.type);
+    eyeButton(uiCopy.password.showAria)?.click();
+    await flush(4);
+    passwordTypes.push(passwordInput.type);
+    eyeButton(uiCopy.password.hideAria)?.click();
+    await flush(4);
+    passwordTypes.push(passwordInput.type);
+  }
+  check(
+    '输入 WebDAV 密码时可以切换显示内容',
+    !eyeWhenEmpty && passwordTypes.join() === 'password,text,password' && passwordInput?.value === longPassword,
+    `类型=${passwordTypes.join(' → ') || '(无)'}`,
+  );
+  if (passwordInput !== null) {
+    blurInput(passwordInput);
+    await flush(16);
+  }
+  const passwordStateText = passwordStateLine?.textContent?.trim() ?? '';
+  check(
+    '较长的 WebDAV 密码只显示末 4 位',
+    passwordInput?.value === '' &&
+      passwordStateText.includes('7Kq9') &&
+      passwordInput.placeholder.includes('7Kq9') &&
+      !(view.container.querySelector('[data-role="webdav-settings"]')?.outerHTML ?? longPassword).includes('secret-7Kq9'),
+    `状态=${passwordStateText || '(无)'} 占位=${passwordInput?.placeholder ?? '(无)'}`,
+  );
+  // 换回短密码，后面的检查照旧
+  if (passwordInput !== null) {
+    setInputValue(passwordInput, 'dav-secret');
+    await flush(6);
+    blurInput(passwordInput);
+    await flush(16);
+  }
 
   await openSettingsGroup(view.container, '局域网同步');
   const lanBrowserBlock = view.container.querySelector<HTMLElement>('[data-role="lan-sync"]');

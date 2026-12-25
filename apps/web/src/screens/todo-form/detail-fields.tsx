@@ -1,12 +1,18 @@
 import { Button } from '../../components/ui/button.tsx';
 import { Field, Input, Textarea } from '../../components/ui/input.tsx';
+import { SuggestInput } from '../../components/ui/suggest-input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
 import { NoteLinkList } from '../../components/note-text.tsx';
 import type { TodoSectionProps } from './section-props.ts';
 import { todoFormCopy } from '../../copy/todo-form.ts';
 
+interface DetailFieldsProps extends TodoSectionProps {
+  /** 用过的地点 */
+  places: readonly string[];
+}
+
 /** 地点/座位号（考试、实验）、三个开关与备注。 */
-export function TodoDetailFields({ form, update }: TodoSectionProps) {
+export function TodoDetailFields({ form, update, places }: DetailFieldsProps) {
   const { kind: current, location, seatNo, showInTimetable, note } = form;
   const switches = { countdown: form.countdown, manualDone: form.manualDone };
   const isExam = current === 'exam';
@@ -16,10 +22,11 @@ export function TodoDetailFields({ form, update }: TodoSectionProps) {
       {(isExam || isLab) && (
         <div className="flex flex-wrap gap-3">
           <Field label={todoFormCopy.locationLabel}>
-            <Input
+            <SuggestInput
               value={location}
-              aria-label={isLab ? todoFormCopy.locationAriaLab : todoFormCopy.locationAriaExam}
-              onChange={(event) => update({ location: event.target.value })}
+              onValueChange={(next) => update({ location: next })}
+              suggestions={places}
+              ariaLabel={isLab ? todoFormCopy.locationAriaLab : todoFormCopy.locationAriaExam}
             />
           </Field>
           {isExam && (

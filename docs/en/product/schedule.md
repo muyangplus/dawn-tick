@@ -16,6 +16,7 @@ Describes the rules for homework, exams, labs and events, as well as subscribed 
 
 - Countdown, manual completion, custom times and whether to show on the timetable can be set for each item.
 - Homework, exams, labs and events can all be linked to a course and given high, medium or low priority. Priority is shown in the agenda list and countdowns.
+- Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the period table.
 - New items default to the day being viewed: the selected date on the agenda page and in the day view, and today on other pages.
 - Click a countdown card or timeline item to edit it, even if it is done. Existing reminders stay the same unless you change how far in advance they fire.
 - Countdown items disappear the day after they end or are marked as done. The floating window and the Android exam widget follow the same rule.
@@ -102,6 +103,7 @@ Click 「月历」 (Month view) on the agenda page to replace the timeline.
 Enter a calendar address (`.ics` or `webcal://`) in 「设置 → 时间与日程」 (Settings → Time and agenda). Its entries appear read-only on the agenda timeline, tagged 「订阅」 (Subscribed). This is available only on Windows and Android, because cross-origin restrictions apply to the Web version.
 
 - Calendars update every 6 hours while DawnTick is running. After a failure, the app tries again in 1 hour and keeps the existing entries. You can also click 「立即更新」 (Update now).
+- The list shows each calendar's name and website. You can edit the name and address directly. A new address is read first, and nothing changes if reading fails.
 - Entries from 30 days ago to 180 days ahead are shown, up to 1000 per calendar and 10 calendars.
 - Daily, weekly, monthly and yearly repetition is supported. For unsupported repetition, only the first occurrence is shown, and settings states how many entries are affected.
 - Entries do not trigger reminders and are left out of the timetable, widgets, search and calendar exports. Addresses and entries are stored only on this device and do not travel with backups or sync.
