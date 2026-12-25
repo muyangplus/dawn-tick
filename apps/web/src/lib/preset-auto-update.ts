@@ -1,35 +1,23 @@
 import type { AppSettings, Storage } from '@dawn-tick/core';
 import { logDebug, logInfo, logWarn } from '../log.ts';
 import { resolvePresetSource, storeDownloadedSnapshot } from '../preset-cache.ts';
-import { checkPresetUpdate, fetchSnapshot, type PresetFetchOptions } from '../preset-update.ts';
-import { updateFeedOf } from './auto-update.ts';
-import { resolveDownloadSource } from './download-selection.ts';
+import { checkPresetUpdate, fetchSnapshot, presetFetchOptionsOf, type PresetFetchOptions } from '../preset-update.ts';
 import { errorMessage } from './errors.ts';
-import { updateFetch } from './update-fetch.ts';
 import type { AutoUpdateOutcome } from './update-schedule.ts';
 
 export interface PresetAutoUpdateInput {
   storage: Storage;
   settings: AppSettings;
   /** 以下可注入，单测用 */
-  resolveSource?: (settings: AppSettings) => Promise<PresetFetchOptions>;
+  resolveSource?: (settings: AppSettings) => PresetFetchOptions;
   fetchImpl?: typeof fetch;
-}
-
-async function sourceOf(settings: AppSettings): Promise<PresetFetchOptions> {
-  const doFetch = updateFetch();
-  const resolved =
-    typeof doFetch === 'function'
-      ? await resolveDownloadSource(settings.downloadSource, doFetch, { feed: updateFeedOf(settings) })
-      : null;
-  return { source: resolved?.source ?? 'github', fallback: settings.downloadSource === 'auto' };
 }
 
 /** 一次预设自动检查：有新版就校验并存下，下次启动套用。不弹提示。 */
 export async function runPresetAutoUpdate(input: PresetAutoUpdateInput): Promise<AutoUpdateOutcome> {
   const { storage, settings } = input;
   try {
-    const options = await (input.resolveSource ?? sourceOf)(settings);
+    const options = (input.resolveSource ?? presetFetchOptionsOf)(settings);
     const fetchImpl = input.fetchImpl ?? globalThis.fetch;
     const current = await resolvePresetSource(storage);
     const status = await checkPresetUpdate({ cachedVersion: current.version, fetchImpl, ...options });

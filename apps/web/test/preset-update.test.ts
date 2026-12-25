@@ -16,6 +16,7 @@ import {
   comparePresetVersions,
   describePresetIndexProblem,
   fetchSnapshot,
+  presetFetchOptionsOf,
   parsePresetIndex,
   presetIndexFromSnapshot,
   readCachedSnapshot,
@@ -933,116 +934,158 @@ test('索引：schemaVersion 高于本版能消费的版本时提示升级', () 
   assert.match(String(describePresetIndexProblem(index)), /schemaVersion 2.*请升级应用/);
 });
 
-// —— 预设双下载源：Gitee raw → Gitee API → （自动模式）GitHub ——
+// —— 预设下载源：官网优先，GitHub 兜底与确认 ——
 
-const GITEE_PRESET_VERSION_RAW = 'https://gitee.com/muyangplus/dawn-tick-presets/raw/main/version.json';
-const GITEE_PRESET_VERSION_API =
-  'https://gitee.com/api/v5/repos/muyangplus/dawn-tick-presets/contents/version.json';
-const giteePresetSnapshotRaw = (version: string): string =>
-  `https://gitee.com/muyangplus/dawn-tick-presets/raw/main/snapshot/presets-${version}.json`;
-const GITEE_PRESET_SNAPSHOT_API = (version: string): string =>
-  `https://gitee.com/api/v5/repos/muyangplus/dawn-tick-presets/contents/snapshot/presets-${version}.json`;
+const SITE_PRESET_VERSION = 'https://www.muyangplus.top/dl/dawn-tick/presets/version.json';
+const sitePresetSnapshot = (version: string): string =>
+  `https://www.muyangplus.top/dl/dawn-tick/presets/snapshot/presets-${version}.json`;
 
-test('checkPresetUpdate：指定 Gitee 时走 Gitee raw 并在结果里标明来源', async () => {
+/** 按地址应答并记录请求；没登记的地址断网。 */
+function presetRoutes(routes: Record<string, () => Response>): { fetchImpl: typeof fetch; seen: string[] } {
   const seen: string[] = [];
-  const status = await checkPresetUpdate({
-    cachedVersion: '1.0.0',
-    source: 'gitee',
-    fetchImpl: async (input) => {
-      seen.push(String(input));
-      return jsonResponse({ version: '1.1.0', schemaVersion: 1 });
-    },
-  });
-  assert.deepEqual(seen, [GITEE_PRESET_VERSION_RAW]);
-  assert.equal(status.available, true);
-  assert.equal(status.version, '1.1.0');
-  assert.equal(status.source, 'raw');
-  assert.equal(status.downloadSource, 'gitee');
+  const fetchImpl = (async (input: unknown) => {
+    const url = String(input);
+    seen.push(url);
+    const respond = routes[url];
+    if (respond === undefined) throw new Error('fetch failed');
+    return respond();
+  }) as typeof fetch;
+  return { fetchImpl, seen };
+}
+
+const presetVersion = (version: string) => (): Response => jsonResponse({ version, schemaVersion: 1 });
+const notFound = (): Response => jsonResponse({}, false, 404);
+const AUTO = { cachedVersion: '1.0.0', source: 'site', fallback: true } as const;
+
+test('presetFetchOptionsOf：自动与官网先用官网，选 GitHub 时不换源', () => {
+  for (const downloadSource of ['auto', 'site'] as const) {
+    assert.deepEqual(presetFetchOptionsOf({ downloadSource }), { source: 'site', fallback: true });
+  }
+  assert.deepEqual(presetFetchOptionsOf({ downloadSource: 'github' }), { source: 'github', fallback: false });
 });
 
-test('checkPresetUpdate：Gitee raw 失败后回退 Gitee API contents（base64）', async () => {
-  const seen: string[] = [];
-  const status = await checkPresetUpdate({
-    cachedVersion: '1.0.0',
-    source: 'gitee',
-    fetchImpl: async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url === GITEE_PRESET_VERSION_RAW) throw new Error('fetch failed: gitee raw');
-      return contentsResponse({ version: '1.2.0', schemaVersion: 1 });
-    },
-  });
-  assert.deepEqual(seen, [GITEE_PRESET_VERSION_RAW, GITEE_PRESET_VERSION_API]);
-  assert.equal(status.version, '1.2.0');
-  assert.equal(status.source, 'api');
-  assert.equal(status.downloadSource, 'gitee');
+test('checkPresetUpdate：官网有新版时直接采用，不问 GitHub', async () => {
+  const { fetchImpl, seen } = presetRoutes({ [SITE_PRESET_VERSION]: presetVersion('1.1.0') });
+  const status = await checkPresetUpdate({ ...AUTO, fetchImpl });
+  assert.deepEqual(seen, [SITE_PRESET_VERSION]);
+  assert.deepEqual(status, { available: true, version: '1.1.0', error: null, source: 'raw', downloadSource: 'site' });
 });
 
-test('checkPresetUpdate：自动模式 Gitee 整条链路失败后回退 GitHub', async () => {
-  const seen: string[] = [];
-  const status = await checkPresetUpdate({
-    cachedVersion: '1.0.0',
-    source: 'gitee',
-    fallback: true,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url.startsWith('https://gitee.com/')) return jsonResponse({}, false, 404);
-      return jsonResponse({ version: '1.3.0', schemaVersion: 1 });
-    },
+test('checkPresetUpdate：官网没有新版时向 GitHub 确认，GitHub 有新版就采用', async () => {
+  for (const onSite of ['1.0.0', '0.9.0']) {
+    const { fetchImpl, seen } = presetRoutes({
+      [SITE_PRESET_VERSION]: presetVersion(onSite),
+      [PRESET_VERSION_URL]: presetVersion('1.2.0'),
+    });
+    const status = await checkPresetUpdate({ ...AUTO, fetchImpl });
+    assert.deepEqual(seen, [SITE_PRESET_VERSION, PRESET_VERSION_URL], onSite);
+    assert.equal(status.available, true, onSite);
+    assert.equal(status.version, '1.2.0', onSite);
+    assert.equal(status.downloadSource, 'github', onSite);
+  }
+});
+
+test('checkPresetUpdate：GitHub 连不上或也没有新版时以官网为准，不查 GitHub 接口', async () => {
+  const cases: Array<Record<string, () => Response>> = [
+    {},
+    { [PRESET_VERSION_URL]: notFound },
+    { [PRESET_VERSION_URL]: presetVersion('1.0.0') },
+  ];
+  for (const github of cases) {
+    const { fetchImpl, seen } = presetRoutes({ [SITE_PRESET_VERSION]: presetVersion('1.0.0'), ...github });
+    const status = await checkPresetUpdate({ ...AUTO, fetchImpl });
+    assert.deepEqual(seen, [SITE_PRESET_VERSION, PRESET_VERSION_URL]);
+    assert.deepEqual(status, { available: false, version: '1.0.0', error: null, source: 'raw', downloadSource: 'site' });
+  }
+});
+
+test('checkPresetUpdate：向 GitHub 确认最多等 5 秒', async (t) => {
+  const settle = async (): Promise<void> => {
+    for (let round = 0; round < 20; round += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let done = false;
+  const pending = checkPresetUpdate({
+    ...AUTO,
+    fetchImpl: ((input: unknown) =>
+      String(input) === SITE_PRESET_VERSION
+        ? Promise.resolve(jsonResponse({ version: '1.0.0', schemaVersion: 1 }))
+        : new Promise<Response>(() => {})) as typeof fetch,
+  }).finally(() => {
+    done = true;
   });
+  await settle();
+  t.mock.timers.tick(4_999);
+  await settle();
+  assert.equal(done, false);
+  t.mock.timers.tick(1);
+  const status = await pending;
+  assert.equal(status.error, null);
+  assert.equal(status.version, '1.0.0');
+  assert.equal(status.downloadSource, 'site');
+});
+
+test('checkPresetUpdate：官网 404 或 429 时改用 GitHub，GitHub 仍按 raw → api', async () => {
+  for (const code of [404, 429]) {
+    const failing = (): Response => jsonResponse({}, false, code);
+    const raw = presetRoutes({ [SITE_PRESET_VERSION]: failing, [PRESET_VERSION_URL]: presetVersion('1.3.0') });
+    const status = await checkPresetUpdate({ ...AUTO, fetchImpl: raw.fetchImpl });
+    assert.deepEqual(raw.seen, [SITE_PRESET_VERSION, PRESET_VERSION_URL]);
+    assert.equal(status.version, '1.3.0');
+    assert.equal(status.downloadSource, 'github', '标明实际源');
+
+    const api = presetRoutes({
+      [SITE_PRESET_VERSION]: failing,
+      [PRESET_VERSION_API_URL]: () => contentsResponse({ version: '1.3.0', schemaVersion: 1 }),
+    });
+    const viaApi = await checkPresetUpdate({ ...AUTO, fetchImpl: api.fetchImpl });
+    assert.deepEqual(api.seen, [SITE_PRESET_VERSION, PRESET_VERSION_URL, PRESET_VERSION_API_URL]);
+    assert.equal(viaApi.source, 'api');
+  }
+});
+
+test('checkPresetUpdate：不允许换源时官网失败不请求 GitHub，也不向它确认', async () => {
+  const down = presetRoutes({ [SITE_PRESET_VERSION]: notFound });
+  const failed = await checkPresetUpdate({ cachedVersion: '1.0.0', source: 'site', fetchImpl: down.fetchImpl });
+  assert.deepEqual(down.seen, [SITE_PRESET_VERSION]);
+  assert.equal(failed.error, '预设源返回 404');
+
+  const current = presetRoutes({ [SITE_PRESET_VERSION]: presetVersion('1.0.0') });
+  await checkPresetUpdate({ cachedVersion: '1.0.0', source: 'site', fetchImpl: current.fetchImpl });
+  assert.deepEqual(current.seen, [SITE_PRESET_VERSION]);
+});
+
+test('下载源选 GitHub 时检查与下载都不访问官网，失败也不换', async () => {
+  const options = presetFetchOptionsOf({ downloadSource: 'github' });
+  const { fetchImpl, seen } = presetRoutes({});
+  const status = await checkPresetUpdate({ cachedVersion: '1.0.0', ...options, fetchImpl });
+  assert.notEqual(status.error, null);
+  await assert.rejects(fetchSnapshot('1.1.0', fetchImpl, options));
   assert.deepEqual(seen, [
-    GITEE_PRESET_VERSION_RAW,
-    GITEE_PRESET_VERSION_API,
     PRESET_VERSION_URL,
-  ]);
-  assert.equal(status.version, '1.3.0');
-  assert.equal(status.downloadSource, 'github', '回退后标明实际源');
-});
-
-test('checkPresetUpdate：手动指定不回退另一个源', async () => {
-  const seen: string[] = [];
-  const status = await checkPresetUpdate({
-    cachedVersion: '1.0.0',
-    source: 'gitee',
-    fetchImpl: async (input) => {
-      seen.push(String(input));
-      return jsonResponse({}, false, 404);
-    },
-  });
-  assert.deepEqual(seen, [GITEE_PRESET_VERSION_RAW, GITEE_PRESET_VERSION_API]);
-  assert.equal(status.available, false);
-  assert.equal(status.error, '预设源返回 404');
-});
-
-test('fetchSnapshot：Gitee raw 下载快照并通过哈希校验', async () => {
-  const seen: string[] = [];
-  const snapshot = await fetchSnapshot('1.1.0', async (input) => {
-    seen.push(String(input));
-    return jsonResponse(DEMO_SNAPSHOT);
-  }, { source: 'gitee' });
-  assert.deepEqual(seen, [giteePresetSnapshotRaw('1.1.0')]);
-  assert.equal(snapshot.version, '1.1.0');
-  assert.equal(snapshot.hash, DEMO_SNAPSHOT.hash);
-});
-
-test('fetchSnapshot：Gitee raw 失败回退 Gitee API，再失败时（自动模式）回退 GitHub', async () => {
-  const seen: string[] = [];
-  const snapshot = await fetchSnapshot(
-    '1.1.0',
-    async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url.startsWith('https://gitee.com/')) return jsonResponse({}, false, 404);
-      return jsonResponse(DEMO_SNAPSHOT);
-    },
-    { source: 'gitee', fallback: true },
-  );
-  assert.deepEqual(seen, [
-    giteePresetSnapshotRaw('1.1.0'),
-    GITEE_PRESET_SNAPSHOT_API('1.1.0'),
+    PRESET_VERSION_API_URL,
     PRESET_SNAPSHOT_URL('1.1.0'),
+    PRESET_SNAPSHOT_API_URL('1.1.0'),
   ]);
+});
+
+test('fetchSnapshot：官网的快照同样校验哈希', async () => {
+  const good = presetRoutes({ [sitePresetSnapshot('1.1.0')]: () => jsonResponse(DEMO_SNAPSHOT) });
+  assert.equal((await fetchSnapshot('1.1.0', good.fetchImpl, { source: 'site' })).hash, DEMO_SNAPSHOT.hash);
+  assert.deepEqual(good.seen, [sitePresetSnapshot('1.1.0')]);
+
+  const tampered = { ...DEMO_SNAPSHOT, generatedAt: '2030-01-01T00:00:00.000Z' };
+  const bad = presetRoutes({ [sitePresetSnapshot('1.1.0')]: () => jsonResponse(tampered) });
+  await assert.rejects(fetchSnapshot('1.1.0', bad.fetchImpl, { source: 'site' }), /哈希|校验/);
+});
+
+test('fetchSnapshot：官网没有这份快照时改从 GitHub 下载', async () => {
+  const { fetchImpl, seen } = presetRoutes({
+    [sitePresetSnapshot('1.1.0')]: notFound,
+    [PRESET_SNAPSHOT_URL('1.1.0')]: () => jsonResponse(DEMO_SNAPSHOT),
+  });
+  const snapshot = await fetchSnapshot('1.1.0', fetchImpl, { source: 'site', fallback: true });
+  assert.deepEqual(seen, [sitePresetSnapshot('1.1.0'), PRESET_SNAPSHOT_URL('1.1.0')]);
   assert.equal(snapshot.version, '1.1.0');
 });
 

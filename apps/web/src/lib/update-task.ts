@@ -46,7 +46,7 @@ export interface UpdateTask {
   /** 目标版本；还没确定时为 null */
   version: string | null;
   channel: UpdateChannel | null;
-  /** 这次下载用的源：Gitee / GitHub；旧任务或未知时为 null */
+  /** 这次下载用的源：官网 / GitHub；旧任务或未知时为 null */
   source: DownloadSource | null;
   progress: DownloadProgress | null;
   error: string | null;

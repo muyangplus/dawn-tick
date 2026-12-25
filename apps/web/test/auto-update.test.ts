@@ -230,7 +230,7 @@ test('已就绪的版本被撤回：删除，不提示', async () => {
 });
 
 test('镜像或另一个源给出旧版本：保留已就绪的安装包', async () => {
-  for (const patch of [{ mirrored: true }, { source: 'gitee' }] as const) {
+  for (const patch of [{ mirrored: true }, { source: 'site' }] as const) {
     restoreUpdateTask(stagedRecord('1.1.0'));
     const { outcome, calls } = await run({ status: updateStatus('1.0.0', { available: false, ...patch }) });
     assert.equal(outcome, 'ready');

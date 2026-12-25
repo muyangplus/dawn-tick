@@ -1,9 +1,9 @@
 /**
- * 独立 assets 仓库的清单契约与地址拼接。
+ * 产物的清单契约与地址拼接：GitHub 的 assets 仓库与官网。
  *
- * 背景：Gitee Releases/API 在 GitHub Actions 网络下不可用、附件也有容量限制。
- * 产物改放独立仓库 `muyangplus/dawn-tick-assets`，按渠道用三条单提交分支
+ * 产物放独立仓库 `muyangplus/dawn-tick-assets`，按渠道用三条单提交分支
  * `dev` / `beta` / `release`（每次发布 force-push 覆盖，只留最新一套）。
+ * 官网按同样的目录放 beta 与 release，没有 dev。
  *
  * 清单只有一份：GitHub Release 与 assets 仓库里的 `version.json` 是同一个文件，
  * schema=2 —— 旧字段（channel / version / tag / notes / artifacts）之外补上
@@ -11,10 +11,10 @@
  * Android 两个 ABI 包分别占 `android`（arm64-v8a）与 `android32`（armeabi-v7a）：
  * 旧客户端只认识 `android`，所以它永远拿到 arm64；新客户端按设备 ABI 二选一。
  * 停发 32 位包后的清单没有 `android32`，解析仍要认它：已发布的旧清单不会改。
- * 客户端只读两条 raw 链路（Gitee 侧由镜像同步后同样可读）：
+ * 客户端读的地址：
  *
  *   GitHub: https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/<branch>/version.json
- *   Gitee : https://gitee.com/muyangplus/dawn-tick-assets/raw/<branch>/version.json
+ *   官网  : https://www.muyangplus.top/dl/dawn-tick/<branch>/version.signed.json
  *
  * 本模块只做「地址 + version.json 解析 → UpdateManifest」的纯转换，不发请求。
  */
@@ -25,10 +25,12 @@ import type { DownloadSource } from './download-source.ts';
 import { preferredAndroidAbi } from './android-abi.ts';
 import { appUpdateCopy } from '../copy/app-update.ts';
 
-/** 产物仓库：与主仓库分开，避免产物把主仓库撑大，也绕开 Gitee Releases 限制。 */
+/** 产物仓库：与主仓库分开，避免产物把主仓库撑大。 */
 export const ASSETS_REPO = 'muyangplus/dawn-tick-assets';
+/** 官网的下载目录（末尾没有斜杠）；其下有 beta、release、presets。 */
+export const SITE_DOWNLOADS = 'https://www.muyangplus.top/dl/dawn-tick';
 export const ASSETS_VERSION_FILE = 'version.json';
-/** 带签名的 version.json：经镜像取清单时读它 */
+/** 带签名的 version.json：从官网或经镜像取清单时读它 */
 export const SIGNED_VERSION_FILE = 'version.signed.json';
 export const CHECKSUMS_FILE = 'SHA256SUMS.txt';
 export const ASSETS_VERSION_SCHEMA = 2;
@@ -68,14 +70,12 @@ export interface AssetsVersion {
 
 // —— 地址拼接（纯函数） ——
 
-/** 两个源的 raw 基地址（末尾没有斜杠）：与 `MIRRORS[source].raw` 同一口径。 */
+/** 两个源的基地址（末尾没有斜杠）。 */
 export function assetsRawBase(source: DownloadSource): string {
-  return source === 'github'
-    ? `https://raw.githubusercontent.com/${ASSETS_REPO}`
-    : `https://gitee.com/${ASSETS_REPO}/raw`;
+  return source === 'github' ? `https://raw.githubusercontent.com/${ASSETS_REPO}` : SITE_DOWNLOADS;
 }
 
-/** 渠道分支的 version.json 地址：客户端取源的第一个请求。 */
+/** 渠道分支的 version.json 地址：没有签名，只用于直连 GitHub。 */
 export function assetsVersionUrl(source: DownloadSource, feed: UpdateChannel): string {
   return `${assetsRawBase(source)}/${ASSETS_BRANCH[feed]}/${ASSETS_VERSION_FILE}`;
 }

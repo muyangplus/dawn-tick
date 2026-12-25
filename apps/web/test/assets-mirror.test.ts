@@ -6,6 +6,7 @@ import {
   ASSETS_VERSION_FILE,
   CHECKSUMS_FILE,
   assetsFileUrl,
+  assetsSignedVersionUrl,
   assetsVersionUrl,
   manifestFromAssetsVersion,
   parseAssetsVersion,
@@ -62,10 +63,10 @@ test('v2 契约常量与渠道分支：三条分支 dev / beta / release', () =>
     'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/version.json',
   );
   assert.equal(
-    assetsVersionUrl('gitee', 'beta'),
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/version.json',
+    assetsSignedVersionUrl('site', 'beta'),
+    'https://www.muyangplus.top/dl/dawn-tick/beta/version.signed.json',
   );
-  assert.equal(assetsFileUrl('gitee', 'beta', 'x.zip'), 'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/x.zip');
+  assert.equal(assetsFileUrl('site', 'beta', 'x.zip'), 'https://www.muyangplus.top/dl/dawn-tick/beta/x.zip');
 });
 
 test('parseAssetsVersion：完整 v2 清单通过，渠道 / 版本 / 文件表齐全', () => {
@@ -131,8 +132,8 @@ test('parseAssetsVersion：只有部分平台产物时仍可用（缺的平台�
   assert.equal(manifest.checksums, CHECKSUMS_FILE, '清单没写 checksums 时默认 SHA256SUMS.txt');
 });
 
-test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指向同源 raw', () => {
-  const manifest = manifestFromAssetsVersion(parseOk(versionJson()), 'gitee');
+test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指向同一个源', () => {
+  const manifest = manifestFromAssetsVersion(parseOk(versionJson()), 'site');
   assert.equal(manifest.channel, 'beta');
   assert.equal(manifest.version, '0.6.6');
   assert.equal(manifest.commit, 'abcdef1');
@@ -141,21 +142,21 @@ test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指
   assert.deepEqual(Object.keys(manifest.assets ?? {}), ['windows', 'windowsPortable', 'android', 'web']);
   assert.equal(
     manifest.assets?.windows?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-windows-x64-setup.exe',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-windows-x64-setup.exe',
     'windows 默认给安装包',
   );
   assert.equal(
     manifest.assets?.windowsPortable?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-windows-x64-portable.zip',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-windows-x64-portable.zip',
   );
   assert.equal(
     manifest.assets?.android?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-android-arm64.apk',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-android-arm64.apk',
     '默认（arm64）拿 android 键',
   );
   assert.equal(
     manifest.checksumsUrl,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/SHA256SUMS.txt',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/SHA256SUMS.txt',
     '校验文件指向同一分支',
   );
   assert.equal(manifest.assets?.windows?.sha256, SHA, '清单直接给摘要，下载后不必先拉 SHA256SUMS');
@@ -257,7 +258,7 @@ test('往期说明：history 原样带进更新清单', () => {
   ];
   const parsed = parseOk(versionJson({ history }));
   assert.deepEqual(parsed.history, history);
-  assert.deepEqual(manifestFromAssetsVersion(parsed, 'gitee').history, history);
+  assert.deepEqual(manifestFromAssetsVersion(parsed, 'site').history, history);
 });
 
 test('往期说明：缺失或损坏不影响清单，坏条目丢掉', () => {

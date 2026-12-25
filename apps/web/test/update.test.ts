@@ -21,7 +21,6 @@ import { updateTaskCopy } from '../src/copy/update-task.ts';
 const VERSION_RELEASE = assetsVersionUrl('github', 'release');
 const VERSION_BETA = assetsVersionUrl('github', 'beta');
 const VERSION_DEV = assetsVersionUrl('github', 'dev');
-const GITEE_VERSION_RELEASE = assetsVersionUrl('gitee', 'release');
 
 function manifestResponse(body: unknown, ok = true, status = 200): Response {
   return {
@@ -519,43 +518,6 @@ test('version.json 是合法 JSON 但结构或渠道不对：不回退旧 Releas
   }
 });
 
-test('Gitee 的 version.json 正文截断：不查 Gitee 旧接口，报没有取到完整清单', async () => {
-  const seen: string[] = [];
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fetchImpl: async (input) => {
-      seen.push(String(input));
-      return new Response('{"schema":2,');
-    },
-  });
-  assert.deepEqual(seen, [GITEE_VERSION_RELEASE]);
-  assert.equal(status.error, updateTaskCopy.manifestUnreadable);
-});
-
-test('Gitee 正文截断且允许换源：改用 GitHub，不查 Gitee 旧接口', async () => {
-  const seen: string[] = [];
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fallback: true,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url === UPDATE_API_FEEDS.release) return manifestResponse(releaseBody());
-      return new Response('{"schema":2,');
-    },
-  });
-  assert.deepEqual(seen, [GITEE_VERSION_RELEASE, VERSION_RELEASE, UPDATE_API_FEEDS.release]);
-  assert.equal(status.source, 'github');
-  assert.equal(status.fallbackFrom, 'gitee');
-  assert.equal(status.latest, '0.2.0');
-});
-
 test('旧 Releases 兜底也按设备 ABI 选拆分包', async () => {
   const splitAssets = [
     {
@@ -734,118 +696,6 @@ test('beta 的 version.json 网络异常：只回退旧 beta 发布列表，不�
   ]);
   assert.equal(status.latest, '0.3.0', '旧兜底仍保留 beta 列表「取较高者」的语义');
   assert.equal(status.manifest?.channel, 'release');
-});
-
-test('Gitee 只读 assets 仓库的 version.json：不回退 Gitee Releases', async () => {
-  const seen: string[] = [];
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fetchImpl: async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url === GITEE_VERSION_RELEASE) return manifestResponse({ message: '404 Not Found' }, false, 404);
-      return manifestResponse({}, false, 404);
-    },
-  });
-  assert.deepEqual(seen, [GITEE_VERSION_RELEASE]);
-  assert.equal(status.source, 'gitee');
-  assert.equal(status.available, false);
-  assert.equal(status.error, '该渠道还没有发布记录');
-});
-
-test('选中 Gitee 时清单与下载地址都来自 Gitee 的 assets raw', async () => {
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), GITEE_VERSION_RELEASE);
-      assert.equal(
-        (init?.headers as Record<string, string> | undefined)?.['accept'],
-        'application/json',
-        'version.json 用普通 JSON accept',
-      );
-      return manifestResponse(versionBody());
-    },
-  });
-  assert.equal(status.error, null);
-  assert.equal(status.source, 'gitee');
-  assert.equal(status.available, true);
-  assert.equal(status.latest, '0.2.0');
-  assert.equal(
-    status.manifest?.assets?.windows?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/release/DawnTick-0.2.0-release-windows-x64-setup.exe',
-    '下载地址走 Gitee 的 assets raw',
-  );
-  assert.equal(
-    status.manifest?.checksumsUrl,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/release/SHA256SUMS.txt',
-  );
-});
-
-test('首选源失败时自动回退另一个源，并在结果里标明实际源', async () => {
-  const seen: string[] = [];
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fallback: true,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url.startsWith('https://gitee.com/')) return manifestResponse({ message: '404 Not Found' }, false, 404);
-      return manifestResponse(versionBody());
-    },
-  });
-  assert.deepEqual(seen, [GITEE_VERSION_RELEASE, VERSION_RELEASE], 'Gitee 失败后回退 GitHub 的 version.json');
-  assert.equal(status.error, null);
-  assert.equal(status.source, 'github', '回退后标明实际源');
-  assert.equal(status.fallbackFrom, 'gitee');
-  assert.equal(status.available, true);
-  assert.match(String(status.manifest?.assets?.windows?.url), /^https:\/\/raw\.githubusercontent\.com\/muyangplus\/dawn-tick-assets\/release\//);
-});
-
-test('反向回退：GitHub 失败时选 Gitee', async () => {
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'github',
-    fallback: true,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      if (url.startsWith('https://gitee.com/')) return manifestResponse(versionBody());
-      return manifestResponse({}, false, 503);
-    },
-  });
-  assert.equal(status.source, 'gitee');
-  assert.equal(status.fallbackFrom, 'github');
-  assert.equal(status.available, true);
-});
-
-test('两个源都失败时把两侧原因都交出去', async () => {
-  const status = await checkForUpdate({
-    channel: 'release',
-    receiveBeta: false,
-    currentVersion: '0.1.0',
-    source: 'gitee',
-    fallback: true,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      if (url.startsWith('https://gitee.com/')) return manifestResponse({ message: '404 Not Found' }, false, 404);
-      return manifestResponse({}, false, 500);
-    },
-  });
-  assert.equal(status.available, false);
-  assert.equal(status.source, 'gitee', '都失败时保持首选源');
-  assert.equal(status.fallbackFrom, undefined);
-  assert.match(String(status.error), /Gitee：该渠道还没有发布记录/);
-  assert.match(String(status.error), /GitHub：更新源返回 500/);
 });
 
 test('旧渠道常量保留给 GitHub 兼容兜底：dev 滚动标签 / release latest / beta 列表', () => {
