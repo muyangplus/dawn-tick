@@ -227,7 +227,7 @@ export function createAssistantHost(deps: AssistantHostDeps): AssistantHost {
         currentVersion: appVersion(),
         fetchImpl: updateFetch(),
         mirror: settings.githubMirror,
-        ...(settings.downloadSource === 'auto' ? {} : { source: settings.downloadSource }),
+        source: settings.downloadSource === 'auto' ? 'site' : settings.downloadSource,
         fallback: true,
       });
       if (status.error !== null) throw fail(copy.updateFailed, status.error);

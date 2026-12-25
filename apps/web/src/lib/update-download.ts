@@ -46,6 +46,8 @@ export interface DownloadRequest {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   onProgress?: (progress: DownloadProgress) => void;
+  /** 从官网下载：按连接限速，所有分片一起开始；失败不重试，由上层换线路 */
+  fromSite?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export async function downloadBytes(request: DownloadRequest): Promise<Uint8Arra
     ...(request.signal === undefined ? {} : { signal: request.signal }),
     ...(request.fetchImpl === undefined ? {} : { fetchImpl: request.fetchImpl }),
     ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+    ...(request.fromSite === true ? { assumeRange: true, retryDelaysMs: [] } : {}),
   });
 }
 
@@ -120,28 +123,37 @@ function shortened(digest: string): string {
   return `${digest.slice(0, 12)}…`;
 }
 
+type FetchVerified = (url: string, trustedDigest: string | null, fromSite?: boolean) => Promise<Uint8Array>;
+
 /**
- * 有镜像时先走镜像，失败或校验不符再从原始地址整包重下，两边的内容不会拼在一起。
- * 校验值先从清单或原始地址取到，取不到就不下载。
+ * 依次试官网、镜像和原始地址；失败或校验不符就换下一个整包重下，几边的内容不会拼在一起。
+ * 官网和镜像要先有清单或原始地址给的校验值，取不到就不下载。
  */
-async function downloadWithMirror(
+async function downloadByRoute(
   target: UpdateDownloadTarget,
   host: UpdateDownloadHost,
   signal: AbortSignal | undefined,
-  fetchVerified: (url: string, trustedDigest: string | null) => Promise<Uint8Array>,
+  fetchVerified: FetchVerified,
   onRestart: () => void,
 ): Promise<Uint8Array> {
-  if (target.mirrorUrl === undefined || target.mirrorUrl === null) return fetchVerified(target.url, null);
-  const expected = await expectedDigest(target, host, signal);
-  if (expected === null) throw new Error(updateTaskCopy.noChecksum);
-  try {
-    return await fetchVerified(target.mirrorUrl, expected);
-  } catch (cause: unknown) {
-    if (isCancelled(signal)) throw cause;
-    logWarn('update', '镜像下载失败，改为直连', { message: errorMessage(cause) });
-    onRestart();
-    return fetchVerified(target.url, expected);
+  const routes = [
+    { name: '官网', url: target.siteUrl, fromSite: true },
+    { name: '镜像', url: target.mirrorUrl, fromSite: false },
+  ];
+  let expected: string | null = null;
+  for (const { name, url, fromSite } of routes) {
+    if (url === undefined || url === null) continue;
+    expected ??= await expectedDigest(target, host, signal);
+    if (expected === null) throw new Error(updateTaskCopy.noChecksum);
+    try {
+      return await fetchVerified(url, expected, fromSite);
+    } catch (cause: unknown) {
+      if (isCancelled(signal)) throw cause;
+      logWarn('update', `${name}下载失败，换下一个地址`, { message: errorMessage(cause) });
+      onRestart();
+    }
   }
+  return fetchVerified(target.url, expected);
 }
 
 /** 只下载+校验+写盘：后台任务走到这里，装不装由用户点「安装」决定。 */
@@ -172,13 +184,14 @@ async function runUpdateFlow(
 
   emit({ type: 'start' });
   // 资产探测与下载都走注入的 fetch（桌面为 Tauri plugin-http、Android 为 CapacitorHttp）：
-  // Gitee raw 不带 CORS 头，WebView 的 fetch 会被浏览器拦掉
+  // GitHub 发布附件不带 CORS 头，WebView 的 fetch 会被浏览器拦掉
   const fetchImpl = options.fetchImpl ?? host.fetchImpl;
   let verifiedDigest = '';
   try {
-    const fetchVerified = async (url: string, trustedDigest: string | null): Promise<Uint8Array> => {
+    const fetchVerified: FetchVerified = async (url, trustedDigest, fromSite = false) => {
       const bytes = await downloadBytes({
         url,
+        fromSite,
         ...(plan.target.size === null ? {} : { totalBytes: plan.target.size }),
         ...(signal === undefined ? {} : { signal }),
         ...(fetchImpl === undefined ? {} : { fetchImpl }),
@@ -197,7 +210,7 @@ async function runUpdateFlow(
       verifiedDigest = actual;
       return bytes;
     };
-    const bytes = await downloadWithMirror(plan.target, host, signal, fetchVerified, () => emit({ type: 'restart' }));
+    const bytes = await downloadByRoute(plan.target, host, signal, fetchVerified, () => emit({ type: 'restart' }));
     emit({ type: 'install' });
     const path = await host.write(plan.target.fileName, bytes);
     // 写盘不可中断：期间取消的，写完也不算就绪

@@ -172,13 +172,13 @@ test('旧库悬浮窗样式读取兼容，未知值回退 bar', async () => {
 });
 
 test('下载源默认自动检测，可切国内 / 国际并持久化', async () => {
-  assert.deepEqual([...DOWNLOAD_SOURCE_CHOICES], ['auto', 'gitee', 'github']);
+  assert.deepEqual([...DOWNLOAD_SOURCE_CHOICES], ['auto', 'site', 'github']);
   const storage = createStorage();
   assert.equal((await readSettings(storage)).downloadSource, 'auto', '新装默认自动检测');
-  const saved = await writeSettings(storage, { downloadSource: 'gitee' });
-  assert.equal(saved.downloadSource, 'gitee');
-  assert.equal(await storage.readMeta('download_source'), 'gitee');
-  assert.equal((await readSettings(storage)).downloadSource, 'gitee');
+  const saved = await writeSettings(storage, { downloadSource: 'site' });
+  assert.equal(saved.downloadSource, 'site');
+  assert.equal(await storage.readMeta('download_source'), 'site');
+  assert.equal((await readSettings(storage)).downloadSource, 'site');
   assert.equal((await writeSettings(storage, { downloadSource: 'github' })).downloadSource, 'github');
 });
 
@@ -194,10 +194,20 @@ test('旧库缺少 download_source 时按自动检测读取，非法值被拒', 
   assert.equal((await readSettings(storage)).downloadSource, 'auto');
 
   await assert.rejects(
-    () => writeSettings(storage, { downloadSource: 'gitlab' as unknown as 'gitee' }),
+    () => writeSettings(storage, { downloadSource: 'gitlab' as unknown as 'site' }),
     /下载源/,
   );
   assert.equal(await storage.readMeta('download_source'), 'gitlab', '非法值不落库');
+});
+
+test('旧值 gitee 读出来是自动检测，不能再写入，改选后覆盖', async () => {
+  const storage = createStorage();
+  await storage.writeMeta('download_source', 'gitee');
+  assert.equal((await readSettings(storage)).downloadSource, 'auto');
+  assert.equal((await writeSettings(storage, { viewDays: 5 })).downloadSource, 'auto', '改别的设置不受影响');
+  await assert.rejects(() => writeSettings(storage, { downloadSource: 'gitee' as unknown as 'site' }), /下载源/);
+  await writeSettings(storage, { downloadSource: 'site' });
+  assert.equal(await storage.readMeta('download_source'), 'site');
 });
 
 test('一次写入里有一项不合法时整批不写', async () => {

@@ -80,13 +80,13 @@ test('忽略旧版本后发现更新的版本：重新出现圆点', async () =>
 });
 
 test('恢复的安装包：没检查过也有圆点，能打开弹窗', () => {
-  restoreUpdateTask(stagedRecord('1.1.0', { source: 'gitee' }));
+  restoreUpdateTask(stagedRecord('1.1.0', { source: 'site' }));
   assert.equal(pendingUpdateStatus(), null);
   assert.equal(updateBadgeVersion(), '1.1.0');
   assert.equal(openPendingUpdate(), true);
   const status = updatePromptSnapshot()?.status;
   assert.equal(status?.manifest?.version, '1.1.0');
-  assert.equal(status?.source, 'gitee');
+  assert.equal(status?.source, 'site');
 });
 
 test('Web 的就绪任务没有圆点', async () => {
