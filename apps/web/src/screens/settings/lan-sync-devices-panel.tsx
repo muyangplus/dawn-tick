@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Storage } from '@dawn-tick/core';
 import { Button } from '../../components/ui/button.tsx';
+import { FormDialog } from '../../components/ui/dialog.tsx';
+import { Field, Input } from '../../components/ui/input.tsx';
 import { LAN_SCOPES, type LanScope } from '../../lan-sync-protocol.ts';
 import {
   pullFromPeer,
@@ -11,9 +13,12 @@ import {
   formatLanPairingLabel,
   formatLanPairingLastSeen,
   formatLanPairingLastSync,
+  LAN_ALIAS_LIMIT,
+  lanPairingName,
   markLanPairingSynced,
   pairingSession,
   removeLanPairing,
+  renameLanPairing,
   mergeDiscoveredPairings,
   type LanPairing,
 } from '../../lan-pairings.ts';
@@ -30,6 +35,9 @@ import {
   type LanPairProbe,
   type LanPairingStatuses,
 } from '../../lan-sync-reconnect.ts';
+import { toast } from '../../components/ui/toaster.tsx';
+import { fail } from '../../copy/common.ts';
+import { errorMessage } from '../../lib/errors.ts';
 import { lanSyncPanelCopy as copy } from '../../copy/sync-lan-panel.ts';
 import { HelpLink } from '../../components/help-link.tsx';
 import { lanSyncCopy } from '../../copy/sync-lan.ts';
@@ -56,6 +64,7 @@ function pairingFingerprint(pairings: readonly LanPairing[]): string {
       item.id,
       item.deviceId,
       item.name,
+      item.alias,
       item.discoveryName,
       item.host,
       item.port,
@@ -89,6 +98,7 @@ export function LanSyncDevicesPanel({
   const [pairings, setPairings] = useState<LanPairing[]>([]);
   const [statuses, setStatuses] = useState<LanPairingStatuses>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ pairing: LanPairing; name: string } | null>(null);
   const pairingsRef = useRef<LanPairing[]>([]);
   const statusesRef = useRef<LanPairingStatuses>({});
   const refreshedRef = useRef(onTokenRefreshed);
@@ -207,7 +217,7 @@ export function LanSyncDevicesPanel({
       const { pairing: target, probe: result } = outcome;
       commitStatuses(reduceLanPairingStatuses(statusesRef.current, [result]));
       if (result.state !== 'online') {
-        onNote(copy.syncNowOffline(pairing.name, result.error ?? lanSyncCopy.unreachable));
+        onNote(copy.syncNowOffline(lanPairingName(pairing), result.error ?? lanSyncCopy.unreachable));
         return;
       }
       const session = { ...pairingSession(target), token: result.token ?? target.token };
@@ -221,7 +231,7 @@ export function LanSyncDevicesPanel({
         return;
       }
       commitPairings(await updateLanPairings(store, (current) => markLanPairingSynced(current, target.id)));
-      onNote(copy.syncedWith(pairing.name, pulled.imported, pulled.skipped));
+      onNote(copy.syncedWith(lanPairingName(pairing), pulled.imported, pulled.skipped));
       await onSettingsReplaced();
       if (pulled.imported > 0) onChanged();
     } finally {
@@ -241,11 +251,22 @@ export function LanSyncDevicesPanel({
       commitStatuses(next);
       onNote(
         revoked.ok
-          ? copy.removed(pairing.name)
-          : copy.removedLocalOnly(pairing.name),
+          ? copy.removed(lanPairingName(pairing))
+          : copy.removedLocalOnly(lanPairingName(pairing)),
       );
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function rename(): Promise<void> {
+    if (renaming === null) return;
+    const { pairing, name } = renaming;
+    try {
+      commitPairings(await updateLanPairings(store, (current) => renameLanPairing(current, pairing.id, name)));
+      setRenaming(null);
+    } catch (cause: unknown) {
+      toast.error(fail(copy.renameWhat, errorMessage(cause), copy.renameNext));
     }
   }
 
@@ -287,7 +308,7 @@ export function LanSyncDevicesPanel({
                   <Button
                     size="sm"
                     variant="secondary"
-                    aria-label={copy.syncNowLabel(pairing.name)}
+                    aria-label={copy.syncNowLabel(lanPairingName(pairing))}
                     loading={busyId === pairing.id}
                     disabled={busyId !== null}
                     onClick={() => void syncNow(pairing)}
@@ -298,7 +319,7 @@ export function LanSyncDevicesPanel({
                     <Button
                       size="sm"
                       variant="secondary"
-                      aria-label={copy.repairLabel(pairing.name)}
+                      aria-label={copy.repairLabel(lanPairingName(pairing))}
                       disabled={busyId !== null}
                       onClick={() => onRepair(pairing)}
                     >
@@ -308,7 +329,17 @@ export function LanSyncDevicesPanel({
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={copy.removeLabel(pairing.name)}
+                    aria-label={copy.renameLabel(lanPairingName(pairing))}
+                    data-role="lan-paired-rename"
+                    disabled={busyId !== null}
+                    onClick={() => setRenaming({ pairing, name: lanPairingName(pairing) })}
+                  >
+                    {copy.renameButton}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={copy.removeLabel(lanPairingName(pairing))}
                     disabled={busyId !== null}
                     onClick={() => void remove(pairing)}
                   >
@@ -321,6 +352,26 @@ export function LanSyncDevicesPanel({
         </div>
       )}
       <HelpLink entryId="lan-paired" />
+      {renaming !== null && (
+        <FormDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRenaming(null);
+          }}
+          title={copy.renameTitle}
+          onSubmit={() => void rename()}
+          contentAttrs={{ 'data-role': 'lan-rename-dialog' }}
+        >
+          <Field label={copy.renameField} hint={copy.renameHint}>
+            <Input
+              value={renaming.name}
+              maxLength={LAN_ALIAS_LIMIT}
+              placeholder={renaming.pairing.name}
+              onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
+            />
+          </Field>
+        </FormDialog>
+      )}
     </div>
   );
 }

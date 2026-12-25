@@ -26,6 +26,7 @@ function sample(overrides: Partial<LanPairing> = {}): LanPairing {
     deviceId: 'book-pc',
     name: '书房电脑',
     discoveryName: null,
+    alias: null,
     host: '192.168.1.5',
     port: 37993,
     token: TOKEN,
