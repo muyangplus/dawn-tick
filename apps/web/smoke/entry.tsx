@@ -2269,6 +2269,25 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `卡片根=${countdownCardRoot === null ? '无' : '有'}`,
   );
 
+  // 长标题不能撑宽条目：jsdom 没有布局，只查类名
+  const layoutRow = view.container.querySelector('[data-role="countdown-row"]');
+  const layoutTitle = [...(layoutRow?.querySelectorAll('span') ?? [])].find((item) => (item.textContent ?? '').trim() === '组会');
+  const autoGrids: string[] = [];
+  for (let node = layoutRow?.parentElement ?? null; node !== null && node !== countdownCardRoot; node = node.parentElement) {
+    const names = [...node.classList];
+    if (names.includes('grid') && !names.some((name) => name.startsWith('grid-cols-'))) autoGrids.push(node.className);
+  }
+  const unshrinkable: string[] = [];
+  for (let node = layoutTitle?.parentElement ?? null; node !== null; node = node === layoutRow ? null : node.parentElement) {
+    if (!node.classList.contains('min-w-0')) unshrinkable.push(node.className);
+  }
+  const titleTruncates = layoutTitle?.classList.contains('truncate') === true;
+  check(
+    '倒计时条目不会被长标题撑出页边',
+    titleTruncates && autoGrids.length === 0 && unshrinkable.length === 0,
+    `标题截断=${titleTruncates ? '有' : '无'}；没写列宽的 grid=${autoGrids.join(' | ') || '无'}；缺 min-w-0=${unshrinkable.join(' | ') || '无'}`,
+  );
+
   // 倒计时卡片：可以直接勾完成，也可以点进详情
   const countdownDone = [...view.container.querySelectorAll('input[type="checkbox"]')].find(
     (box) => box.getAttribute('aria-label') === '标记完成：组会',
