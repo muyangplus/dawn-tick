@@ -12,6 +12,7 @@ import { HelpLink } from '../../components/help-link.tsx';
 import { SettingsSection } from '../../components/settings-section.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { NumberInput } from '../../components/ui/number-input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
@@ -170,17 +171,15 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
                 {remindersCopy.leadOption(minutes)}
               </Button>
             ))}
-            <Input
-              type="number"
+            <NumberInput
               min={1}
               max={180}
               className="w-24"
               aria-label={remindersCopy.leadCustomAria}
               disabled={!settings.classReminderEnabled}
-              value={String(settings.classReminderMinutes)}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                if (Number.isFinite(value) && value >= 1 && value <= 180) {
+              value={settings.classReminderMinutes}
+              onValueChange={(value) => {
+                if (value >= 1 && value <= 180) {
                   void onPatch({ classReminderMinutes: Math.round(value) });
                 }
               }}
@@ -233,16 +232,14 @@ export function RemindersCard({ settings, onPatch, reminders, notify }: Reminder
               />
               {settings.nightlyAlarm && (
                 <Field label={remindersCopy.alarmLeadLabel}>
-                  <Input
-                    type="number"
+                  <NumberInput
                     min={0}
                     max={240}
                     className="w-24"
                     aria-label={remindersCopy.alarmLeadLabel}
-                    value={String(settings.nightlyAlarmMinutes)}
-                    onChange={(event) => {
-                      const value = Number(event.target.value);
-                      if (event.target.value !== '' && value >= 0 && value <= 240) {
+                    value={settings.nightlyAlarmMinutes}
+                    onValueChange={(value) => {
+                      if (value >= 0 && value <= 240) {
                         void onPatch({ nightlyAlarmMinutes: Math.round(value) });
                       }
                     }}

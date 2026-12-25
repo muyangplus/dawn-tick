@@ -13,6 +13,7 @@ import { Button } from '../components/ui/button.tsx';
 import { Card, CardTitle } from '../components/ui/card.tsx';
 import { confirmAction } from '../components/ui/confirm-dialog.tsx';
 import { Field, Input } from '../components/ui/input.tsx';
+import { NumberInput } from '../components/ui/number-input.tsx';
 import { HelpHint } from '../components/ui/help-hint.tsx';
 import { InlineError } from '../components/ui/inline-error.tsx';
 import { SchoolPickerDialog } from '../components/school-picker-dialog.tsx';
@@ -211,12 +212,11 @@ export function Onboarding({ storage, userId, timeZone, onDone }: OnboardingProp
             <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
           </Field>
           <Field label={onboardingCopy.weeksLabel}>
-            <Input
-              type="number"
+            <NumberInput
               min={1}
               max={30}
               value={totalWeeks}
-              onChange={(event) => setTotalWeeks(Number(event.target.value))}
+              onValueChange={setTotalWeeks}
             />
           </Field>
           {error !== null && <InlineError>{error}</InlineError>}
