@@ -67,13 +67,11 @@ export async function loadAiClient(storage: Storage): Promise<AiClient> {
   return createOpenAiCompatibleClient(config, (input, init) => reachable(init.signal, () => send(input, init)));
 }
 
-/** 能发给这个地址的密钥；读不出来或属于别的服务时说明原因。 */
+/** 能发给这个地址的密钥；读不出来或这个服务还没有密钥时说明原因。 */
 async function usableKey(storage: Storage, baseUrl: string): Promise<string> {
-  const { secret, usable, foreignOrigin } = await readAiKey(storage, baseUrl);
+  const { secret, usable } = await readAiKey(storage, baseUrl);
   if (secret.state === 'error') throw new Error(aiCopy.keyUnreadable);
-  if (usable === '' && providerOf(baseUrl)?.needsKey === true) {
-    throw new Error(foreignOrigin === null ? aiCopy.keyMissing : aiCopy.keyForeign(foreignOrigin));
-  }
+  if (usable === '' && providerOf(baseUrl)?.needsKey === true) throw new Error(aiCopy.keyMissing);
   return usable;
 }
 

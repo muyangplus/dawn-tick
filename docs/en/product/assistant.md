@@ -8,8 +8,10 @@ Describes the behavior of AI recognition, agenda generation, the assistant and e
 
 In 「设置 → AI」 (Settings → AI), choose a provider or enter the address of an OpenAI-compatible API, then fill in the model and key. On Windows and Android, the native layer sends the requests; the Web version is subject to cross-origin restrictions.
 
-- Choosing a provider fills in the API address. 「读取模型列表」 (Load model list) fetches the available models from the service, or you can type one in.
-- Keys are never exported and are stored encrypted on Windows and Android. A key is sent only to the service it was saved for, so it must be entered again after switching services. It can be left empty for local services such as Ollama and LM Studio.
+- Choosing a provider fills in the API address.
+- Click the arrow in the model box to load the model list from the service and pick one, or type a name directly.
+- The key and model are saved separately for each service and restored when you switch back to it. Custom addresses you have used are listed in the provider menu and can be removed.
+- Keys are never exported, are stored encrypted on Windows and Android, and are sent only to the service they were saved for. A saved key shows its last 4 characters, except keys shorter than 12 characters. The key can be left empty for local services such as Ollama and LM Studio.
 - 「测试连接」 (Test connection) reports whether the service supports function calling and streaming.
 
 ## Entry points

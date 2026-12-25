@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BACKUP_META_KEYS, exportBackup, type Storage } from '@dawn-tick/core';
 import { createStorage } from '@dawn-tick/core/testing';
 import { readMetaJson, readMetaNumber, writeMetaJson } from '../src/lib/meta.ts';
-import { AI_KEY_ORIGIN_META_KEY, APP_META_KEYS, ASSISTANT_CHAT_INDEX_META_KEY, ASSISTANT_CHAT_META_KEY, isKnownMetaKey } from '../src/lib/meta-keys.ts';
+import { AI_KEY_ORIGIN_META_KEY, AI_SERVICES_META_KEY, APP_META_KEYS, ASSISTANT_CHAT_INDEX_META_KEY, ASSISTANT_CHAT_META_KEY, isKnownMetaKey } from '../src/lib/meta-keys.ts';
 import { logEntries } from '../src/log.ts';
 
 /** 测试用读桩：只暴露 readMeta。 */
@@ -206,6 +206,7 @@ test('键清单锁定存量键名（改名等于丢数据）', () => {
     'assistant_chat_v1',
     'assistant_chat_index',
     'ai_api_key_origin',
+    'ai_services_v1',
     'mcp_servers_v1',
   ];
   for (const key of legacy) assert.ok(isKnownMetaKey(key), `${key} 已登记`);
@@ -215,10 +216,10 @@ test('键清单锁定存量键名（改名等于丢数据）', () => {
   assert.equal(isKnownMetaKey('unknown_key'), false);
 });
 
-test('助手对话与密钥来源的键已登记，只存本机，不进备份导出', async () => {
+test('助手对话、密钥来源与 AI 服务的键已登记，只存本机，不进备份导出', async () => {
   assert.equal(ASSISTANT_CHAT_META_KEY, 'assistant_chat_v1');
   const storage = createStorage();
-  const keys = [ASSISTANT_CHAT_META_KEY, ASSISTANT_CHAT_INDEX_META_KEY, 'assistant_chat:m1abc', AI_KEY_ORIGIN_META_KEY];
+  const keys = [ASSISTANT_CHAT_META_KEY, ASSISTANT_CHAT_INDEX_META_KEY, 'assistant_chat:m1abc', AI_KEY_ORIGIN_META_KEY, AI_SERVICES_META_KEY];
   for (const key of keys) {
     assert.ok(isKnownMetaKey(key), key);
     assert.equal(BACKUP_META_KEYS.includes(key), false, key);
