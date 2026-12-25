@@ -34,6 +34,15 @@ In 「设置 → AI」 (Settings → AI), choose a provider or enter the address
 
 The assistant cannot read or write passwords and keys, clear the database, install updates or pair new devices.
 
+### Layout
+
+| Window width | Form |
+|---|---|
+| 900px and wider | Docked on the right, next to the page. Stays open after the assistant switches pages |
+| Below 900px | Full screen. Closes after the assistant switches pages |
+
+Select the entry point again, use the close button or press Esc to hide the docked panel. Unsent text is kept.
+
 ### Conversations
 
 Conversations are stored only on this device and are not included in backups or sync.
