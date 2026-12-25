@@ -460,3 +460,19 @@ jobs:
             git push -f origin HEAD:refs/heads/ci-debug || true
             exit 1
           fi
+
+      - name: 推到官网
+        # 开发版不上官网；失败不影响发布，可用「补推官网」重来
+        if: env.CHANNEL != 'dev'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          DOWNLOADS_URL: ${{ secrets.DOWNLOADS_URL }}
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DOWNLOADS_URL" || -z "$DOWNLOADS_TOKEN" ]]; then
+            echo "跳过官网（未配置 DOWNLOADS_URL 或 DOWNLOADS_TOKEN）" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 tools/release/push-site.py --to "$DOWNLOADS_URL" --channel "$CHANNEL" out/

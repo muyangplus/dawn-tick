@@ -15,10 +15,12 @@ except ImportError:  # pragma: no cover - 取决于本地环境
 REQUIRED_TRIGGERS = {
     'ci.yml': {'push', 'pull_request', 'workflow_dispatch'},
     'publish.yml': {'push', 'schedule', 'workflow_dispatch'},
+    'push-site.yml': {'workflow_dispatch'},
 }
 REQUIRED_JOBS = {
     'ci.yml': {'node', 'schema', 'rust', 'rust-linux', 'android', 'timezones'},
     'publish.yml': {'plan', 'gate', 'windows', 'android', 'web', 'publish'},
+    'push-site.yml': {'push'},
 }
 # 发布说明的比较基准：滚动标签会移动，不能进已发版正文；
 # Full Changelog 由脚本手动拼进正文，所以不再要求 --notes-start-tag（两者同时传会互相覆盖）
@@ -36,6 +38,13 @@ PUBLISH_ROLLING_FORBIDDEN = ['gh release delete "$TAG"']
 # Gitee 侧从 GitHub 镜像；CI 不再直连 Gitee API（实测超时），旧 Gitee 脚本只留手动兜底
 PUBLISH_ASSETS_REQUIRED = ['tools/release/publish-assets.mjs', 'ASSETS_TOKEN', 'ASSETS_REPO']
 PUBLISH_ASSETS_FORBIDDEN = ['GITEE_TOKEN', 'tools/release/publish-gitee.mjs']
+# 官网：只推测试版与正式版，后台网址只能来自 Secrets
+PUSH_SITE_REQUIRED = [
+    'python3 tools/release/push-site.py --to "$DOWNLOADS_URL"',
+    'DOWNLOADS_URL: ${{ secrets.DOWNLOADS_URL }}',
+    'DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}',
+]
+PUBLISH_SITE_REQUIRED = [*PUSH_SITE_REQUIRED, "if: env.CHANNEL != 'dev'"]
 # 便携包说明：数据在程序所在目录，不是 %LOCALAPPDATA%
 PUBLISH_PORTABLE_README_REQUIRED = ['数据与日志都在本目录']
 PUBLISH_PORTABLE_README_FORBIDDEN = ['数据与日志目录：%LOCALAPPDATA%']
@@ -87,6 +96,7 @@ def check_publish_notes(text: str) -> list:
     problems += [f'publish.yml 产物名没有取自 plan 的前缀: {item}' for item in PUBLISH_ARTIFACT_NAME_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少更新兜底清单的约束: {item}' for item in PUBLISH_VERSION_JSON_REQUIRED if item not in text]
     problems += [f'publish.yml 缺少 assets 仓库同步的约束: {item}' for item in PUBLISH_ASSETS_REQUIRED if item not in text]
+    problems += [f'publish.yml 缺少推到官网的约束: {item}' for item in PUBLISH_SITE_REQUIRED if item not in text]
     problems += [f'publish.yml 仍在 CI 里直连 Gitee（已改为 assets 仓库 + Gitee 镜像）: {item}' for item in PUBLISH_ASSETS_FORBIDDEN if item in text]
     return problems
 
@@ -117,6 +127,9 @@ def main() -> int:
         missing_jobs = REQUIRED_JOBS[name] - jobs
         if missing_jobs:
             failures.append(f'{name} 缺少任务: {sorted(missing_jobs)}')
+
+        if name == 'push-site.yml':
+            failures.extend(f'push-site.yml 缺少推到官网的约束: {item}' for item in PUSH_SITE_REQUIRED if item not in text)
 
         if name == 'publish.yml':
             # dev 分支推送即自动滚动发布：缺了这条，dev-latest 只能靠手动/定时
