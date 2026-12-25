@@ -30,6 +30,32 @@ The app interface is currently in Chinese only. The English pages quote interfac
 - **Widgets**: a floating window on Windows and five home screen widgets on Android
 - **Data**: automatic backups, export and import, sync over WebDAV or the local network
 
+## Screenshots
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/week-dark.png">
+    <img src="docs/images/week-light.png" width="820" alt="Week view on a computer">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-week-dark.png">
+    <img src="docs/images/phone-week-light.png" width="240" alt="Week view on a phone">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-agenda-dark.png">
+    <img src="docs/images/phone-agenda-light.png" width="240" alt="The day's agenda on a phone">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta-phone-widgets-dark.png">
+    <img src="docs/images/beta-phone-widgets-light.png" width="210" alt="Android widgets">
+  </picture>
+</p>
+
+The week view on a computer and on a phone, the phone agenda, and the Android widgets. The widgets are from the 0.15.0 beta. All data shown is made up.
+
 ## Installation
 
 1. Open the [latest release](https://github.com/muyangplus/dawn-tick/releases/latest).

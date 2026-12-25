@@ -28,6 +28,32 @@
 - **桌面组件**：Windows 悬浮窗与五个 Android 小组件
 - **数据**：自动备份、导出导入、WebDAV 与局域网同步
 
+## 截图
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/week-dark.png">
+    <img src="docs/images/week-light.png" width="820" alt="电脑周课表">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-week-dark.png">
+    <img src="docs/images/phone-week-light.png" width="240" alt="手机周课表">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-agenda-dark.png">
+    <img src="docs/images/phone-agenda-light.png" width="240" alt="手机当天日程">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta-phone-widgets-dark.png">
+    <img src="docs/images/beta-phone-widgets-light.png" width="210" alt="Android 小组件">
+  </picture>
+</p>
+
+依次为电脑周课表、手机周课表、手机日程和 Android 小组件，小组件取自 0.15.0 测试版。图中均为模拟数据。
+
 ## 安装
 
 1. 打开[最新正式版](https://github.com/muyangplus/dawn-tick/releases/latest)。

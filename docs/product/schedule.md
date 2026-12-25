@@ -67,6 +67,11 @@
 
 ## 时间线与列表
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/phone-agenda-dark.png">
+  <img src="../images/phone-agenda-light.png" width="300" alt="手机当天日程">
+</picture>
+
 - 日程和考试按开始时间排序，作业按截止时间排序。
 - 重复的条目每次各列一条。顶部的待办数中，重复的作业和实验每周计一条，只计到本周；重复的日程只计一条。考试只计还没考、没勾选完成的。
 - 只有开始时间的条目到点不自动完成。

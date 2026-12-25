@@ -32,11 +32,23 @@
 
 ## Windows 悬浮窗
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/floating-window-dark.png">
+  <img src="../images/floating-window-light.png" width="268" alt="Windows 悬浮窗的今日课表样式">
+</picture>
+
 - 有五种样式：紧凑条、今日课表、极简数字、组合卡与考试倒计时。上课时显示剩余时间。
 - 当天没课或课已上完时，可显示明日课程预告。
 - 鼠标停在托盘图标上，显示下一节课的时间与教室；正在上课时另显示下课时间。
 
 ## Android 小组件
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-phone-widgets-dark.png">
+  <img src="../images/beta-phone-widgets-light.png" width="300" alt="Android 小组件，取自 0.15.0 测试版">
+</picture>
+
+图取自 0.15.0 测试版。
 
 | 尺寸 | 内容 |
 |---|---|
