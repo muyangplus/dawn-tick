@@ -4,7 +4,7 @@
 
 <h1 align="center">DawnTick 晓刻</h1>
 
-<p align="center"><a href="README.md">中文</a> · English</p>
+<p align="center"><a href="README.md">中文</a> · English · <a href="https://www.muyangplus.top/projects/dawn-tick/">Project page (Chinese)</a></p>
 
 <p align="center">A timetable and reminder app. Import your timetable once, sync it across devices, get reminded before class, and check it at a glance from desktop and home screen widgets.</p>
 
