@@ -46,6 +46,7 @@
 - 样式由设置 `widgetStyle` 决定：`soft`、`glass`、`block`（课程色块），`follow` 取当前界面风格。
 - 颜色在 `apps/web/src/widget-snapshot.ts` 按主题算好写入快照，原生侧只着色，不自行计算。新增颜色时两侧一起加。
 - 白色形状由 `WidgetPaint` 着色，不为每种颜色建资源文件。
+- 考试在待办小组件里的位置由设置 `widgetTodoExams` 决定：`date`、`first`（最近一场置顶）、`hidden`。置顶由原生侧按显示时刻挑选，考完即换下一场。
 - 版面按启动器给出的尺寸取舍内容，放不下的整行不画，不显示省略号。
 
 ### 深浅与课程色

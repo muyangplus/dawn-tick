@@ -3,11 +3,14 @@ import {
   WIDGET_BACKGROUNDS,
   WIDGET_STYLE_LABEL,
   WIDGET_STYLES,
+  WIDGET_TODO_EXAMS,
+  WIDGET_TODO_EXAMS_LABEL,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   type AppSettings,
   type WidgetBackground,
   type WidgetStyle,
+  type WidgetTodoExams,
   type WidgetVariant,
 } from '@dawn-tick/core';
 import { canUseWidget, hasMobileWidgets, isAndroidApp } from '../../lib/capabilities.ts';
@@ -250,6 +253,25 @@ export function WidgetCard({ settings, onPatch }: WidgetCardProps) {
             </SelectContent>
           </Select>
         </Field>
+        {hasMobileWidgets() && (
+          <Field label={widgetCopy.todoExamsLabel}>
+            <Select
+              value={settings.widgetTodoExams}
+              onValueChange={(value) => void onPatch({ widgetTodoExams: value as WidgetTodoExams })}
+            >
+              <SelectTrigger aria-label={widgetCopy.todoExamsLabel}>
+                <span>{WIDGET_TODO_EXAMS_LABEL[settings.widgetTodoExams]}</span>
+              </SelectTrigger>
+              <SelectContent>
+                {WIDGET_TODO_EXAMS.map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {WIDGET_TODO_EXAMS_LABEL[mode]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
       </SettingsSection>
       <SettingsSection title={widgetCopy.contentTitle}>
         <SwitchField
