@@ -34,6 +34,15 @@ export const WIDGET_STYLE_LABEL: Record<WidgetStyle, string> = {
   block: '课程色块',
 };
 
+/** 考试在安卓待办小组件里的位置：date 与待办按时间混排，first 把最近一场放在第一行，hidden 不列出。 */
+export type WidgetTodoExams = 'date' | 'first' | 'hidden';
+export const WIDGET_TODO_EXAMS: readonly WidgetTodoExams[] = ['date', 'first', 'hidden'];
+export const WIDGET_TODO_EXAMS_LABEL: Record<WidgetTodoExams, string> = {
+  date: '按日期混排',
+  first: '最近一场置顶',
+  hidden: '不显示',
+};
+
 /** 日志级别；dev 渠道默认 trace，其余默认 info。 */
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
@@ -100,6 +109,8 @@ export interface AppSettings {
   widgetBackground: WidgetBackground;
   /** 安卓桌面小组件样式 */
   widgetStyle: WidgetStyle;
+  /** 安卓待办小组件里的考试 */
+  widgetTodoExams: WidgetTodoExams;
   /** 注册开机自启 */
   autoStart: boolean;
   /** 开机自启时隐藏主窗口，仅驻留托盘 */
@@ -208,6 +219,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 'standard',
   widgetBackground: 'light',
   widgetStyle: 'follow',
+  widgetTodoExams: 'date',
   autoStart: false,
   startHidden: true,
   globalShortcuts: false,
@@ -373,6 +385,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
   widgetStyle: oneOf('widget_style', WIDGET_STYLES, '小组件样式'),
+  widgetTodoExams: oneOf('widget_todo_exams', WIDGET_TODO_EXAMS, '待办小组件里的考试'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),
   globalShortcuts: flag('global_shortcuts'),
