@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Copy, Pencil, RefreshCw } from 'lucide-react';
+import { ArrowDown, Copy, Pencil, RefreshCw, Sparkles } from 'lucide-react';
 import { anchorOfTurn, lastUserEntry, type ChatEntry, type PlanCard } from '../assistant/panel-model.ts';
 import type { Assistant } from '../assistant/use-assistant.ts';
 import { assistantPanelCopy as copy } from '../copy/assistant.ts';
@@ -90,7 +90,7 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scroller}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 py-3"
         data-role="assistant-chat"
         aria-live="polite"
         onScroll={(event) => {
@@ -101,11 +101,17 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
         }}
       >
         {entries.length === 0 && !busy && (
-          <div className="flex flex-col gap-2" data-role="assistant-examples">
+          <div className="my-auto flex flex-col gap-3" data-role="assistant-examples">
+            <div className="flex flex-col items-center gap-3 pb-3 text-center">
+              <span className="flex size-12 items-center justify-center rounded-full bg-surface-muted text-primary-strong" aria-hidden>
+                <Sparkles className="size-6" />
+              </span>
+              <p className="max-w-72 text-sm text-muted">{copy.description}</p>
+            </div>
             <p className="text-xs text-muted">{copy.examplesTitle}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2">
               {copy.examples.map((example) => (
-                <Button key={example} type="button" size="sm" variant="secondary" onClick={() => void assistant.send(example)}>
+                <Button key={example} type="button" size="sm" variant="secondary" className="justify-start text-left" onClick={() => void assistant.send(example)}>
                   {example}
                 </Button>
               ))}
@@ -120,10 +126,10 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
                 data-role={`assistant-${entry.role}`}
                 data-state={entry.state}
                 className={cn(
-                  'max-w-[90%] rounded-md px-3 py-2 text-sm',
-                  entry.role === 'user' && 'self-end whitespace-pre-wrap break-words bg-primary text-on-primary',
-                  entry.role === 'assistant' && 'self-start bg-surface-muted text-ink',
-                  entry.role === 'note' && 'max-w-none self-stretch whitespace-pre-wrap border border-line text-muted',
+                  'text-sm',
+                  entry.role === 'user' && 'max-w-[85%] self-end whitespace-pre-wrap break-words rounded-lg bg-primary px-3 py-2 text-on-primary',
+                  entry.role === 'assistant' && 'self-stretch text-ink',
+                  entry.role === 'note' && 'self-stretch whitespace-pre-wrap rounded-md border border-line px-3 py-2 text-muted',
                 )}
               >
                 <span className="sr-only">{copy.speaker(entry.role === 'user' ? copy.you : copy.assistant)}</span>
@@ -148,7 +154,7 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="-my-1 self-end text-muted"
+                  className="-my-1 -mr-3 self-end text-muted"
                   aria-label={copy.edit}
                   title={copy.edit}
                   data-role="assistant-edit"
@@ -158,7 +164,7 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
                 </Button>
               )}
               {entry.role === 'assistant' && (
-                <div className="-my-1 flex self-start">
+                <div className="-my-1 -ml-3 flex self-start">
                   <Button
                     type="button"
                     size="icon"
@@ -197,7 +203,7 @@ export function AssistantChat({ assistant, onEdit }: AssistantChatProps) {
           <AssistantRestoreButton disabled={!idle} onRestore={() => void assistant.restore()} />
         )}
         {draft !== '' && (
-          <div data-role="assistant-draft" className="max-w-[90%] self-start rounded-md bg-surface-muted px-3 py-2 text-sm text-ink">
+          <div data-role="assistant-draft" className="self-stretch text-sm text-ink">
             <AssistantRichText text={draft} />
           </div>
         )}

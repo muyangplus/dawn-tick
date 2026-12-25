@@ -26,7 +26,7 @@ export const assistantPanelCopy = {
   notConfigured: (missing: readonly string[]) => `AI 服务还缺${missing.join('、')}`,
   openAiSettings: '去设置',
   inputLabel: '对助手说',
-  inputPlaceholder: '如：下周三的高数挪到周五上午；把明天设为假日',
+  inputPlaceholder: '如：把明天设为假日',
   send: '发送',
   stop: '停止',
   thinking: '正在思考…',

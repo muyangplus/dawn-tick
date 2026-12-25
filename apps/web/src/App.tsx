@@ -157,6 +157,12 @@ export function App() {
   const showFab = !isDesktop && view !== 'settings';
   /** ≥1440 才把课程详情并排成第三栏；1024–1439 用右侧覆盖层，避免把课表列宽压到不可读 */
   const wideEnoughForSidePanel = useMediaQuery('(min-width: 1440px)');
+  /** AI 助手：≥900 停靠在右侧与页面并排，更窄时占满全屏 */
+  const assistantDocks = useMediaQuery('(min-width: 900px)');
+  const assistantDocked = assistantDocks && actions.assistantOpen;
+  /** 助手停靠时右侧已被占用，课程详情改用覆盖层 */
+  const detailDocked = isDesktop && wideEnoughForSidePanel && !assistantDocked;
+  const toggleAssistant = featureVisible('ai') ? () => actions.setAssistantOpen(!actions.assistantOpen) : null;
   /** 课表页的日模式：←/→ 翻一天，顶部换日期翻页 */
   const dayMode = view === 'timetable' && session.mode === 'today';
   /** 上一屏是不是日程页：用于离开日程时把查看日期收回今天 */
@@ -526,7 +532,7 @@ export function App() {
 
   return (
     // 外壳钉在视口上，主区自己滚动；不依赖 dvh 重新计算高度。
-    <div className="dt-backdrop fixed inset-0 flex overflow-hidden bg-page text-ink" data-role="app-shell">
+    <div className={cn('dt-backdrop fixed inset-0 flex overflow-hidden bg-page text-ink', assistantDocked && 'dt-docked')} data-role="app-shell">
       {isDesktop && (
         <AppSidebar
           badges={navBadges}
@@ -535,7 +541,10 @@ export function App() {
           onShortcuts={() => setShortcutsOpen(true)}
           appName={appShellCopy.appName}
           subtitle={appShellCopy.sidebarSubtitle(data.semester.name, data.week)}
-          onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
+          onAssistant={toggleAssistant}
+          assistantOpen={actions.assistantOpen}
+          // 停靠后主区太窄：临时折叠侧栏
+          tight={assistantDocked && !wideEnoughForSidePanel}
         />
       )}
 
@@ -584,7 +593,8 @@ export function App() {
               onHelp={enterHelp}
               addActions={actions.addActions}
               onScan={isScanAvailable() ? () => setScanOpen(true) : null}
-              onAssistant={featureVisible('ai') ? actions.addActions.assistant : null}
+              onAssistant={toggleAssistant}
+              assistantOpen={actions.assistantOpen}
               compact={!isDesktop}
             />
           </div>
@@ -641,10 +651,29 @@ export function App() {
         </main>
       </div>
 
-      {isDesktop && wideEnoughForSidePanel && detail !== null && (
+      {detailDocked && detail !== null && (
         <aside className="w-96 shrink-0 overflow-y-auto border-l border-line bg-surface p-4" aria-label={appShellCopy.courseDetailTitle}>
           {detailPanel}
         </aside>
+      )}
+
+      {featureVisible('ai') && assistantUsed.current && (
+        <AssistantPanel
+          open={actions.assistantOpen}
+          onOpenChange={actions.setAssistantOpen}
+          docked={assistantDocks}
+          storage={screenStorage}
+          userId={USER_ID}
+          settings={settings}
+          data={data}
+          guardWrite={session.guardWrite}
+          patchSettings={session.patch}
+          reloadSettings={session.reloadSettings}
+          onDataChanged={session.refresh}
+          navigate={navigateForAssistant}
+          openImport={actions.openImportWithText}
+          onOpenAiSettings={() => openSetting({ group: 'ai' })}
+        />
       )}
 
       {!isDesktop && <BottomNav current={view} onSelect={setView} badges={navBadges} />}
@@ -652,7 +681,7 @@ export function App() {
       {showFab && <AddFab actions={actions.addActions} />}
 
       <Sheet
-        open={detail !== null && !(isDesktop && wideEnoughForSidePanel)}
+        open={detail !== null && !detailDocked}
         onOpenChange={(open) => {
           if (!open) actions.closeDetail();
         }}
@@ -697,25 +726,6 @@ export function App() {
           openSetting({ group: 'lan' });
         }}
       />
-
-      {featureVisible('ai') && assistantUsed.current && (
-        <AssistantPanel
-          open={actions.assistantOpen}
-          onOpenChange={actions.setAssistantOpen}
-          side={isDesktop ? 'right' : 'bottom'}
-          storage={screenStorage}
-          userId={USER_ID}
-          settings={settings}
-          data={data}
-          guardWrite={session.guardWrite}
-          patchSettings={session.patch}
-          reloadSettings={session.reloadSettings}
-          onDataChanged={session.refresh}
-          navigate={navigateForAssistant}
-          openImport={actions.openImportWithText}
-          onOpenAiSettings={() => openSetting({ group: 'ai' })}
-        />
-      )}
 
       <CourseForm
         open={actions.courseFormOpen}
