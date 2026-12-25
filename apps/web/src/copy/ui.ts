@@ -26,6 +26,11 @@ export const uiCopy = {
     listAria: (label: string) => `${label}候选`,
   },
 
+  password: {
+    showAria: '显示输入内容',
+    hideAria: '隐藏输入内容',
+  },
+
   helpHint: {
     triggerAria: (label: string) => `说明：${label}`,
   },

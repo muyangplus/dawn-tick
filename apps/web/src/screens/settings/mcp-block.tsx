@@ -7,6 +7,7 @@ import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { Checkbox, Select, SelectContent, SelectItem, SelectTrigger, Switch } from '../../components/ui/controls.tsx';
 import { FormDialog } from '../../components/ui/dialog.tsx';
 import { Field, Input, Textarea } from '../../components/ui/input.tsx';
+import { PasswordInput } from '../../components/ui/password-input.tsx';
 import { fail } from '../../copy/common.ts';
 import { mcpCopy as copy } from '../../copy/mcp.ts';
 import { useAction } from '../../lib/action.ts';
@@ -248,10 +249,8 @@ function ServerDialog({ storage, server, onClose, onSaved }: ServerDialogProps) 
             <Input data-role="mcp-url" value={form.url} placeholder={copy.urlPlaceholder} onChange={(event) => patch({ url: event.target.value })} />
           </Field>
           <Field label={copy.tokenLabel} hint={copy.tokenHint}>
-            <Input
+            <PasswordInput
               data-role="mcp-token"
-              type="password"
-              autoComplete="new-password"
               value={form.secret}
               placeholder={hasSecret ? copy.secretKeep : ''}
               onChange={(event) => patch({ secret: event.target.value })}

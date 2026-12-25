@@ -12,6 +12,7 @@ import { createSafetySnapshot } from '../../backup.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter } from '../../components/ui/dialog.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { PasswordInput } from '../../components/ui/password-input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine, type StatusMessage, type StatusTone } from '../../components/ui/status-line.tsx';
 import { registerPendingRestart } from '../../pending-restart.ts';
@@ -274,10 +275,8 @@ export function WebdavBlock({
         />
       </Field>
       <Field label={copy.passwordLabel} hint={copy.passwordHint}>
-        <Input
+        <PasswordInput
           data-role="webdav-password"
-          type="password"
-          autoComplete="new-password"
           value={passwordDraft ?? ''}
           placeholder={passwordPlaceholder(passwordInfo)}
           onChange={(event) => updateDraft(event.target.value)}
