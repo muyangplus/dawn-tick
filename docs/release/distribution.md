@@ -45,13 +45,24 @@ GitHub Release 与产物仓库使用同一份清单，由 `tools/release/version
 node tools/release/publish-assets.mjs --dry-run
 ```
 
+## 官网下载
+
+官网 `www.muyangplus.top` 提供测试版与正式版，开发版只在 GitHub。地址是 `/dl/dawn-tick/<release 或 beta>/`，其中的 `version.json`、`version.signed.json` 与安装包和 GitHub 相同，`SHA256SUMS.txt` 由官网另行生成。
+
+- 发布流程最后一步运行 `tools/release/push-site.py`。官网验过签名与每个文件的 SHA-256 后才公开新版本。
+- 没推成时，在 Actions 手动运行「补推官网」（`push-site.yml`），填写已发布的标签。中断后再运行会接着传；官网上已是这一版时直接结束。
+- 官网不接受比现有版本旧的版本，也不接受同一版本号的不同内容。
+- `version.signed.json` 不能超过 60 KB。
+
+`push-site.py` 来自官网下载插件，不在这里修改。
+
 ## 历史保留
 
-| 渠道 | GitHub Release | 产物仓库 |
-|---|---|---|
-| dev | 只有 `dev-latest` | 最新一次 |
-| beta | 全部 | 最新一次 |
-| release | 全部 | 最新一次 |
+| 渠道 | GitHub Release | 产物仓库 | 官网 |
+|---|---|---|---|
+| dev | 只有 `dev-latest` | 最新一次 | 无 |
+| beta | 全部 | 最新一次 | 最近两次 |
+| release | 全部 | 最新一次 | 最近两次 |
 
 ## 应用更新
 
