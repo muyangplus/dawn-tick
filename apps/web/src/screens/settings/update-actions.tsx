@@ -167,7 +167,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           onCheckedChange={(checked) => void onPatch({ releaseNotesOnUpdate: checked })}
           ariaLabel={updateSettingsCopy.releaseNotesLabel}
         />
-        {/* 下载源：自动探测 Gitee / GitHub 的 version.json，选完成快的；也可手动指定 */}
+        {/* 下载源：自动检测时官网优先；也可手动指定 */}
         <div className="flex flex-col gap-2" data-role="download-source-group">
           <Field
             label={updateSettingsCopy.downloadSourceLabel}
@@ -190,7 +190,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
             </Select>
           </Field>
           {/* Web 端由浏览器限制跨域且不下载安装包，镜像用不上 */}
-          {platform !== 'web' && settings.downloadSource !== 'gitee' && (
+          {platform !== 'web' && (
             <GithubMirrorField value={settings.githubMirror} onSave={(githubMirror) => onPatch({ githubMirror })} />
           )}
           <div className="flex flex-wrap items-center gap-2">

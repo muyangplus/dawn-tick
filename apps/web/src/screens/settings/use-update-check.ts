@@ -5,7 +5,7 @@ import { logInfo, logWarn } from '../../log.ts';
 import { updateSettingsCopy } from '../../copy/update-settings.ts';
 import { updateTaskCopy } from '../../copy/update-task.ts';
 import { useAction } from '../../lib/action.ts';
-import { DOWNLOAD_SOURCE_LABEL } from '../../lib/download-source.ts';
+import { DOWNLOAD_SOURCE_LABEL, sourceForFeed } from '../../lib/download-source.ts';
 import {
   describeSourceLine,
   manualResolution,
@@ -33,7 +33,7 @@ export interface UpdateCheckApi {
   downloadSource: DownloadSourceResolution | null;
   /** 正在探测下载源 */
   sourceBusy: boolean;
-  /** 下载源状态行：`自动：Gitee（120ms） · GitHub（480ms）` / `手动：GitHub` */
+  /** 下载源状态行：`自动：官网（120ms） · GitHub（480ms）` / `手动：GitHub` */
   sourceLine: string;
   /** 打开「更新」分组时调用：自动模式下探测一次（命中会话缓存则直接复用） */
   ensureSource: () => Promise<void>;
@@ -78,7 +78,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
         preference === 'auto'
           ? await resolveDownloadSource('auto', doFetch, { fresh, feed, mirror })
           : fresh
-            ? manualResolution(preference, await probeAllSources(doFetch, { feed, mirror }))
+            ? manualResolution(sourceForFeed(preference, feed), await probeAllSources(doFetch, { feed, mirror }), preference)
             : await resolveDownloadSource(preference, doFetch, { feed, mirror });
       resolvedMirror.current = mirror;
       setDownloadSource(next);
@@ -120,7 +120,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
           mirror,
           fetchImpl: fetchWithSignal(updateFetch(), signal),
           ...(resolved === null ? {} : { source: resolved.source }),
-          // 选中的源失败时自动回退另一个源：Gitee 镜像还没同步时也能更新
+          // 选中的源失败时自动回退另一个源
           fallback: true,
         });
         // 已取消：底层没认 signal 时请求仍会跑完，结果丢掉

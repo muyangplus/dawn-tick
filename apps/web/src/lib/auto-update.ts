@@ -43,7 +43,7 @@ export function updateFeedOf(settings: Pick<AppSettings, 'receiveBeta'>): Update
 }
 
 async function checkWithSettings(settings: AppSettings): Promise<UpdateStatus> {
-  // 探测与取源都走原生 HTTP（桌面 Tauri / Android CapacitorHttp）：Gitee raw 无 CORS
+  // 探测与取源都走原生 HTTP（桌面 Tauri / Android CapacitorHttp）：GitHub 发布附件无 CORS
   const doFetch = updateFetch();
   const resolved =
     typeof doFetch === 'function'
@@ -59,7 +59,7 @@ async function checkWithSettings(settings: AppSettings): Promise<UpdateStatus> {
     fetchImpl: doFetch,
     mirror: settings.githubMirror,
     ...(resolved === null ? {} : { source: resolved.source }),
-    // 选中的源失败时回退另一个源：Gitee 镜像还没同步时也能拿到更新
+    // 选中的源失败时回退另一个源
     fallback: true,
   });
 }
