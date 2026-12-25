@@ -69,3 +69,5 @@ Beta and dev builds are listed under [all releases](https://github.com/muyangplu
 ## License
 
 [Apache-2.0](LICENSE). For the licenses of dependencies, see [third-party licenses](THIRD-PARTY-LICENSES.md).
+
+If DawnTick helps you, a star is welcome.
