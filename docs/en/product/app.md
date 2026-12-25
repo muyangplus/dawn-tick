@@ -40,17 +40,20 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 
 | Size | Content |
 |---|---|
-| 2×2 | Next class |
+| 2×2 | Next class, with a per-second countdown for classes today and progress during class |
 | 2×2 | Exam countdown |
-| 4×2 | Today's timetable |
-| 4×4 | Week overview, moving to the new week automatically after Sunday |
+| 4×2 | Today's timetable, with the current class marked |
+| 4×4 | Week overview, laid out by weekday and period, moving to the new week automatically after Sunday |
 | 4×3 | Upcoming homework and to-dos, adjustable in height |
 
+- The style can be soft cards, gradient glass or course color blocks, and follows the interface style by default. Colors follow the theme, and the background follows 「小组件背景」 (Widget background).
+- When today's timetable does not fit, finished classes are left out first. If it still does not fit, 「还有 N 节」 (N more classes) is shown.
+- The week overview shows only Monday to Friday when the weekend has no classes. In small cells, the course name comes first, and the location is added if there is room.
 - Items can be marked as done directly in the to-do widget, even while the app is closed. The mark is kept on the phone and written to your data the next time DawnTick opens. Until then, tap again to cancel it.
 - Between marking and writing, the item no longer reminds you, but the nightly preview may still list it.
 - Marking repeating homework affects only this week. Labs are not listed here.
 - The settings page can add each widget to the home screen, and distinguishes between added, cancelled, not supported by the launcher and component disabled.
-- Widgets refresh immediately when data changes, and redraw when a class starts or ends, at midnight and when an exam ends. While the screen is off, redrawing waits until it turns on. The system may delay it by a few minutes, and there is also a refresh every 30 minutes.
+- Widgets refresh immediately when data changes, and redraw when a class starts or ends, at midnight and when an exam ends. During class, progress is updated every 5 minutes. While the screen is off, redrawing waits until it turns on. The system may delay it by a few minutes, and there is also a refresh every 30 minutes.
 - Widgets keep showing each day's classes for 7 days without opening the app. After that, they ask you to open DawnTick to update.
 
 ## Android quick access
@@ -62,7 +65,7 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 
 - Four color schemes, with light, dark and follow-system modes.
 - Widget backgrounds can be light, dark or transparent. The setting applies to both the floating window and Android widgets.
-- The interface style can be soft cards (default) or gradient glass, combined with any color scheme and mode. It affects only the main window, not the floating window, widgets or exported images.
+- The interface style can be soft cards (default) or gradient glass, combined with any color scheme and mode. It affects the main window and Android widgets whose style is set to follow it, not the floating window or exported images.
 - Text size can be standard, larger or extra large. It enlarges only text in the main window, and timetable rows grow with it. The floating window and Android widgets stay the same.
 - Motion can follow the system, always play or be turned off.
 - The default display time zone is Shanghai. On first launch, it is matched to the system time zone once.
