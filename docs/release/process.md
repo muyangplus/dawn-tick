@@ -114,7 +114,7 @@ powershell -File tools/release/set-github-secrets.ps1         # 写入仓库 Sec
 
 ## 清单签名
 
-经第三方镜像取得的更新清单靠签名防篡改，规则见[分发与更新](distribution.md#github-镜像加速)。
+经第三方镜像取得的更新清单靠签名防篡改，规则见[分发与更新](distribution.md#github-镜像)。
 
 首次配置：
 

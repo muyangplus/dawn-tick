@@ -957,10 +957,9 @@ const presetVersion = (version: string) => (): Response => jsonResponse({ versio
 const notFound = (): Response => jsonResponse({}, false, 404);
 const AUTO = { cachedVersion: '1.0.0', source: 'site', fallback: true } as const;
 
-test('presetFetchOptionsOf：自动与官网先用官网，选 GitHub 时不换源', () => {
-  for (const downloadSource of ['auto', 'site'] as const) {
-    assert.deepEqual(presetFetchOptionsOf({ downloadSource }), { source: 'site', fallback: true });
-  }
+test('presetFetchOptionsOf：自动先用官网并可换源，选定来源时不换源', () => {
+  assert.deepEqual(presetFetchOptionsOf({ downloadSource: 'auto' }), { source: 'site', fallback: true });
+  assert.deepEqual(presetFetchOptionsOf({ downloadSource: 'site' }), { source: 'site', fallback: false });
   assert.deepEqual(presetFetchOptionsOf({ downloadSource: 'github' }), { source: 'github', fallback: false });
 });
 

@@ -173,10 +173,10 @@ test('旧库悬浮窗样式读取兼容，未知值回退 bar', async () => {
   assert.equal(await storage.readMeta('widget_variant'), 'exam-future');
 });
 
-test('下载源默认自动检测，可切国内 / 国际并持久化', async () => {
+test('更新来源默认自动，可切官网 / GitHub 并持久化', async () => {
   assert.deepEqual([...DOWNLOAD_SOURCE_CHOICES], ['auto', 'site', 'github']);
   const storage = createStorage();
-  assert.equal((await readSettings(storage)).downloadSource, 'auto', '新装默认自动检测');
+  assert.equal((await readSettings(storage)).downloadSource, 'auto', '新装默认自动');
   const saved = await writeSettings(storage, { downloadSource: 'site' });
   assert.equal(saved.downloadSource, 'site');
   assert.equal(await storage.readMeta('download_source'), 'site');
@@ -184,7 +184,7 @@ test('下载源默认自动检测，可切国内 / 国际并持久化', async ()
   assert.equal((await writeSettings(storage, { downloadSource: 'github' })).downloadSource, 'github');
 });
 
-test('旧库缺少 download_source 时按自动检测读取，非法值被拒', async () => {
+test('旧库缺少 download_source 时按自动读取，非法值被拒', async () => {
   const storage = createStorage();
   // 只写旧版本已有的键：download_source 缺失，模拟从旧版本升上来的库
   await storage.writeMeta('view_days', '7');
@@ -202,7 +202,7 @@ test('旧库缺少 download_source 时按自动检测读取，非法值被拒', 
   assert.equal(await storage.readMeta('download_source'), 'gitlab', '非法值不落库');
 });
 
-test('旧值 gitee 读出来是自动检测，不能再写入，改选后覆盖', async () => {
+test('旧值 gitee 读出来是自动，不能再写入，改选后覆盖', async () => {
   const storage = createStorage();
   await storage.writeMeta('download_source', 'gitee');
   assert.equal((await readSettings(storage)).downloadSource, 'auto');

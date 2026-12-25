@@ -19,7 +19,7 @@ export const maintenanceCopy = {
 
   presetRepo: '预设仓库',
   presetRepoGithub: '打开预设仓库（GitHub）',
-  presetAutoSource: '自动检测（官网优先）',
+  presetAutoSource: '自动（官网优先）',
   presetVersion: (version: string) => `预设版本：${version}`,
   presetVersionValue: (version: string, cached: boolean) => `${version}（${cached ? '已更新' : '内置'}）`,
   reading: '读取中…',

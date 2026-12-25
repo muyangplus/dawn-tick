@@ -223,9 +223,8 @@ function sourcesOf(kind: 'version' | 'snapshot', source: DownloadSource, version
 export function presetFetchOptionsOf(
   settings: Pick<AppSettings, 'downloadSource'>,
 ): Required<PresetFetchOptions> {
-  return settings.downloadSource === 'github'
-    ? { source: 'github', fallback: false }
-    : { source: 'site', fallback: true };
+  const { downloadSource } = settings;
+  return downloadSource === 'auto' ? { source: 'site', fallback: true } : { source: downloadSource, fallback: false };
 }
 
 /** 取源计划：首选源整条链路 → （允许时）另一个源整条链路。 */

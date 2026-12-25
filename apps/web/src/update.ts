@@ -81,10 +81,8 @@ const GITHUB_API_ACCEPT = 'application/vnd.github+json';
 
 export interface UpdateAsset {
   url: string;
-  /** 官网地址：清单来自官网时先用它下载，失败再用下面的 GitHub 地址 */
+  /** 同一个文件在官网的地址；开发版没有。从哪边下由线路选择决定 */
   siteUrl?: string;
-  /** 镜像地址：配置了 GitHub 镜像时先用它下载 */
-  mirrorUrl?: string;
   /** 发布里的原始文件名：在 `SHA256SUMS.txt` 里按它定位摘要（version.json 直连清单可能没有） */
   name?: string;
   size?: number;
@@ -158,12 +156,14 @@ export interface CheckUpdateOptions {
   receiveBeta: boolean;
   currentVersion: string;
   fetchImpl?: typeof fetch;
-  /** 首选下载源；缺省 GitHub，保持既有调用点的行为 */
+  /** 首选来源；缺省 GitHub */
   source?: UpdateSource;
-  /** 首选源失败后是否自动回退另一个源（应用内传 true） */
+  /** 首选来源失败后换另一个：来源为自动时传 true */
   fallback?: boolean;
-  /** GitHub 镜像地址；空串或缺省为直连 */
+  /** 选定的 GitHub 镜像：地址，或带 `{url}` 的写法；空串或缺省为直连 */
   mirror?: string;
+  /** 镜像为自动时的各镜像写法：直连取不到清单才用 */
+  backupMirrors?: readonly string[];
   /** 清单验签用的公钥；缺省用内置的 */
   publicKeys?: readonly string[];
 }
@@ -171,6 +171,7 @@ export interface CheckUpdateOptions {
 /** GitHub 镜像与验签公钥。 */
 interface MirrorOptions {
   mirror: string;
+  backupMirrors: readonly string[];
   publicKeys: readonly string[];
   /** 只向 GitHub 确认有没有更新的清单：缩短等待，也不查旧 Releases */
   confirm?: boolean;
@@ -236,21 +237,23 @@ function githubManifest(version: AssetsVersion): UpdateManifest {
 }
 
 /**
- * 官网的清单：先从官网下载，失败时改用同一标签的 GitHub 发布附件。
- * 不用产物仓库兜底：它只留最新一版，官网晚一步时旧文件已经不在了。
+ * 官网的清单：GitHub 地址用同一标签的发布附件。
+ * 不用产物仓库：它只留最新一版，官网晚一步时旧文件已经不在了。
  */
 function siteManifest(version: AssetsVersion): UpdateManifest {
-  const { tag, channel } = version;
-  const manifest =
-    tag === undefined
-      ? githubManifest(version)
-      : manifestFromAssetsVersion(version, 'github', (name) => releaseFileUrl(tag, name));
-  if (manifest.assets === undefined) return manifest;
+  const { tag } = version;
+  return tag === undefined ? githubManifest(version) : manifestFromAssetsVersion(version, 'github', (name) => releaseFileUrl(tag, name));
+}
+
+/** 给产物补上官网地址。官网还没有这一版时，测速不通，自然排到后面。 */
+export function withSiteUrls(manifest: UpdateManifest): UpdateManifest {
+  const { channel } = manifest;
+  if (channel === 'dev' || manifest.assets === undefined) return manifest;
   const assets: NonNullable<UpdateManifest['assets']> = {};
   for (const key of Object.keys(manifest.assets) as Array<keyof typeof assets>) {
     const asset = manifest.assets[key];
-    if (asset?.name === undefined) continue;
-    assets[key] = { ...asset, siteUrl: assetsFileUrl('site', channel, asset.name) };
+    if (asset === undefined) continue;
+    assets[key] = asset.name === undefined ? asset : { ...asset, siteUrl: assetsFileUrl('site', channel, asset.name) };
   }
   return { ...manifest, assets };
 }
@@ -323,17 +326,19 @@ async function queryMirroredVersion(
   return manifest;
 }
 
-/** 给 GitHub 上的产物补镜像地址；校验文件保持直连。 */
-export function withMirrorUrls(manifest: UpdateManifest, mirror: string): UpdateManifest {
-  if (manifest.assets === undefined) return manifest;
-  const assets: NonNullable<UpdateManifest['assets']> = {};
-  for (const key of Object.keys(manifest.assets) as Array<keyof typeof assets>) {
-    const asset = manifest.assets[key];
-    if (asset === undefined) continue;
-    const mirrorUrl = mirroredUrl(mirror, asset.url);
-    assets[key] = mirrorUrl === null ? asset : { ...asset, mirrorUrl };
-  }
-  return { ...manifest, assets };
+/** 直连失败时，同时向各镜像要签名清单，用版本最高的一份。 */
+async function queryBackupMirrors(
+  feed: UpdateChannel,
+  { backupMirrors, publicKeys }: MirrorOptions,
+  doFetch: typeof fetch,
+): Promise<UpdateManifest | null> {
+  const found = await Promise.all(
+    backupMirrors.map((mirror) => queryMirroredVersion(feed, { mirror, backupMirrors: [], publicKeys }, doFetch)),
+  );
+  return found.reduce(
+    (best, next) => (next !== null && (best === null || compareBuilds(next.version, best.version) > 0) ? next : best),
+    null,
+  );
 }
 
 interface SourceAttempt {
@@ -445,6 +450,10 @@ async function querySource(
     return { status: { ...manifestStatus(base, mirrored, currentVersion), mirrored: true }, error: null };
   }
   if (!direct.canFallback || mirrorOptions.confirm === true) return { status: null, error: direct.error };
+  const backup = await queryBackupMirrors(feed, mirrorOptions, doFetch);
+  if (backup !== null) {
+    return { status: { ...manifestStatus(base, backup, currentVersion), mirrored: true }, error: null };
+  }
   return queryLegacyGitHub(feed, currentVersion, doFetch);
 }
 
@@ -508,10 +517,13 @@ export async function checkForUpdate(options: CheckUpdateOptions): Promise<Updat
   // Android 按设备 ABI 选包：拉清单之前先探测一次（3 秒超时，失败默认 arm64，不阻塞更新）
   await ensureAndroidAbi();
 
-  const mirror = options.mirror ?? '';
-  const mirrorOptions: MirrorOptions = { mirror, publicKeys: options.publicKeys ?? UPDATE_PUBLIC_KEYS };
+  const mirrorOptions: MirrorOptions = {
+    mirror: options.mirror ?? '',
+    backupMirrors: options.backupMirrors ?? [],
+    publicKeys: options.publicKeys ?? UPDATE_PUBLIC_KEYS,
+  };
   const finish = (status: UpdateStatus): UpdateStatus =>
-    status.manifest === null ? status : { ...status, manifest: withMirrorUrls(status.manifest, mirror) };
+    status.manifest === null ? status : { ...status, manifest: withSiteUrls(status.manifest) };
 
   const first = await queryBestForFeed(feed, requested, options.currentVersion, doFetch, mirrorOptions);
   // 官网在发版的最后一步才更新，也可能没推成：它说没有更新时，再向 GitHub 确认一次

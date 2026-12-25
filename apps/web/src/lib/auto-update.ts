@@ -3,17 +3,21 @@ import { CHANNEL, appVersion } from '../channel.ts';
 import { errorMessage } from './errors.ts';
 import { logDebug, logInfo, logWarn } from '../log.ts';
 import {
-  checkForUpdate,
   compareBuilds,
   resolveFeed,
   resolveReceiveBeta,
   type UpdateChannel,
   type UpdateStatus,
 } from '../update.ts';
-import { resolveDownloadSource } from './download-selection.ts';
+import { checkWithSettings } from './update-check.ts';
 import { planUpdateDownload, type UpdateDownloadHost, type UpdatePlatform } from './update-download.ts';
 import { updateFetch } from './update-fetch.ts';
-import { canAutoDownloadNow, createUpdateHost, detectWindowsInstallKind, updatePlatform } from './update-install.ts';
+import {
+  canAutoDownloadNow,
+  createUpdateHost,
+  detectWindowsInstallKind,
+  updatePlatform,
+} from './update-install.ts';
 import { readIgnoredVersion, shouldPrompt } from './update-preferences.ts';
 import type { AutoUpdateOutcome } from './update-schedule.ts';
 import { discardStagedUpdate, isStagedWithdrawn, restoreStagedUpdate } from './update-staged.ts';
@@ -42,35 +46,13 @@ export function updateFeedOf(settings: Pick<AppSettings, 'receiveBeta'>): Update
   return resolveFeed(CHANNEL, resolveReceiveBeta(settings.receiveBeta, CHANNEL));
 }
 
-async function checkWithSettings(settings: AppSettings): Promise<UpdateStatus> {
-  // 探测与取源都走原生 HTTP（桌面 Tauri / Android CapacitorHttp）：GitHub 发布附件无 CORS
-  const doFetch = updateFetch();
-  const resolved =
-    typeof doFetch === 'function'
-      ? await resolveDownloadSource(settings.downloadSource, doFetch, {
-          feed: updateFeedOf(settings),
-          mirror: settings.githubMirror,
-        })
-      : null;
-  return checkForUpdate({
-    channel: CHANNEL,
-    receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
-    currentVersion: appVersion(),
-    fetchImpl: doFetch,
-    mirror: settings.githubMirror,
-    ...(resolved === null ? {} : { source: resolved.source }),
-    // 选中的源失败时回退另一个源
-    fallback: true,
-  });
-}
-
 export async function runAutoUpdate(input: AutoUpdateInput): Promise<AutoUpdateOutcome> {
   const { storage, settings, announce } = input;
   const platform = input.platform ?? updatePlatform();
   const currentVersion = input.currentVersion ?? appVersion();
   if (isUpdateTaskBusy(updateTaskSnapshot().status)) return 'busy';
 
-  const status = await (input.check ?? checkWithSettings)(settings);
+  const status = await (input.check ?? ((current) => checkWithSettings(current, updateFetch())))(settings);
   if (status.error !== null) {
     logWarn('update', '自动检查更新失败', { error: status.error, source: status.source });
     return 'failed';

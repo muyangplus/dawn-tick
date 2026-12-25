@@ -20,6 +20,7 @@ export const updateTaskCopy = {
     `${first}：${firstError}；${second}：${secondError}`,
   offline: '当前环境无法联网检查更新',
   mirroredSource: (source: string) => `${source} 镜像`,
+  mirrorLine: (source: string, mirror: string) => `${source} 镜像 ${mirror}`,
 
   // 安装包选择（update-download-plan.ts）
   noAndroidPackage: '这次发布没有提供 Android 安装包',
@@ -52,6 +53,8 @@ export const updateTaskCopy = {
   installerLaunched: '安装程序已启动。请按提示完成安装',
   installerRestarting: '正在安装更新。完成后自动重新打开',
   downloadFailed: '下载更新失败',
+  lineMissing: '所选镜像已停用，请在「设置 → 更新」把镜像改回自动',
+  tryAuto: (reason: string) => `${reason}。可在「设置 → 更新」把来源和镜像改回自动`,
   launchFailed: '启动安装程序失败',
   noAutoInstallPackage: '当前环境没有可自动安装的安装包，请到发布页下载',
   stagedPathLost: '安装包路径丢失，请重新下载',

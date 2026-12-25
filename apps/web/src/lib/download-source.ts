@@ -1,8 +1,8 @@
 /** 下载源：官网与 GitHub 的地址。 */
 /**
  * 边界：
- * - 应用更新、预设更新、可达性探测都从这里拼 URL；安装包与清单的地址口径见 `assets-mirror.ts`；
- * - 探测在 `download-probe.ts`，选择与缓存文案在 `download-selection.ts`（本模块只留地址表）；
+ * - 应用更新、预设更新都从这里拼 URL；安装包与清单的地址口径见 `assets-mirror.ts`；
+ * - 线路清单在 `download-lines.ts`，测速在 `line-speed.ts`（本模块只留地址表）；
  * - 官网只有测试版、正式版与预设，没有开发版，也没有发布接口。
  */
 

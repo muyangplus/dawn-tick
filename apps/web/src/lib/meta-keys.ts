@@ -44,6 +44,9 @@ export const IGNORED_UPDATE_VERSION_META_KEY = 'ignored_update_version';
 /** 已下载并通过校验、等待安装的更新；只存本机。 */
 export const STAGED_UPDATE_META_KEY = 'staged_update_v1';
 
+/** 从官网取到的下载线路清单；只存本机。 */
+export const DOWNLOAD_LINES_META_KEY = 'download_lines_v1';
+
 /** 更新重启前所在的页面：重新打开后回到那里。 */
 export const UPDATE_RESUME_META_KEY = 'update_resume_v1';
 
@@ -126,6 +129,7 @@ export const APP_META_KEYS: readonly string[] = [
     PRESET_CONTENT_META_KEY,
     IGNORED_UPDATE_VERSION_META_KEY,
     STAGED_UPDATE_META_KEY,
+    DOWNLOAD_LINES_META_KEY,
     UPDATE_RESUME_META_KEY,
     WIDGET_SNAPSHOT_META_KEY,
     WEBDAV_LAST_UPLOAD_META_KEY,
