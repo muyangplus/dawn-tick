@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { DEFAULT_SETTINGS, MemoryStorage, validatedStorage, writeSettings, type AppSettings, type Storage } from '@dawn-tick/core';
 import { App } from '../src/App.tsx';
 import { featureVisible } from '../src/channel.ts';
+import { Combobox } from '../src/components/ui/combobox.tsx';
 import { ConfirmDialogHost } from '../src/components/ui/confirm-dialog.tsx';
 import { toast } from '../src/components/ui/toaster.tsx';
 import { aiCopy } from '../src/copy/settings-ai.ts';
@@ -17,6 +18,11 @@ import { blurInput, clickByText, flush, mount, pressEnter, setInputValue, waitFo
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
 const DEEPSEEK = 'https://api.deepseek.com';
+const OPENAI = 'https://api.openai.com';
+const OLLAMA = 'http://localhost:11434';
+const CUSTOM = 'https://ai.example.com';
+const KEY = 'sk-deepseek-0001';
+const CUSTOM_KEY = 'sk-example-0002';
 
 async function aiCardCases(check: Check): Promise<void> {
   const storage: Storage = validatedStorage(new MemoryStorage());
@@ -60,36 +66,75 @@ async function aiCardCases(check: Check): Promise<void> {
       if (leave) blurInput(input);
       await flush(6);
     };
-    const storedKey = (): Promise<string | undefined> => storage.readMeta('ai_api_key');
+    const value = (name: string): string => (role(name) as HTMLInputElement | null)?.value ?? '';
+    const placeholder = (): string => (role('ai-api-key') as HTMLInputElement | null)?.placeholder ?? '';
+    const storedKey = async (origin: string): Promise<string | undefined> => {
+      const raw = (await storage.readMeta('ai_services_v1')) ?? '{}';
+      return (JSON.parse(raw) as { services?: Record<string, { secret: string }> }).services?.[origin]?.secret;
+    };
+    const arrow = (): HTMLButtonElement | null => view.container.querySelector(`[aria-label="${aiCopy.modelsToggleAria}"]`);
+    const modelNames = (): string[] =>
+      [...view.container.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.textContent ?? '');
+    const expanded = (): boolean => role('ai-model')?.getAttribute('aria-expanded') === 'true';
+    const key = (target: HTMLElement | null | undefined, name: string): void =>
+      void target?.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    /** 展开服务商选单，返回选项。 */
+    const openProviders = async (): Promise<HTMLElement[]> => {
+      role('ai-provider')?.focus();
+      key(role('ai-provider'), 'Enter');
+      await flush(6);
+      return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    };
+    const pickProvider = async (label: string): Promise<string> => {
+      const option = (await openProviders()).find((item) => (item.textContent ?? '').includes(label));
+      option?.focus();
+      key(option, 'Enter');
+      await flush(12);
+      return option?.textContent ?? '(无)';
+    };
 
     const emptyState = text('ai-key-state');
-    await type('ai-api-key', 'sk-one');
-    const saved = await storedKey();
+    await type('ai-api-key', KEY);
+    const saved = await storedKey(DEEPSEEK);
     await type('ai-api-key', 'sk-typo', false);
     await type('ai-api-key', '');
     check(
-      'AI 密钥：离开输入框才保存且不回显；输入又删掉不清除已保存的密钥',
+      'AI 密钥：离开输入框才保存，状态与占位符只显示末 4 位；输入又删掉不清除已保存的密钥',
       emptyState.includes(aiCopy.keyEmpty) &&
-        saved === 'enc:v1:smoke(sk-one)' &&
-        (await storedKey()) === saved &&
-        text('ai-key-state').includes(aiCopy.keyEncrypted) &&
-        (role('ai-api-key') as HTMLInputElement).value === '',
-      `状态=${text('ai-key-state')} 落库=${(await storedKey()) ?? '(无)'}`,
+        saved === `enc:v1:smoke(${KEY})` &&
+        (await storedKey(DEEPSEEK)) === saved &&
+        text('ai-key-state').includes(aiCopy.keyWithTail(aiCopy.keyEncrypted, '0001')) &&
+        placeholder() === aiCopy.keyPlaceholderTail('0001') &&
+        value('ai-api-key') === '' &&
+        !view.container.innerHTML.includes(KEY),
+      `状态=${text('ai-key-state')} 占位=${placeholder()} 落库=${(await storedKey(DEEPSEEK)) ?? '(无)'}`,
     );
 
     // 换到要求密钥的别家：旧密钥不发，状态与测试都说明
-    await type('ai-base-url', 'https://api.openai.com/v1');
-    const foreign = text('ai-key-state');
+    await type('ai-base-url', `${OPENAI}/v1`);
+    const other = text('ai-key-state');
     role('ai-test')?.click();
-    await waitFor(() => text('ai-status').includes(DEEPSEEK), 40);
+    await waitFor(() => text('ai-status').includes(aiCopy.keyMissing), 40);
     check(
-      'AI 密钥：换了服务后提示密钥属于原来的服务，测试连接不把它发出去',
-      foreign.includes(aiCopy.keyForeign(DEEPSEEK)) && text('ai-status').includes(DEEPSEEK) && requests.length === 0,
-      `状态=${foreign} 测试=${text('ai-status')} 请求=${requests.length}`,
+      'AI 密钥：换了服务后显示未保存，测试连接说明缺密钥，不把原来的发出去',
+      other.includes(aiCopy.keyEmpty) && !other.includes('0001') && text('ai-status').includes(aiCopy.keyMissing) && requests.length === 0,
+      `状态=${other} 测试=${text('ai-status')} 请求=${requests.length}`,
+    );
+
+    // 太短的密钥不显示末尾；保存它不影响另一家
+    await type('ai-api-key', 'sk-short');
+    check(
+      'AI 密钥：太短时不显示末尾，各服务分开保存',
+      text('ai-key-state').includes(aiCopy.keyEncrypted) &&
+        !text('ai-key-state').includes('hort') &&
+        placeholder() === aiCopy.keyPlaceholderSaved &&
+        (await storedKey(OPENAI)) === 'enc:v1:smoke(sk-short)' &&
+        (await storedKey(DEEPSEEK)) === saved,
+      `状态=${text('ai-key-state')} 占位=${placeholder()}`,
     );
 
     // 换到本机服务：不要求密钥，请求不带密钥
-    await type('ai-base-url', 'http://localhost:11434/v1');
+    await type('ai-base-url', `${OLLAMA}/v1`);
     respond = () =>
       new Response(
         `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: '1', function: { name: 'ping', arguments: '{}' } }] } }] })}\n\ndata: [DONE]\n\n`,
@@ -103,59 +148,157 @@ async function aiCardCases(check: Check): Promise<void> {
       `${text('ai-status')} 授权头=${requests[0]?.auth ?? '(无)'}`,
     );
 
-    // 读取模型列表后可以从候选里选，也可以直接用输入的名称
+    // 读取失败：说明原因，仍可手动填写
+    respond = () => new Response('', { status: 404 });
+    arrow()?.click();
+    await waitFor(() => text('ai-models-state') !== '', 40);
+    const failure = text('ai-models-state');
+    arrow()?.click();
+    await flush(2);
+    await type('ai-model', 'my-model');
+    check(
+      'AI 模型：服务不提供列表时说明，并提示手动填写，填写后照常保存',
+      failure.includes('不提供模型列表') && failure.includes(aiCopy.modelsNext) && latest.aiModel === 'my-model',
+      `${failure || '(无说明)'} 模型=${latest.aiModel}`,
+    );
+
+    // 输入不读列表；点箭头才读，读完列出全部
     respond = () => new Response('{"data":[{"id":"qwen3"},{"id":"llama4"}]}', { status: 200 });
-    role('ai-models')?.click();
-    await waitFor(() => text('ai-status').includes(aiCopy.modelsLoaded(2)), 40);
-    const modelInput = role('ai-model');
-    modelInput?.focus();
-    if (modelInput !== null) setInputValue(modelInput, 'qw');
+    const before = requests.length;
+    role('ai-model')?.focus();
+    await type('ai-model', 'llama4');
+    const quiet = requests.length === before && !expanded();
+    arrow()?.click();
+    await waitFor(() => modelNames().length > 0 && !(view.container.textContent ?? '').includes(aiCopy.modelsLoading), 40);
     await flush(4);
+    const listed = modelNames();
+    check(
+      'AI 模型：没读过列表时输入不发请求；点箭头读取并列出全部，当前模型排最前，之前的失败说明收起',
+      quiet &&
+        requests.length === before + 1 &&
+        requests.at(-1)?.url === `${OLLAMA}/v1/models` &&
+        expanded() &&
+        listed.join('|') === 'llama4|qwen3' &&
+        role('ai-models-state') === null,
+      `输入时未请求=${quiet} 请求=${requests.length - before} 候选=${listed.join('|') || '(无)'}`,
+    );
+
+    role('ai-model')?.focus();
+    await type('ai-model', 'qw', false);
     const options = [...view.container.querySelectorAll<HTMLElement>('[role="option"]')];
     options.find((option) => option.textContent === 'qwen3')?.click();
     await flush(6);
     check(
-      'AI 模型：读取列表后按输入筛选，输入的名称排最前，选中即保存',
-      requests.at(-1)?.url === 'http://localhost:11434/v1/models' &&
-        options.map((option) => option.textContent).join('|') === `${aiCopy.modelTyped('qw')}|qwen3` &&
-        latest.aiModel === 'qwen3',
+      'AI 模型：读取后按输入筛选，输入的名称排最前，选中即保存并收起，不重复读取',
+      options.map((option) => option.textContent).join('|') === `${aiCopy.modelTyped('qw')}|qwen3` &&
+        latest.aiModel === 'qwen3' &&
+        !expanded() &&
+        requests.length === before + 1,
       `候选=${options.map((option) => option.textContent).join('|') || '(无)'} 模型=${latest.aiModel}`,
     );
-    respond = () => new Response('', { status: 404 });
-    role('ai-models')?.click();
-    await waitFor(() => text('ai-status').includes('不提供模型列表'), 40);
-    check('AI 模型：服务不提供列表时说明，并提示手动填写', text('ai-status').includes(aiCopy.modelsNext), text('ai-status'));
 
-    // 换服务商：地址跟着换，模型清空重选
-    const trigger = role('ai-provider');
-    trigger?.focus();
-    trigger?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    // 列表里没有的模型：聚焦后直接回车不改动
+    await type('ai-model', 'my-model');
+    role('ai-model')?.blur();
+    role('ai-model')?.focus();
+    await flush(4);
+    const reopened = expanded();
+    key(role('ai-model'), 'Enter');
     await flush(6);
-    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => (item.textContent ?? '').includes('DeepSeek'));
-    option?.focus();
-    option?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    await flush(10);
     check(
-      'AI 服务商：选中后填好地址、清空模型；换回原来的服务，已保存的密钥又能用',
-      latest.aiBaseUrl === DEEPSEEK && latest.aiModel === '' && text('ai-key-state').includes(aiCopy.keyEncrypted),
-      `地址=${latest.aiBaseUrl} 模型=${latest.aiModel || '(空)'} 状态=${text('ai-key-state')}`,
+      'AI 模型：列表里没有的模型，聚焦展开后直接按回车不会换成别的',
+      reopened && latest.aiModel === 'my-model',
+      `展开=${reopened} 模型=${latest.aiModel}`,
+    );
+    if (role('ai-model') !== null) blurInput(role('ai-model') as HTMLElement);
+    await flush(4);
+
+    // 换服务商：第一次用的要重选模型，换回来时模型与密钥都恢复
+    await pickProvider('Kimi');
+    const fresh = `${latest.aiBaseUrl}/${latest.aiModel}`;
+    await type('ai-model', 'kimi-latest');
+    const picked = await pickProvider('DeepSeek');
+    const restored = { url: latest.aiBaseUrl, model: latest.aiModel, state: text('ai-key-state') };
+    await pickProvider('Kimi');
+    check(
+      'AI 服务商：没用过的清空模型，换回用过的恢复模型与密钥，选单标出已存密钥',
+      fresh === 'https://api.moonshot.cn/v1/' &&
+        picked.includes(aiCopy.providerKeySaved) &&
+        restored.url === DEEPSEEK &&
+        restored.model === 'deepseek-chat' &&
+        restored.state.includes(aiCopy.keyWithTail(aiCopy.keyEncrypted, '0001')) &&
+        latest.aiModel === 'kimi-latest' &&
+        text('ai-key-state').includes(aiCopy.keyEmpty),
+      `新=${fresh} 换回=${JSON.stringify(restored)} 再换=${latest.aiModel}`,
     );
 
-    // 清除密钥要确认
+    // 自定义地址：保存过后进选单，能换回来，也能移除
+    await pickProvider(aiCopy.providerCustom);
+    const cleared = latest.aiBaseUrl === '' && latest.aiModel === '' && role('ai-service-forget') === null;
+    await type('ai-base-url', `${CUSTOM}/v1`);
+    await type('ai-api-key', CUSTOM_KEY);
+    await type('ai-model', 'example-1');
+    await pickProvider('DeepSeek');
+    const noForget = role('ai-service-forget') === null;
+    await pickProvider('ai.example.com');
+    check(
+      'AI 服务商：保存过的自定义地址出现在选单里，换回来恢复地址、模型与密钥',
+      cleared &&
+        noForget &&
+        latest.aiBaseUrl === `${CUSTOM}/v1` &&
+        latest.aiModel === 'example-1' &&
+        text('ai-key-state').includes('0002') &&
+        text('ai-provider').includes('ai.example.com'),
+      `清空=${cleared} 地址=${latest.aiBaseUrl} 模型=${latest.aiModel} 状态=${text('ai-key-state')}`,
+    );
+
+    role('ai-service-forget')?.click();
+    await flush(6);
+    const forgetAsked = (document.body.textContent ?? '').includes(aiCopy.serviceForgetDescription('ai.example.com'));
+    clickByText(document.body, '取消');
+    await flush(6);
+    const forgetKept = (await storedKey(CUSTOM)) === `enc:v1:smoke(${CUSTOM_KEY})` && latest.aiBaseUrl === `${CUSTOM}/v1`;
+    role('ai-service-forget')?.click();
+    await flush(6);
+    document.querySelector<HTMLElement>('[data-role="confirm-action"]')?.click();
+    await flush(10);
+    const forgotten = (await storedKey(CUSTOM)) === undefined && latest.aiBaseUrl === '' && latest.aiModel === '';
+    const left = (await openProviders()).map((item) => item.textContent ?? '');
+    key(document.activeElement as HTMLElement | null, 'Escape');
+    await flush(6);
+    check(
+      'AI 服务商：移除自定义服务先确认，取消不删；确认后连密钥删除、清空表单并从选单消失，别家的还在',
+      forgetAsked &&
+        forgetKept &&
+        forgotten &&
+        role('ai-service-forget') === null &&
+        left.length > 0 &&
+        !left.some((item) => item.includes('ai.example.com')) &&
+        (await storedKey(DEEPSEEK)) === saved,
+      `确认=${forgetAsked} 取消保留=${forgetKept} 已删=${forgotten} 选单=${left.join('|')}`,
+    );
+
+    // 清除密钥要确认，只清当前服务
+    await pickProvider('DeepSeek');
     role('ai-key-clear')?.click();
     await flush(6);
     const asked = (document.body.textContent ?? '').includes(aiCopy.keyClearDescription);
     clickByText(document.body, '取消');
     await flush(6);
-    const kept = await storedKey();
+    const kept = await storedKey(DEEPSEEK);
     role('ai-key-clear')?.click();
     await flush(6);
     document.querySelector<HTMLElement>('[data-role="confirm-action"]')?.click();
     await flush(8);
     check(
-      'AI 密钥：「清除密钥」先确认，取消不清；确认后清掉，按钮收起',
-      asked && kept === saved && (await storedKey()) === '' && role('ai-key-clear') === null && text('ai-key-state').includes(aiCopy.keyEmpty),
-      `确认=${asked} 取消后=${kept === saved} 清除后=${(await storedKey()) ?? '(无)'}`,
+      'AI 密钥：「清除密钥」先确认，取消不清；确认后只清当前服务，按钮收起',
+      asked &&
+        kept === saved &&
+        (await storedKey(DEEPSEEK)) === '' &&
+        (await storedKey(OPENAI)) === 'enc:v1:smoke(sk-short)' &&
+        role('ai-key-clear') === null &&
+        text('ai-key-state').includes(aiCopy.keyEmpty),
+      `确认=${asked} 取消后=${kept === saved} 清除后=${(await storedKey(DEEPSEEK)) ?? '(无)'}`,
     );
   } finally {
     view.root.unmount();
@@ -164,6 +307,50 @@ async function aiCardCases(check: Check): Promise<void> {
     toast.dismiss();
     await flush(4);
   }
+}
+
+/** 可搜索下拉框的默认用法：没有箭头与底栏，聚焦或输入即展开。 */
+async function comboboxCase(check: Check): Promise<void> {
+  const picked: string[] = [];
+  function Host() {
+    const [value, setValue] = useState('');
+    return (
+      <Combobox
+        items={['甲一', '甲二', '乙一'].filter((item) => item.includes(value))}
+        keyOf={(item) => item}
+        value={value}
+        onValueChange={setValue}
+        onSelect={(item) => void picked.push(item)}
+        ariaLabel="测试"
+      />
+    );
+  }
+  const view = mount(<Host />);
+  await flush(2);
+  const input = view.container.querySelector<HTMLInputElement>('input') as HTMLInputElement;
+  const shown = (): string => [...view.container.querySelectorAll('[role="option"]')].map((item) => item.textContent).join('|');
+  const press = async (key: string): Promise<void> => {
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    await flush(2);
+  };
+  const plain = shown() === '' && view.container.querySelector('button') === null;
+  input.focus();
+  await flush(2);
+  const focused = shown();
+  await press('Escape');
+  const escaped = shown();
+  setInputValue(input, '甲');
+  await flush(2);
+  const typed = shown();
+  await press('ArrowDown');
+  await press('Enter');
+  check(
+    '可搜索下拉框：默认聚焦与输入都展开，Esc 收起，方向键与回车选中',
+    plain && focused === '甲一|甲二|乙一' && escaped === '' && typed === '甲一|甲二' && picked.join() === '甲二' && shown() === '',
+    `聚焦=${focused} Esc=${escaped || '(收起)'} 输入=${typed} 选中=${picked.join()}`,
+  );
+  view.root.unmount();
+  view.container.remove();
 }
 
 async function timeZoneSwitchCase(check: Check): Promise<void> {
@@ -314,6 +501,7 @@ async function searchCases(check: Check): Promise<void> {
 
 export async function runAiSettingsCases(check: Check): Promise<void> {
   await aiCardCases(check);
+  await comboboxCase(check);
   await timeZoneSwitchCase(check);
   await searchCases(check);
 }

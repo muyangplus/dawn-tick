@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { aiConfigProblem, type AppSettings, type Storage } from '@dawn-tick/core';
 import { aiCopy } from '../copy/settings-ai.ts';
 import { logWarn } from '../log.ts';
-import { onAiKeyChange, readAiKey } from './ai-key.ts';
+import { readAiKey } from './ai-key.ts';
 import { providerOf } from './ai-providers.ts';
+import { onAiKeyChange } from './ai-services.ts';
 import { errorMessage } from './errors.ts';
 
 export type AiMissing = 'baseUrl' | 'model' | 'key';

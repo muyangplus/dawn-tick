@@ -67,8 +67,10 @@ export const ASSISTANT_CHAT_META_KEY = 'assistant_chat_v1';
 export const ASSISTANT_CHAT_INDEX_META_KEY = 'assistant_chat_index';
 export const ASSISTANT_CHAT_META_PREFIX = 'assistant_chat:';
 
-/** AI 密钥对应的服务来源（协议 + 域名 + 端口）：换了服务就不再发送。只存本机。 */
+/** 旧版单个 AI 密钥的服务来源（协议 + 域名 + 端口）：密钥归入 `ai_services_v1` 后留空。只存本机。 */
 export const AI_KEY_ORIGIN_META_KEY = 'ai_api_key_origin';
+/** 用过的 AI 服务：地址、模型与加密后的密钥，按来源各一份。只存本机，不进备份与同步。 */
+export const AI_SERVICES_META_KEY = 'ai_services_v1';
 
 /** AI 助手接入的外部服务（MCP）：令牌与环境变量加密在内，只存本机，不进备份与同步。 */
 export const MCP_SERVERS_META_KEY = 'mcp_servers_v1';
@@ -134,6 +136,7 @@ export const APP_META_KEYS: readonly string[] = [
     ASSISTANT_CHAT_META_KEY,
     ASSISTANT_CHAT_INDEX_META_KEY,
     AI_KEY_ORIGIN_META_KEY,
+    AI_SERVICES_META_KEY,
     MCP_SERVERS_META_KEY,
     SYSTEM_CALENDAR_META_KEY,
     FREE_TIME_PEERS_META_KEY,
