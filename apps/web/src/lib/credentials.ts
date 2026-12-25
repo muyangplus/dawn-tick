@@ -17,8 +17,8 @@ import { appBackupCopy } from '../copy/app-backup.ts';
  * 兼容旧数据：读到没有信封前缀的值就按旧版明文处理，加密能力可用时立刻加密并写回；
  * 平台确实没有加密能力（纯浏览器）时保留明文，并由界面显式提示「本平台不支持加密」。
  *
- * 边界：按键读写的只有 `webdav_password` 与 `ai_api_key`；外部服务的机密由 `sealText` 封好后存进
- * `mcp_servers_v1`。没有密钥生命周期管理，三者都不参与备份导出。
+ * 边界：按键读写的只有 `webdav_password` 与 `ai_api_key`；各 AI 服务的密钥信封存在 `ai_services_v1`，
+ * 外部服务的机密由 `sealText` 封好后存进 `mcp_servers_v1`。没有密钥生命周期管理，都不参与备份导出。
  */
 
 /** 设置键，与 core `settings.ts` 的 `webdav_password` 逐字一致；改名等于丢密码。 */

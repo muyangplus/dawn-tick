@@ -20,10 +20,12 @@ import { calendarFeedsCopy as copy } from '../src/copy/calendar-feeds.ts';
 import { timelineCopy } from '../src/copy/home-timeline.ts';
 import {
   addCalendarFeed,
+  editCalendarFeed,
   FEED_LIMIT,
   FEED_REFRESH_MS,
   FEED_RETRY_MS,
   feedDue,
+  feedHost,
   feedItemsOn,
   normalizeFeedUrl,
   readCalendarFeeds,
@@ -122,6 +124,12 @@ test('不是网址的返回 null', () => {
   for (const raw of ['', '   ', '校历', 'https://', 'ftp://cal.example.com/a.ics', 'file:///home/a.ics', 'https://cal.example.com/a b.ics', 'localhost/a.ics', 'javascript:alert(1)']) {
     assert.equal(normalizeFeedUrl(raw), null, raw);
   }
+});
+
+test('列表里的网站名：只有主机与端口，不含账号、路径与口令', () => {
+  assert.equal(feedHost({ url: `${HOST}/feed/secret.ics?token=abc` }), 'cal.example.com');
+  assert.equal(feedHost({ url: 'https://me:pass@cal.example.com:8443/a.ics' }), 'cal.example.com:8443');
+  assert.equal(feedHost({ url: '校历' }), '');
 });
 
 // ---------- 添加 ----------
@@ -373,6 +381,148 @@ test('取消订阅只去掉那一个；写入失败后还能继续改', async ()
   await removeCalendarFeed(storage, 'a');
   await removeCalendarFeed(storage, '没有这个');
   assert.deepEqual((await readCalendarFeeds(storage)).map((feed) => feed.id), ['b']);
+});
+
+// ---------- 修改 ----------
+
+/** 放行前一直等着的应答；`asked` 在收到请求时完成。 */
+function held(text: string): { reply: () => Promise<Response>; asked: Promise<void>; release: () => void } {
+  let release = (): void => {};
+  let ask = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const asked = new Promise<void>((resolve) => {
+    ask = resolve;
+  });
+  const reply = async (): Promise<Response> => {
+    ask();
+    await gate;
+    return new Response(text);
+  };
+  return { reply, asked, release };
+}
+
+test('只改名称：不联网，条目与更新时刻不动，其他订阅不受影响', async () => {
+  const [a, b] = [feedOf('a', { error: copy.unreachable, truncated: true, unsupported: 2 }), feedOf('b')];
+  const storage = await storageWith(a, b);
+  const { fetcher, urls } = server({});
+  // 地址换种写法仍是同一个
+  const saved = await editCalendarFeed(storage, 'a', { url: 'webcal://CAL.example.com/a.ics', name: ' 我的校历 ' }, context(fetcher));
+  assert.deepEqual(saved, { ...a, name: '我的校历' });
+  assert.deepEqual(await readCalendarFeeds(storage), [saved, b]);
+  assert.deepEqual(urls, []);
+});
+
+test('换地址：重新读取，换掉条目并清掉失败原因，id 与位置不变', async () => {
+  const [a, b] = [feedOf('a', { error: copy.notFound, truncated: true, unsupported: 2 }), feedOf('b')];
+  const storage = await storageWith(a, b);
+  const { fetcher, urls } = server({ [`${HOST}/new.ics`]: LECTURE });
+  const saved = await editCalendarFeed(storage, 'a', { url: 'webcal://cal.example.com/new.ics', name: 'a' }, context(fetcher));
+  assert.deepEqual(saved, {
+    id: 'a',
+    name: 'a',
+    url: `${HOST}/new.ics`,
+    updatedAt: NOW,
+    checkedAt: NOW,
+    error: null,
+    truncated: false,
+    unsupported: 0,
+    entries: [entryOf({ start: at('2026-10-14', '20:00'), end: at('2026-10-14', '21:00') })],
+  });
+  assert.deepEqual(await readCalendarFeeds(storage), [saved, b]);
+  assert.deepEqual(urls, [`${HOST}/new.ics`]);
+});
+
+test('清空名称：重新读取，用日历自带的名称，没有时用主机名', async () => {
+  for (const [text, expected] of [[LECTURE, '校历'], [calendar([]), 'cal.example.com']] as const) {
+    const storage = await storageWith(feedOf('a'));
+    const { fetcher, urls } = server({ [`${HOST}/a.ics`]: text });
+    const saved = await editCalendarFeed(storage, 'a', { url: `${HOST}/a.ics`, name: '  ' }, context(fetcher));
+    assert.deepEqual([saved.name, saved.updatedAt], [expected, NOW]);
+    assert.deepEqual(await readCalendarFeeds(storage), [saved]);
+    assert.deepEqual(urls, [`${HOST}/a.ics`]);
+  }
+});
+
+for (const [name, reply, reason] of FAILURES) {
+  test(`修改时读取失败（${name}）：保持原样`, async () => {
+    const storage = await storageWith(feedOf('a'), feedOf('b'));
+    const before = await storage.readMeta(CALENDAR_FEEDS_META_KEY);
+    for (const input of [{ url: `${HOST}/new.ics`, name: '新名称' }, { url: `${HOST}/a.ics`, name: '' }]) {
+      const { fetcher } = server({ [input.url]: reply() });
+      await assert.rejects(editCalendarFeed(storage, 'a', input, context(fetcher)), { message: reason });
+      assert.equal(await storage.readMeta(CALENDAR_FEEDS_META_KEY), before);
+    }
+  });
+}
+
+test('修改：地址无效、与其他订阅重复、订阅已不存在时不联网，也不改动', async () => {
+  const storage = await storageWith(feedOf('a'), feedOf('b'));
+  const before = await storage.readMeta(CALENDAR_FEEDS_META_KEY);
+  const { fetcher, urls } = server({});
+  const edit = (id: string, url: string) => editCalendarFeed(storage, id, { url, name: '新名称' }, context(fetcher));
+  await assert.rejects(edit('a', '校历'), { message: copy.badUrl });
+  await assert.rejects(edit('a', ''), { message: copy.badUrl });
+  await assert.rejects(edit('a', 'webcal://CAL.example.com/b.ics'), { message: copy.duplicate });
+  await assert.rejects(edit('没有这个', `${HOST}/new.ics`), { message: copy.gone });
+  assert.equal(await storage.readMeta(CALENDAR_FEEDS_META_KEY), before);
+  assert.deepEqual(urls, []);
+});
+
+test('修改期间被取消或地址被别的订阅占用：报错，不写回', async () => {
+  const input = { url: `${HOST}/new.ics`, name: 'a' };
+  const cancelled = await storageWith(feedOf('a'), feedOf('b'));
+  const first = held(LECTURE);
+  const editing = editCalendarFeed(cancelled, 'a', input, context(server({ [input.url]: first.reply }).fetcher));
+  await first.asked;
+  await removeCalendarFeed(cancelled, 'a');
+  first.release();
+  await assert.rejects(editing, { message: copy.gone });
+  assert.deepEqual(await readCalendarFeeds(cancelled), [feedOf('b')]);
+
+  const taken = await storageWith(feedOf('a'));
+  const second = held(LECTURE);
+  const moving = editCalendarFeed(taken, 'a', input, context(server({ [input.url]: second.reply }).fetcher));
+  await second.asked;
+  await addCalendarFeed(taken, { url: input.url, name: '先到' }, context(server({ [input.url]: LECTURE }).fetcher));
+  second.release();
+  await assert.rejects(moving, { message: copy.duplicate });
+  assert.deepEqual((await readCalendarFeeds(taken)).map((feed) => [feed.name, feed.url]), [['a', `${HOST}/a.ics`], ['先到', input.url]]);
+});
+
+test('更新期间换了地址：旧地址的内容与失败原因都作废，其他订阅照常更新', async () => {
+  for (const outcome of ['成功', '失败']) {
+    const storage = await storageWith(feedOf('a'), feedOf('b'));
+    const old = held(outcome === '成功' ? calendar([['旧地址的', '20261015']]) : '不是日历');
+    const refreshing = refreshCalendarFeeds(storage, context(server({ [`${HOST}/a.ics`]: old.reply, [`${HOST}/b.ics`]: LECTURE }).fetcher));
+    await old.asked;
+    const later = NOW + 1000;
+    const saved = await editCalendarFeed(
+      storage,
+      'a',
+      { url: `${HOST}/new.ics`, name: 'a' },
+      context(server({ [`${HOST}/new.ics`]: calendar([['新地址的', '20261015']]) }).fetcher, later),
+    );
+    old.release();
+    await refreshing;
+    const [a, b] = await readCalendarFeeds(storage);
+    assert.deepEqual(a, saved, outcome);
+    assert.deepEqual([a?.url, a?.updatedAt, a?.error, titles(a)], [`${HOST}/new.ics`, later, null, ['新地址的']], outcome);
+    assert.deepEqual(titles(b), ['讲座'], outcome);
+  }
+});
+
+test('更新期间只改了名称：新名称与新内容都留下', async () => {
+  const storage = await storageWith(feedOf('a'));
+  const slow = held(LECTURE);
+  const { fetcher } = server({ [`${HOST}/a.ics`]: slow.reply });
+  const refreshing = refreshCalendarFeeds(storage, context(fetcher));
+  await slow.asked;
+  await editCalendarFeed(storage, 'a', { url: `${HOST}/a.ics`, name: '新名称' }, context(fetcher));
+  slow.release();
+  await refreshing;
+  assert.deepEqual((await readCalendarFeeds(storage)).map((feed) => [feed.name, titles(feed)]), [['新名称', ['讲座']]]);
 });
 
 // ---------- 坏数据 ----------

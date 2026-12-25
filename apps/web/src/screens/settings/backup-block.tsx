@@ -16,7 +16,8 @@ import {
 import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
-import { Field, Input } from '../../components/ui/input.tsx';
+import { Field } from '../../components/ui/input.tsx';
+import { NumberInput } from '../../components/ui/number-input.tsx';
 import { SwitchField } from '../../components/ui/controls.tsx';
 import { StatusLine, type StatusMessage } from '../../components/ui/status-line.tsx';
 import { registerPendingRestart } from '../../pending-restart.ts';
@@ -162,15 +163,13 @@ export function BackupBlock({ storage, settings, onPatch, snapshots, onChanged }
         ariaLabel={copy.snapshotDailyLabel}
       />
       <Field label={copy.keepLabel} hint={copy.keepHint}>
-        <Input
+        <NumberInput
           data-role="backup-keep"
-          type="number"
           min={1}
           max={100}
           value={settings.backupKeep}
-          onChange={(event) => {
-            const value = Number(event.target.value);
-            if (Number.isFinite(value) && value >= 1 && value <= 100) {
+          onValueChange={(value) => {
+            if (value >= 1 && value <= 100) {
               void onPatch({ backupKeep: Math.round(value) });
             }
           }}

@@ -23,6 +23,7 @@ import { logDebug, logError, logInfo } from '../log.ts';
 import { useBusyAction } from '../lib/busy.ts';
 import { periodClockOf } from '../lib/period-clock.ts';
 import { errorMessage } from '../lib/errors.ts';
+import { useFieldSuggestions } from '../lib/use-field-suggestions.ts';
 import { skipOccurrence } from '../lib/skip-occurrence.ts';
 import { toastDeleted, toastUndoable } from '../lib/undo-delete.ts';
 import { chooseAction } from '../components/ui/confirm-dialog.tsx';
@@ -169,6 +170,8 @@ export function TodoForm({
   const switches = { countdown: form.countdown, manualDone: form.manualDone };
   /** 保存/删除/复制共用一份提交态：busy 期间按钮转圈、重复触发被忽略 */
   const { busy, run } = useBusyAction();
+
+  const { places } = useFieldSuggestions(storage, open);
 
   const isExam = current === 'exam';
   const isLab = current === 'lab';
@@ -560,11 +563,12 @@ export function TodoForm({
           update={update}
           totalWeeks={totalWeeks ?? MAX_WEEKS}
           semester={semester}
+          slots={slots}
           clockPeriods={clockPeriods}
         />
       )}
       {showsSteps(form) && <TodoStepsFields form={form} update={update} />}
-      <TodoDetailFields form={form} update={update} />
+      <TodoDetailFields form={form} update={update} places={places} />
       {isExam && editing !== null && planData !== null && dueDate > formatDate(Date.now(), timeZone) && (
         <>
           <Button

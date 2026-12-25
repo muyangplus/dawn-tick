@@ -19,10 +19,12 @@ import { WeekPicker } from '../components/week-picker.tsx';
 import { DialogFooter } from '../components/ui/dialog.tsx';
 import { FormSurface, type FormContainer } from '../components/ui/sheet.tsx';
 import { Field, Input } from '../components/ui/input.tsx';
+import { SuggestInput } from '../components/ui/suggest-input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, Switch } from '../components/ui/controls.tsx';
 import { toast } from '../components/ui/toaster.tsx';
 import { logDebug, logError, logInfo, logWarn } from '../log.ts';
 import { useBusyAction } from '../lib/busy.ts';
+import { useFieldSuggestions } from '../lib/use-field-suggestions.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { cn } from '../lib/cn.ts';
 import { formatPeriodRange } from '../lib/format.ts';
@@ -149,6 +151,8 @@ export function CourseForm({
   const [error, setError] = useState<string | null>(null);
   /** 保存是唯一提交入口：busy 期间按钮转圈 + 整页蒙版，重复点击被忽略 */
   const { busy, run } = useBusyAction();
+
+  const suggestions = useFieldSuggestions(storage, open);
 
   const palette = PRESETS[preset].courses;
   const colors = colorChoices(palette, course?.color ?? null);
@@ -317,10 +321,10 @@ export function CourseForm({
           <Input value={shortName} onChange={(event) => setShortName(event.target.value)} />
         </Field>
         <Field label={courseFormCopy.teacherLabel}>
-          <Input value={teacher} onChange={(event) => setTeacher(event.target.value)} />
+          <SuggestInput value={teacher} onValueChange={setTeacher} suggestions={suggestions.teachers} ariaLabel={courseFormCopy.teacherLabel} />
         </Field>
         <Field label={courseFormCopy.locationLabel}>
-          <Input value={location} onChange={(event) => setLocation(event.target.value)} />
+          <SuggestInput value={location} onValueChange={setLocation} suggestions={suggestions.places} ariaLabel={courseFormCopy.locationLabel} />
         </Field>
       </div>
       <div className="grid gap-2 tablet:grid-cols-2">
@@ -430,10 +434,12 @@ export function CourseForm({
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <Field label={courseFormCopy.roomLabel}>
-                <Input
-                  className="w-28"
+                <SuggestInput
+                  className="w-44"
                   value={draft.room}
-                  onChange={(event) => patchDraft(draft.key, { room: event.target.value })}
+                  onValueChange={(room) => patchDraft(draft.key, { room })}
+                  suggestions={suggestions.places}
+                  ariaLabel={courseFormCopy.roomLabel}
                 />
               </Field>
               {drafts.length > 1 && (

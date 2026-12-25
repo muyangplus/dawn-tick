@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createSemester, type AppSettings, type SemesterRow, type Storage } from '@dawn-tick/core';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { NumberInput } from '../../components/ui/number-input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
 import { semestersCopy } from '../../copy/settings-semesters.ts';
 import { useAction } from '../../lib/action.ts';
@@ -96,12 +97,11 @@ export function NewSemesterFields({ form, semesters }: { form: NewSemesterState;
         <Input type="date" value={form.start} onChange={(event) => form.setStart(event.target.value)} />
       </Field>
       <Field label={semestersCopy.weeksLabel}>
-        <Input
-          type="number"
+        <NumberInput
           min={1}
           max={30}
           value={form.weeks}
-          onChange={(event) => form.setWeeks(Number(event.target.value))}
+          onValueChange={form.setWeeks}
         />
       </Field>
       {semesters.length > 0 && (

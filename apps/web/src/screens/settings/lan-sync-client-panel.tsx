@@ -21,7 +21,7 @@ import {
   markLanSessionSynced,
   rememberLanPairing,
 } from '../../lan-sync-pairing-store.ts';
-import { sessionMatchesPairing } from '../../lan-pairings.ts';
+import { lanPairingName, sessionMatchesPairing, type LanPairing } from '../../lan-pairings.ts';
 import { LanAutoPanel } from './lan-sync-auto-panel.tsx';
 import { LanDiscoveryPanel } from './lan-sync-discovery-panel.tsx';
 import { LanSyncDevicesPanel } from './lan-sync-devices-panel.tsx';
@@ -138,12 +138,12 @@ export function LanSyncClientPanel({
   }
 
   /** 离线设备的「重新配对」：把保存的（可能已由发现更新的）地址填回配对面板。 */
-  function repairPairing(pairing: { name: string; host: string; port: number }): void {
+  function repairPairing(pairing: LanPairing): void {
     setPeerInput(formatPeerAddress({ host: pairing.host, port: pairing.port }));
     setCodeInput('');
     setPreview(null);
     setStatus(
-      said(copy.repairPrompt(pairing.name, `${pairing.host}:${pairing.port}`)),
+      said(copy.repairPrompt(lanPairingName(pairing), `${pairing.host}:${pairing.port}`)),
     );
   }
 

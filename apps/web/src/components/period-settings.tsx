@@ -43,6 +43,7 @@ import { FormDialog } from './ui/dialog.tsx';
 import { EmptyState } from './ui/empty-state.tsx';
 import { InlineError } from './ui/inline-error.tsx';
 import { Field, Input } from './ui/input.tsx';
+import { NumberInput } from './ui/number-input.tsx';
 import { toast } from './ui/toaster.tsx';
 import { useAction } from '../lib/action.ts';
 import { errorMessage } from '../lib/errors.ts';
@@ -396,23 +397,21 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
     <SettingsSection title={periodsCopy.title} icon={CalendarRange}>
       <div className="grid grid-cols-2 gap-2">
         <Field label={periodsCopy.durationLabel} error={durationFieldError(duration)}>
-          <Input
-            type="number"
+          <NumberInput
             min={MIN_DURATION}
             max={MAX_DURATION}
             aria-label={periodsCopy.durationLabel}
             value={duration}
-            onChange={(event) => setDuration(Number(event.target.value))}
+            onValueChange={setDuration}
           />
         </Field>
         <Field label={periodsCopy.breakLabel} error={breakFieldError(breakMinutes)}>
-          <Input
-            type="number"
+          <NumberInput
             min={MIN_BREAK}
             max={MAX_BREAK}
             aria-label={periodsCopy.breakLabel}
             value={breakMinutes}
-            onChange={(event) => setBreakMinutes(Number(event.target.value))}
+            onValueChange={setBreakMinutes}
           />
         </Field>
       </div>
@@ -481,13 +480,12 @@ export function PeriodSettings({ storage, semesterId, onChanged }: PeriodSetting
           <div key={block.label} className="grid grid-cols-3 items-center gap-2">
             <span className="text-sm text-ink">{block.label}</span>
             <Input type="time" value={block.start} onChange={(event) => block.setStart(event.target.value)} />
-            <Input
-              type="number"
+            <NumberInput
               min={0}
               max={20}
               value={block.count}
               aria-label={periodsCopy.blockCountAria(block.label)}
-              onChange={(event) => block.setCount(Number(event.target.value))}
+              onValueChange={block.setCount}
             />
           </div>
         ))}

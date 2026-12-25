@@ -10,7 +10,7 @@ export { normalizeLanDeviceId } from './lib/lan-device-id.ts';
  * 局域网同步：客户端**配对持久化**（含对端元信息）、去重与地址更新。
  *
  * 数据模型（`app_meta` 键 `lan_pairings_v1`；Web 端降级到 `localStorage`）：
- * `{ id, deviceId, name, host, port, token, pairedAt, lastSeen, lastSyncAt }[]`。
+ * `{ id, deviceId, name, discoveryName, alias, host, port, token, pairedAt, lastSeen, lastSyncAt }[]`。
  * 令牌是服务端签发的 180 天长期令牌，明文只在本机保存；服务端只保存它的 SHA-256 哈希。
  *
  * 设备身份：对端真实 `deviceId` 来自二维码 / UDP 广播；没有时本机生成临时 `peer-*`，
@@ -32,6 +32,8 @@ export interface LanPairing {
   name: string;
   /** UDP 广播里的设备名（可能与二维码展示名不同）；换 IP 后靠它认回同一台 */
   discoveryName: string | null;
+  /** 用户改的显示名；只用于显示，识别设备仍看 `name` */
+  alias: string | null;
   host: string;
   port: number;
   /** 长期令牌明文（只在本机） */
@@ -76,6 +78,19 @@ export function isEphemeralLanDeviceId(deviceId: string): boolean {
   return deviceId.startsWith('peer-') || isAddressLikeName(deviceId);
 }
 
+/** 显示名最长字数 */
+export const LAN_ALIAS_LIMIT = 48;
+
+function normalizeAlias(value: string): string | null {
+  const text = value.trim().slice(0, LAN_ALIAS_LIMIT);
+  return text === '' ? null : text;
+}
+
+/** 界面上显示的设备名。 */
+export function lanPairingName(pairing: Pick<LanPairing, 'name' | 'alias'>): string {
+  return pairing.alias ?? pairing.name;
+}
+
 /** 归一一条记录；结构不合法返回 null。 */
 function parseOne(value: unknown): LanPairing | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -97,11 +112,13 @@ function parseOne(value: unknown): LanPairing | null {
     typeof record.discoveryName === 'string' && record.discoveryName.trim() !== ''
       ? record.discoveryName.trim().slice(0, 48)
       : null;
+  const alias = typeof record.alias === 'string' ? normalizeAlias(record.alias) : null;
   return {
     id,
     deviceId,
     name,
     discoveryName,
+    alias,
     host: peer.host,
     port: peer.port,
     token: record.token,
@@ -145,6 +162,7 @@ export function serializeLanPairings(pairings: readonly LanPairing[]): string {
       deviceId: item.deviceId,
       name: item.name,
       discoveryName: item.discoveryName,
+      alias: item.alias,
       host: item.host,
       port: item.port,
       token: item.token,
@@ -172,6 +190,7 @@ export function createLanPairing(input: {
     deviceId,
     name: name === '' ? `${peer.host}:${peer.port}` : name.slice(0, 48),
     discoveryName: null,
+    alias: null,
     host: peer.host,
     port: peer.port,
     token: input.token,
@@ -242,6 +261,7 @@ export function upsertLanPairing(
           id: same.id,
           deviceId: adoptedDeviceId,
           discoveryName: pairing.discoveryName ?? same.discoveryName,
+          alias: pairing.alias ?? same.alias,
           pairedAt: same.pairedAt > 0 ? same.pairedAt : pairing.pairedAt,
           lastSyncAt: same.lastSyncAt,
           lastSeen: pairing.lastSeen ?? same.lastSeen,
@@ -251,6 +271,12 @@ export function upsertLanPairing(
   );
   next.push(record);
   return next.sort((left, right) => right.pairedAt - left.pairedAt);
+}
+
+/** 改显示名；留空或与原名相同时恢复原名。 */
+export function renameLanPairing(pairings: readonly LanPairing[], id: string, alias: string): LanPairing[] {
+  const next = normalizeAlias(alias);
+  return pairings.map((item) => (item.id === id ? { ...item, alias: next === item.name ? null : next } : item));
 }
 
 /** 删除一条记录。 */
@@ -370,7 +396,7 @@ export function pairingSession(pairing: LanPairing): LanSession {
 
 /** 已配对设备的展示行：`书房电脑 · 192.168.1.5:8765`。 */
 export function formatLanPairingLabel(pairing: LanPairing): string {
-  return `${pairing.name} · ${pairing.host}:${pairing.port}`;
+  return `${lanPairingName(pairing)} · ${pairing.host}:${pairing.port}`;
 }
 
 function formatTime(at: number): string {

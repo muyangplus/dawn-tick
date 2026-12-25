@@ -4,16 +4,21 @@ import { createStorage } from '@dawn-tick/core/testing';
 import {
   createLanPairing,
   findLanPairingByPeer,
+  findSameLanPairing,
   formatLanPairingLabel,
   formatLanPairingLastSeen,
   formatLanPairingLastSync,
+  LAN_ALIAS_LIMIT,
+  lanPairingName,
   markLanPairingDiscoveryName,
   markLanPairingSeen,
   markLanPairingSynced,
+  mergeDiscoveredPairings,
   pairingSession,
   parseLanPairings,
   parseLanPairingsJson,
   removeLanPairing,
+  renameLanPairing,
   serializeLanPairings,
   updateLanPairingAddress,
   updateLanPairingToken,
@@ -34,6 +39,7 @@ function sample(overrides: Partial<LanPairing> = {}): LanPairing {
     deviceId: 'peer-a',
     name: '书房电脑',
     discoveryName: null,
+    alias: null,
     host: PEER.host,
     port: PEER.port,
     token: TOKEN,
@@ -324,4 +330,76 @@ test('配对成功写回：payload 的 deviceId 优先，扫描结果兜底并�
   } finally {
     setLanDiscoveryScannerForTests(null);
   }
+});
+
+test('显示名：旧记录没有 alias 也能解析，不合法的当作没有', () => {
+  const { alias: _alias, ...legacy } = sample();
+  assert.deepEqual(parseLanPairings([legacy]), [sample()]);
+  for (const alias of [null, 7, '', '   ']) assert.equal(parseLanPairings([{ ...legacy, alias }])?.[0]?.alias, null, String(alias));
+  assert.equal(parseLanPairings([{ ...legacy, alias: ' 宿舍 ' }])?.[0]?.alias, '宿舍');
+});
+
+test('显示名：序列化往返与持久化都保留', async () => {
+  const list = [sample({ alias: '宿舍电脑' }), sample({ id: 'peer-b', deviceId: 'peer-b', pairedAt: NOW - 1 })];
+  assert.deepEqual(parseLanPairingsJson(serializeLanPairings(list)), list);
+  const store = createLanPairingStore(createStorage(), { localStorage: null });
+  await store.save(list);
+  assert.deepEqual(await store.load(), list);
+});
+
+test('改名：只改那一台的显示名，原名与其余字段不动', () => {
+  const list = [sample(), sample({ id: 'peer-b', deviceId: 'peer-b', name: '手机' })];
+  const renamed = renameLanPairing(list, 'peer-a', '  宿舍电脑 ');
+  assert.deepEqual(renamed, [sample({ alias: '宿舍电脑' }), list[1]]);
+  assert.deepEqual(list[0], sample(), '不改动传入的列表');
+  assert.deepEqual(renamed.map(lanPairingName), ['宿舍电脑', '手机']);
+  assert.equal(formatLanPairingLabel(renamed[0]!), '宿舍电脑 · 192.168.1.5:8765');
+  assert.deepEqual(renameLanPairing(list, '没有这个', '宿舍电脑'), list);
+  assert.equal(renameLanPairing(list, 'peer-a', '长'.repeat(LAN_ALIAS_LIMIT + 1))[0]?.alias, '长'.repeat(LAN_ALIAS_LIMIT));
+});
+
+test('改名：留空或与原名相同时恢复原名', () => {
+  const list = [sample({ alias: '宿舍电脑' })];
+  for (const text of ['', '   ', '书房电脑', ' 书房电脑 ']) {
+    const [restored] = renameLanPairing(list, 'peer-a', text);
+    assert.equal(restored?.alias, null, JSON.stringify(text));
+    assert.equal(lanPairingName(restored!), '书房电脑');
+  }
+});
+
+test('改名后重新配对：换地址、令牌与原名都保留显示名', () => {
+  const list = [sample({ alias: '宿舍电脑' })];
+  const again = createLanPairing({
+    peer: { host: '10.0.0.8', port: 38739 },
+    token: 'b'.repeat(32),
+    name: 'DESKTOP-NEW',
+    deviceId: 'peer-a',
+    now: NOW + 1000,
+  });
+  const [updated, ...rest] = upsertLanPairing(list, again);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([updated?.name, updated?.alias, updated?.host, updated?.token], ['DESKTOP-NEW', '宿舍电脑', '10.0.0.8', 'b'.repeat(32)]);
+});
+
+test('改名后发现新地址：地址更新，显示名以最新列表为准', () => {
+  const before = sample();
+  // 扫描开始后才改的名，扫描结果里还是旧的
+  const discovered = [{ ...before, host: '10.0.0.8', port: 40000, lastSeen: NOW + 100 }];
+  const [merged] = mergeDiscoveredPairings(renameLanPairing([before], 'peer-a', '宿舍电脑'), discovered);
+  assert.deepEqual(merged, sample({ alias: '宿舍电脑', host: '10.0.0.8', port: 40000, lastSeen: NOW + 100 }));
+  // 扫描期间恢复了原名，不被扫描结果带回来
+  const [restored] = mergeDiscoveredPairings([before], [{ ...before, alias: '宿舍电脑' }]);
+  assert.equal(restored?.alias, null);
+});
+
+test('改名不影响识别：按原名认回同一台，不按显示名认', () => {
+  const list = renameLanPairing([sample()], 'peer-a', '宿舍电脑');
+  const incoming = (name: string): LanPairing =>
+    createLanPairing({ peer: { host: '10.0.0.9', port: 40000 }, token: 'c'.repeat(32), name, now: NOW + 1000 });
+  assert.equal(findSameLanPairing(list, incoming('书房电脑'))?.id, 'peer-a');
+  assert.equal(findSameLanPairing(list, incoming('宿舍电脑')), null);
+
+  const again = upsertLanPairing(list, incoming('书房电脑'));
+  assert.deepEqual(again.map((item) => [item.id, item.alias, item.host]), [['peer-a', '宿舍电脑', '10.0.0.9']]);
+  assert.equal(upsertLanPairing(list, incoming('宿舍电脑')).length, 2);
 });
