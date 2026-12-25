@@ -26,6 +26,7 @@ Describes the rules for semesters, the week and day views, rescheduling, cancell
 
 ## Course cards
 
+- When editing a course, the teacher, location and room can be picked from values used in any semester or typed in.
 - Cards show the course's short name, teacher, location and color. The tags 「非本周」 (Not this week), 「停课」 (Cancelled), 「已调课」 (Moved) and 「放假」 (Holiday) follow the course name.
 - Depending on the settings, classes not held this week are shown with a dashed outline.
 - Schedules and items can have custom start and end times. They are then positioned by actual time rather than by period.
@@ -53,6 +54,7 @@ Press and hold a class, then drag it to a new time. Cancelled sessions cannot be
 
 To resume a course after ending it, change the weeks back in the course editor.
 
+- Periods for rescheduling, extra classes and exam conversion are picked from the period table, with class times shown. Changing the first period keeps the number of periods.
 - The original position is tagged 「已调课」 (Moved) and the new one 「调课」 (Rescheduled).
 - Rescheduling or cancelling a session that was already changed replaces the earlier record, based on the original date.
 - A change cannot be saved if the course has no session on the original date.
