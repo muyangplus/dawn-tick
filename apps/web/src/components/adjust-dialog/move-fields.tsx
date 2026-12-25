@@ -1,6 +1,7 @@
 import type { AppData } from '../../data.ts';
 import { Button } from '../ui/button.tsx';
 import { Field, Input } from '../ui/input.tsx';
+import { PeriodRangeFields } from '../period-select.tsx';
 import type { AdjustSectionProps } from './section-props.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
@@ -55,39 +56,23 @@ export function AdjustMoveFields({ form, update, data }: AdjustSectionProps & { 
           onChange={(event) => update({ newDate: event.target.value })}
         />
       </Field>
-      <div className="flex flex-wrap gap-3">
-        <Field label={adjustCopy.periodStartLabel}>
+      <PeriodRangeFields
+        slots={data.slots}
+        start={newStart}
+        end={newEnd}
+        onChange={(range) => update({ newStart: range.start, newEnd: range.end })}
+        startLabel={adjustCopy.periodStartLabel}
+        endLabel={adjustCopy.periodEndLabel}
+      />
+      {scope !== 'weekly' && (
+        <Field label={adjustCopy.roomLabel}>
           <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodStartLabel}
-            value={newStart}
-            onChange={(event) => update({ newStart: event.target.value })}
+            value={newRoom}
+            aria-label={adjustCopy.roomLabel}
+            onChange={(event) => update({ newRoom: event.target.value })}
           />
         </Field>
-        <Field label={adjustCopy.periodEndLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodEndLabel}
-            value={newEnd}
-            onChange={(event) => update({ newEnd: event.target.value })}
-          />
-        </Field>
-        {scope !== 'weekly' && (
-          <Field label={adjustCopy.roomLabel}>
-            <Input
-              value={newRoom}
-              aria-label={adjustCopy.roomLabel}
-              onChange={(event) => update({ newRoom: event.target.value })}
-            />
-          </Field>
-        )}
-      </div>
+      )}
     </div>
   );
 }

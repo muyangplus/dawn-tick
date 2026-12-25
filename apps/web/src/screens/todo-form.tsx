@@ -560,6 +560,7 @@ export function TodoForm({
           update={update}
           totalWeeks={totalWeeks ?? MAX_WEEKS}
           semester={semester}
+          slots={slots}
           clockPeriods={clockPeriods}
         />
       )}

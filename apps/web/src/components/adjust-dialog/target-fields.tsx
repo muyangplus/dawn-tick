@@ -1,11 +1,12 @@
 import type { AppData } from '../../data.ts';
 import { Field, Input } from '../ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../ui/controls.tsx';
+import { PeriodRangeFields } from '../period-select.tsx';
 import type { AdjustSectionProps } from './section-props.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
 
 /** 改为考试：考试日期、节次与备注；日期与节次复用改期的字段。 */
-export function AdjustExamFields({ form, update }: AdjustSectionProps) {
+export function AdjustExamFields({ form, update, data }: AdjustSectionProps & { data: AppData }) {
   const { newDate, newStart, newEnd, examNote } = form;
   return (
     <div className="flex flex-col gap-3">
@@ -17,30 +18,16 @@ export function AdjustExamFields({ form, update }: AdjustSectionProps) {
           onChange={(event) => update({ newDate: event.target.value })}
         />
       </Field>
-      <div className="flex flex-wrap gap-3">
-        <Field label={adjustCopy.periodStartLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.examStartAria}
-            value={newStart}
-            onChange={(event) => update({ newStart: event.target.value })}
-          />
-        </Field>
-        <Field label={adjustCopy.periodEndLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.examEndAria}
-            value={newEnd}
-            onChange={(event) => update({ newEnd: event.target.value })}
-          />
-        </Field>
-      </div>
+      <PeriodRangeFields
+        slots={data.slots}
+        start={newStart}
+        end={newEnd}
+        onChange={(range) => update({ newStart: range.start, newEnd: range.end })}
+        startLabel={adjustCopy.periodStartLabel}
+        endLabel={adjustCopy.periodEndLabel}
+        startAria={adjustCopy.examStartAria}
+        endAria={adjustCopy.examEndAria}
+      />
       <Field label={adjustCopy.examNoteLabel}>
         <Input
           value={examNote}
@@ -114,30 +101,14 @@ export function AdjustExtraFields({ form, update, data }: AdjustSectionProps & {
           onChange={(event) => update({ extraDate: event.target.value })}
         />
       </Field>
-      <div className="flex flex-wrap gap-3">
-        <Field label={adjustCopy.periodStartLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodStartLabel}
-            value={extraStart}
-            onChange={(event) => update({ extraStart: event.target.value })}
-          />
-        </Field>
-        <Field label={adjustCopy.periodEndLabel}>
-          <Input
-            type="number"
-            min={1}
-            max={40}
-            className="w-20"
-            aria-label={adjustCopy.periodEndLabel}
-            value={extraEnd}
-            onChange={(event) => update({ extraEnd: event.target.value })}
-          />
-        </Field>
-      </div>
+      <PeriodRangeFields
+        slots={data.slots}
+        start={extraStart}
+        end={extraEnd}
+        onChange={(range) => update({ extraStart: range.start, extraEnd: range.end })}
+        startLabel={adjustCopy.periodStartLabel}
+        endLabel={adjustCopy.periodEndLabel}
+      />
       <span className="text-xs text-muted">{adjustCopy.extraFootnote}</span>
     </div>
   );

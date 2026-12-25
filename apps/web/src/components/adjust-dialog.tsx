@@ -446,7 +446,7 @@ export function AdjustDialog({
       {mode === 'move' && <AdjustMoveFields form={form} update={update} data={data} />}
       {mode === 'cancel' && <AdjustCancelFields form={form} update={update} />}
 
-      {mode === 'exam' && <AdjustExamFields form={form} update={update} />}
+      {mode === 'exam' && <AdjustExamFields form={form} update={update} data={data} />}
 
       {mode === 'swap' && <AdjustSwapFields form={form} update={update} />}
 
