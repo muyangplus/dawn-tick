@@ -7,70 +7,105 @@ import android.widget.RemoteViews
 import com.dawntick.app.R
 
 /**
- * 待办小组件：一条一行，左侧勾选框，其余位置点开应用。
- * 行高 44dp 便于点按；放不下的整行不渲染，标题补「还有 N 项」。
+ * 待办小组件：一条一行，左侧勾选框，右侧时间，其余位置点开应用。
+ * 行高 44dp 便于点按；放不下的整行不渲染，标题行补「还有 N 项」。
  */
 internal object WidgetTodoRenderer {
+    private val FALLBACK = WidgetSize(250, 180)
     /** 与 @dimen/widget_todo_row_height 一致。 */
     private const val ROW_DP = 44
     private const val MAX_ROWS = 10
 
-    fun build(context: Context, read: WidgetReadResult, appWidgetId: Int): RemoteViews {
+    fun build(context: Context, read: WidgetReadResult, appWidgetId: Int): RemoteViews =
+        WidgetSize.render(context, appWidgetId, FALLBACK) { todos(context, read, it) }
+
+    private fun todos(context: Context, read: WidgetReadResult, size: WidgetSize): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_todo)
         val snapshot = read.snapshot
-        val palette = WidgetRenderer.applyTheme(
-            views,
-            context,
-            snapshot,
-            primaryIds = intArrayOf(R.id.widget_empty),
-            mutedIds = intArrayOf(R.id.widget_header),
-        )
-        val capacity = WidgetRenderer.rowCapacity(context, appWidgetId, maxRows = MAX_ROWS, countDp = 0, rowDp = ROW_DP)
+        val palette = WidgetPalette.of(context, snapshot)
         val now = System.currentTimeMillis()
-        val zone = WidgetClock.zoneOf(snapshot)
-        val marks = WidgetTodoStore.list(context)
         val todos = snapshot?.let { WidgetClock.todos(it, now) }.orEmpty()
+        val shown = todos.take((size.bodyHeight / ROW_DP).coerceIn(0, MAX_ROWS))
+        WidgetPaint.surface(views, palette)
+        views.setOnClickPendingIntent(R.id.widget_root, WidgetRenderer.openApp(context))
 
-        views.removeAllViews(R.id.widget_todo_list)
-        for (todo in todos.take(capacity)) {
+        views.removeAllViews(R.id.widget_rows)
+        val marks = WidgetTodoStore.list(context)
+        for ((index, todo) in shown.withIndex()) {
             val marked = WidgetTodoStore.isMarked(marks, todo.id, todo.date)
-            val row = RemoteViews(context.packageName, R.layout.widget_todo_row)
-            row.setTextViewText(R.id.widget_todo_text, WidgetText.todoLine(context, todo, zone, now))
-            val color = when {
-                marked -> palette.muted
-                WidgetText.isOverdue(todo, now) -> palette.accent
-                else -> palette.ink
+            val row = row(context, palette, todo, marked, WidgetText.todoTime(context, todo, WidgetClock.zoneOf(snapshot), now), now)
+            if (palette.style != WidgetStyle.BLOCK && index < shown.lastIndex) {
+                WidgetPaint.fill(row, R.id.widget_row_line, palette.line)
             }
-            row.setTextColor(R.id.widget_todo_text, color)
-            val flags = Paint.ANTI_ALIAS_FLAG or if (marked) Paint.STRIKE_THRU_TEXT_FLAG else 0
-            row.setInt(R.id.widget_todo_text, "setPaintFlags", flags)
-            row.setImageViewResource(
-                R.id.widget_todo_check,
-                if (marked) R.drawable.ic_widget_checked else R.drawable.ic_widget_unchecked,
-            )
-            row.setInt(R.id.widget_todo_check, "setColorFilter", if (marked) palette.muted else palette.ink)
-            row.setContentDescription(
-                R.id.widget_todo_check,
-                context.getString(if (marked) R.string.widget_todo_undo else R.string.widget_todo_done, todo.title),
-            )
-            row.setOnClickPendingIntent(R.id.widget_todo_check, WidgetTodoReceiver.intentFor(context, todo))
-            views.addView(R.id.widget_todo_list, row)
+            views.addView(R.id.widget_rows, row)
         }
 
-        val hidden = todos.size - minOf(todos.size, capacity)
-        val label = context.getString(R.string.widget_todo_label)
-        views.setTextViewText(
-            R.id.widget_header,
+        val hidden = todos.size - shown.size
+        WidgetRenderer.header(
+            views,
+            palette,
+            context.getString(R.string.widget_todo_label),
+            if (hidden > 0) context.getString(R.string.widget_todo_more, hidden) else "",
+        )
+        WidgetRenderer.empty(
+            context,
+            views,
+            palette,
             when {
-                read.failed -> context.getString(R.string.widget_read_error)
-                snapshot == null -> context.getString(R.string.widget_no_data)
-                hidden > 0 -> label + " · " + context.getString(R.string.widget_todo_more, hidden)
-                else -> label
+                read.failed -> R.string.widget_read_error
+                snapshot == null -> R.string.widget_no_data
+                todos.isEmpty() -> R.string.widget_todo_empty
+                else -> null
             },
         )
-        val showEmpty = snapshot != null && !read.failed && todos.isEmpty()
-        views.setViewVisibility(R.id.widget_empty, if (showEmpty) View.VISIBLE else View.GONE)
-        views.setOnClickPendingIntent(R.id.widget_root, WidgetRenderer.openApp(context))
         return views
+    }
+
+    private fun row(
+        context: Context,
+        palette: WidgetPalette,
+        todo: WidgetTodo,
+        marked: Boolean,
+        time: String,
+        now: Long,
+    ): RemoteViews {
+        val row = RemoteViews(context.packageName, R.layout.widget_todo_row)
+        val overdue = !marked && WidgetText.isOverdue(todo, now)
+        val tiles = palette.style == WidgetStyle.BLOCK
+        if (tiles) {
+            WidgetPaint.fill(row, R.id.widget_row_fill, if (overdue) palette.dangerRow else palette.row)
+            val side = WidgetRenderer.dp(context, 10f)
+            // 底部留出与 widget_row_fill 相同的间距，文字在色块里居中
+            row.setViewPadding(R.id.widget_row_content, side, 0, side, WidgetRenderer.dp(context, 4f))
+        }
+        val danger = if (tiles) palette.onDangerRow else palette.danger
+
+        row.setTextViewText(R.id.widget_row_title, todo.title)
+        row.setTextColor(R.id.widget_row_title, if (marked) palette.muted else palette.ink)
+        val flags = Paint.ANTI_ALIAS_FLAG or if (marked) Paint.STRIKE_THRU_TEXT_FLAG else 0
+        row.setInt(R.id.widget_row_title, "setPaintFlags", flags)
+        row.setTextViewText(R.id.widget_row_time, time)
+        row.setTextColor(R.id.widget_row_time, if (overdue) danger else palette.muted)
+        row.setViewVisibility(R.id.widget_row_time, if (time.isEmpty()) View.GONE else View.VISIBLE)
+
+        row.setImageViewResource(
+            R.id.widget_todo_check,
+            if (marked) R.drawable.ic_widget_checked else R.drawable.ic_widget_unchecked,
+        )
+        WidgetPaint.fill(
+            row,
+            R.id.widget_todo_check,
+            when {
+                marked -> palette.accent
+                overdue -> danger
+                else -> palette.outline
+            },
+        )
+        row.setContentDescription(
+            R.id.widget_todo_check,
+            context.getString(if (marked) R.string.widget_todo_undo else R.string.widget_todo_done, todo.title),
+        )
+        row.setOnClickPendingIntent(R.id.widget_todo_check, WidgetTodoReceiver.intentFor(context, todo))
+        return row
     }
 }

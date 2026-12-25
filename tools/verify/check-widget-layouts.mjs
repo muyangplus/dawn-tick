@@ -7,6 +7,7 @@
  * - 从 res/xml/widget_*_info.xml 读 android:initialLayout / android:previewLayout；
  * - 顺着 `<include layout>` 与 `<ViewStub android:layout>` 递归收集被引用的布局，
  *   同名布局的各限定符目录（layout-v31 等）一并扫描；
+ * - 另外扫描各 layout 目录里名字以 widget_ 开头的布局，它们由 Kotlin 用 addView 加入；
  * - 逐个元素比对白名单，CheckBox / RadioButton / RadioGroup / Switch 要求 minSdk ≥ 31。
  *
  * 用法：node tools/verify/check-widget-layouts.mjs（仓库根目录，或 verify-all.ps1 调用）。
@@ -125,11 +126,23 @@ function layoutFiles(resDir, name) {
     .filter((file) => existsSync(file));
 }
 
+/** 名字以 widget_ 开头的全部布局：行与课程块由 Kotlin 用 addView 加入，顺着引用找不到。 */
+function widgetLayoutNames(resDir) {
+  return readdirSync(resDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^layout(-|$)/.test(entry.name))
+    .flatMap((entry) => readdirSync(join(resDir, entry.name)))
+    .filter((name) => /^widget_.*\.xml$/.test(name))
+    .map((name) => name.slice(0, -'.xml'.length));
+}
+
 /** 扫描所有小组件布局，返回 `{ files, failures, missing }`。 */
 export function checkWidgetLayouts({ resDir = RES_DIR, minSdk = readMinSdk() } = {}) {
   const xmlDir = join(resDir, 'xml');
   const infos = readdirSync(xmlDir).filter((name) => /^widget_.*_info\.xml$/.test(name));
-  const queue = infos.flatMap((info) => providerLayouts(readFileSync(join(xmlDir, info), 'utf8')));
+  const queue = [
+    ...infos.flatMap((info) => providerLayouts(readFileSync(join(xmlDir, info), 'utf8'))),
+    ...widgetLayoutNames(resDir),
+  ];
   const seen = new Set();
   const files = [];
   const failures = [];

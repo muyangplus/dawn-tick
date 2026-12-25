@@ -12,6 +12,8 @@ import {
   UI_STYLES,
   VIEW_DAY_OPTIONS,
   WAL_MODES,
+  WIDGET_STYLE_LABEL,
+  WIDGET_STYLES,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   readSettings,
@@ -258,6 +260,31 @@ test('界面风格非法值拒写，库里写坏时回退柔和卡片', async ()
 
   await storage.writeMeta('ui_style', 'neon');
   assert.equal((await readSettings(storage)).uiStyle, 'soft');
+});
+
+test('小组件样式默认跟随界面风格，四种都可保存并读回', async () => {
+  assert.equal(DEFAULT_SETTINGS.widgetStyle, 'follow');
+  assert.deepEqual([...WIDGET_STYLES], ['follow', 'soft', 'glass', 'block']);
+  assert.deepEqual(WIDGET_STYLES.map((style) => WIDGET_STYLE_LABEL[style]), ['跟随界面风格', '柔和卡片', '渐变玻璃', '课程色块']);
+  assert.ok(SETTING_META_KEYS.includes('widget_style'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).widgetStyle, 'follow');
+  assert.equal(await storage.readMeta('widget_style'), undefined, '读取默认值不写库');
+  for (const style of [...WIDGET_STYLES].reverse()) {
+    assert.equal((await writeSettings(storage, { widgetStyle: style })).widgetStyle, style);
+    assert.equal(await storage.readMeta('widget_style'), style);
+    assert.equal((await readSettings(storage)).widgetStyle, style);
+  }
+});
+
+test('小组件样式非法值拒写，库里写坏时回退跟随界面风格', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { widgetStyle: 'block' });
+  await assert.rejects(writeSettings(storage, { widgetStyle: 'neon' as never }), /小组件样式/);
+  assert.equal(await storage.readMeta('widget_style'), 'block', '非法值不落库');
+
+  await storage.writeMeta('widget_style', 'neon');
+  assert.equal((await readSettings(storage)).widgetStyle, 'follow');
 });
 
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {

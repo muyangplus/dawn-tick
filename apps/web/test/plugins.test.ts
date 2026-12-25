@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { systemCalendarCopy } from '../src/copy/system-calendar.ts';
 import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload, type WidgetTodoMark } from '../src/lib/plugins.ts';
@@ -272,15 +272,25 @@ test('待办勾选的广播：不导出，先存下再重绘并通知 Web 层', 
   assert.match(receiver, /FLAG_IMMUTABLE/);
 });
 
+const setIntMethods = (source: string): string[] =>
+  [...source.matchAll(/\.setInt\([^,]+, "(\w+)"/g)].map((match) => match[1]!);
+
+test('小组件用 setInt 调的方法都是 RemoteViews 支持的', () => {
+  // 方法必须带 @RemotableViewMethod，否则整个小组件显示加载失败
+  const remotable = ['setColorFilter', 'setImageAlpha', 'setImageLevel', 'setMaxLines', 'setPaintFlags'];
+  const files = readdirSync(fileURLToPath(new URL('widget/', ANDROID_ROOT))).filter((name) => name.endsWith('.kt'));
+  const used = files.flatMap((name) => setIntMethods(readAndroid(`widget/${name}`)));
+  assert.ok(used.includes('setColorFilter'));
+  assert.deepEqual([...new Set(used)].filter((name) => !remotable.includes(name)), []);
+});
+
 test('待办小组件：RemoteViews 只用支持的方法与控件，行高和引用的资源对得上', () => {
   const renderer = readAndroid('widget/WidgetTodoRenderer.kt');
-  // setInt 的方法必须带 @RemotableViewMethod，否则整个小组件显示加载失败
-  const methods = [...renderer.matchAll(/\.setInt\([^,]+, "(\w+)"/g)].map((match) => match[1]!);
-  assert.deepEqual([...new Set(methods)].toSorted(), ['setColorFilter', 'setPaintFlags']);
+  assert.deepEqual([...new Set(setIntMethods(renderer))].toSorted(), ['setPaintFlags']);
 
-  const layouts = ['widget_todo', 'widget_todo_row'].map((name) => readRes(`layout/${name}.xml`)).join('\n');
+  const layouts = ['widget_todo', 'widget_todo_row', 'widget_card', 'widget_header'].map((name) => readRes(`layout/${name}.xml`)).join('\n');
   const tags = [...layouts.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\w+)/g)].map((match) => match[1]!);
-  assert.deepEqual([...new Set(tags)].toSorted(), ['FrameLayout', 'ImageView', 'LinearLayout', 'TextView']);
+  assert.deepEqual([...new Set(tags)].toSorted(), ['FrameLayout', 'ImageView', 'LinearLayout', 'TextView', 'include', 'merge']);
   for (const [, id] of renderer.matchAll(/R\.id\.(\w+)/g)) assert.ok(layouts.includes(`"@+id/${id}"`), id);
 
   const rowDp = /ROW_DP = (\d+)/.exec(renderer)?.[1];

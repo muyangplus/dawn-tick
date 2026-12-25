@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 进度条：宽度由 setImageLevel 控制，0 到 10000 -->
+<scale xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_pill"
+    android:scaleWidth="100%"
+    android:scaleGravity="start" />

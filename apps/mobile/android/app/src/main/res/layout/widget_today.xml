@@ -1,22 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    每行固定 @dimen/widget_row_height，行数由 WidgetRenderer 按可用高度决定。
-    卡面拆成两层：widget_root 只负责圆角裁剪与描边，widget_surface 才是可被快照
-    colors.surface 上色的底色层；文字颜色全部由 WidgetRenderer.applyTheme 写入。
--->
+<!-- 今日课表：柔和卡片与渐变玻璃一节一行，课程色块横向排开。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_frame"
-    android:foreground="@drawable/widget_bg_stroke"
-    android:clipToOutline="true">
+    android:layout_height="match_parent">
 
-    <FrameLayout
-        android:id="@+id/widget_surface"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/widget_bg_light" />
+    <include layout="@layout/widget_card" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -24,37 +13,28 @@
         android:orientation="vertical"
         android:padding="@dimen/widget_root_padding">
 
-        <TextView
-            android:id="@+id/widget_header"
+        <include layout="@layout/widget_header" />
+
+        <LinearLayout
+            android:id="@+id/widget_rows"
             android:layout_width="match_parent"
-            android:layout_height="@dimen/widget_header_height"
-            android:gravity="center_vertical"
-            android:textSize="11sp"
-            android:text="@string/widget_today_label" />
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
 
-        <TextView
-            android:id="@+id/widget_row1"
-            style="@style/WidgetRow" />
-
-        <TextView
-            android:id="@+id/widget_row2"
-            style="@style/WidgetRow" />
-
-        <TextView
-            android:id="@+id/widget_row3"
-            style="@style/WidgetRow" />
-
-        <TextView
-            android:id="@+id/widget_row4"
-            style="@style/WidgetRow" />
-
-        <TextView
-            android:id="@+id/widget_row5"
-            style="@style/WidgetRow" />
+        <LinearLayout
+            android:id="@+id/widget_tiles"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="-6dp"
+            android:orientation="horizontal"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/widget_empty"
-            style="@style/WidgetRow"
-            android:text="@string/widget_today_empty" />
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>
