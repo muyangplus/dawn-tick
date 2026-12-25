@@ -3,6 +3,7 @@ import type { AppSettings, Storage } from '@dawn-tick/core';
 import { appVersion } from '../channel.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { logWarn } from '../log.ts';
+import { attachLineListStorage, setDownloadChoice } from '../lib/download-line-store.ts';
 import { runAutoUpdate, updateFeedOf } from '../lib/auto-update.ts';
 import { runPresetAutoUpdate } from '../lib/preset-auto-update.ts';
 import { updatePlatform } from '../lib/update-install.ts';
@@ -43,6 +44,12 @@ export function useAutoUpdate(input: {
   const restored = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => (storage === null || !writable ? undefined : persistStagedUpdates(storage)), [storage, writable]);
+
+  const { downloadSource, githubMirror } = settings;
+  useEffect(() => setDownloadChoice({ source: downloadSource, mirror: githubMirror }), [downloadSource, githubMirror]);
+  useEffect(() => {
+    void attachLineListStorage(writable ? storage : null);
+  }, [storage, writable]);
 
   const feed = updateFeedOf(settings);
   useEffect(() => {

@@ -337,60 +337,6 @@ test('取消：分片下载抛出 DownloadCancelledError，不再继续请求', 
   assert.equal(requests.length, 1, '取消后不再发新请求');
 });
 
-test('assumeRange：所有分片一起开始，一片失败时中止其余分片并抛出原始原因', async () => {
-  const total = MIN_CHUNK_BYTES * 4;
-  const ranges: string[] = [];
-  const waits: number[] = [];
-  let aborted = 0;
-  let fail = (_cause: Error): void => {};
-  const pending = downloadChunked({
-    url: 'https://example.com/pkg.exe',
-    totalBytes: total,
-    assumeRange: true,
-    retryDelaysMs: [],
-    fetchImpl: (_url, init) => {
-      ranges.push(rangeHeaders(init) ?? 'none');
-      const last = ranges.length === 4;
-      return new Promise<Response>((_resolve, reject) => {
-        if (last) fail = reject;
-        else {
-          init?.signal?.addEventListener('abort', () => {
-            aborted += 1;
-            reject(new Error('aborted'));
-          }, { once: true });
-        }
-      });
-    },
-    wait: async (ms) => {
-      waits.push(ms);
-    },
-  });
-  await settle();
-  assert.equal(ranges.length, 4, '没有任何响应时 4 片都已发出');
-  fail(new Error('connection reset'));
-  await assert.rejects(pending, /connection reset/);
-  assert.equal(aborted, 3);
-  assert.equal(ranges.length, 4, '不重试');
-  assert.deepEqual(waits, []);
-});
-
-test('assumeRange：服务器其实不支持 Range 时改单流', async () => {
-  const full = bytesOf(MIN_CHUNK_BYTES * 4);
-  const requests: Array<string | null> = [];
-  const bytes = await downloadChunked({
-    url: 'https://example.com/pkg.exe',
-    totalBytes: full.length,
-    assumeRange: true,
-    fetchImpl: async (_url, init) => {
-      requests.push(rangeHeaders(init));
-      return responseOf(full, 200);
-    },
-  });
-  assert.deepEqual(bytes, full);
-  assert.equal(requests.at(-1), null);
-  assert.equal(requests.filter((range) => range === null).length, 1);
-});
-
 /** 让已排队的 Promise 回调跑完；setImmediate 不受模拟定时器影响。 */
 async function settle(): Promise<void> {
   for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setImmediate(resolve));

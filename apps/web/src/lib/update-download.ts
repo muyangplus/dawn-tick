@@ -1,6 +1,11 @@
-import { downloadChunked, type DownloadProgress } from './chunked-download.ts';
+import { GITHUB_MIRROR_AUTO } from '@dawn-tick/core';
+import { DEFAULT_CHUNK_CONCURRENCY, DownloadCancelledError, type DownloadProgress } from './chunked-download.ts';
+import { LinesFailedError, downloadFromLines } from './line-download.ts';
+import { chooseLines, linesFor, needsLineList, type DownloadChoice, type DownloadLine, type LineList } from './download-lines.ts';
+import { downloadChoice, lineListSnapshot, loadLineList } from './download-line-store.ts';
+import { rankLines, restLine } from './line-speed.ts';
 import { errorMessage } from './errors.ts';
-import { logWarn } from '../log.ts';
+import { logInfo, logWarn } from '../log.ts';
 import {
   digestMatches,
   parseChecksums,
@@ -15,6 +20,7 @@ import {
   type UpdateDownloadState,
   type UpdateEvent,
 } from './update-download-state.ts';
+import { appUpdateCopy } from '../copy/app-update.ts';
 import { updateTaskCopy } from '../copy/update-task.ts';
 
 /**
@@ -23,7 +29,7 @@ import { updateTaskCopy } from '../copy/update-task.ts';
  *
  * 边界：
  * - 渠道 → 资产、SHA-256、状态机都是纯函数，单测不碰网络与原生；
- * - 并发分片下载在 `chunked-download.ts`，这里只负责把进度折进界面消费的状态；
+ * - 线路的列出与测速在 `download-lines.ts` / `line-speed.ts`，换线与续传在 `line-download.ts`；
  * - 平台出口 `UpdateDownloadHost` 只定义契约，具体实现（Tauri 写盘 / Capacitor）在 `update-install.ts`；
  * - 界面只消费 `UpdateDownloadState`，失败原因原样交给界面用 `fail()` 拼句。
  */
@@ -37,32 +43,6 @@ export * from './update-download-plan.ts';
 /** 单独取出取消状态：直接比较 `signal.aborted` 会被 TS 当成不会变化的属性，后续判断被判成死代码。 */
 function isCancelled(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-export interface DownloadRequest {
-  url: string;
-  /** 已知总长（清单里的 size）：给了才能并发分片；未知时下载引擎自动走单流 */
-  totalBytes?: number | null;
-  signal?: AbortSignal;
-  fetchImpl?: typeof fetch;
-  onProgress?: (progress: DownloadProgress) => void;
-  /** 从官网下载：按连接限速，所有分片一起开始；失败不重试，由上层换线路 */
-  fromSite?: boolean;
-}
-
-/**
- * 下载字节：内部改走 `chunked-download` 的并发分片引擎，进度原样透传。
- * 保留这个入口是为了让 `runUpdateDownload` 与既有调用点不必感知引擎细节。
- */
-export async function downloadBytes(request: DownloadRequest): Promise<Uint8Array> {
-  return downloadChunked({
-    url: request.url,
-    ...(request.totalBytes === undefined ? {} : { totalBytes: request.totalBytes }),
-    ...(request.signal === undefined ? {} : { signal: request.signal }),
-    ...(request.fetchImpl === undefined ? {} : { fetchImpl: request.fetchImpl }),
-    ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
-    ...(request.fromSite === true ? { assumeRange: true, retryDelaysMs: [] } : {}),
-  });
 }
 
 /** 平台出口：写安装包、启动安装器、读发布里的 `SHA256SUMS.txt`。全部可注入，便于单测。 */
@@ -96,6 +76,10 @@ export interface RunUpdateDownloadOptions {
   onState?: (state: UpdateDownloadState) => void;
   /** 引擎粒度的进度（含速度与剩余时间）：后台任务与进度区消费，状态机只保留字节数 */
   onProgress?: (progress: DownloadProgress) => void;
+  /** 「来源」与「镜像」设置；缺省读应用当前的设置 */
+  choice?: DownloadChoice;
+  /** 线路清单；缺省从官网取，取不到用内置的 */
+  lineList?: LineList;
 }
 
 async function expectedDigest(
@@ -123,37 +107,57 @@ function shortened(digest: string): string {
   return `${digest.slice(0, 12)}…`;
 }
 
-type FetchVerified = (url: string, trustedDigest: string | null, fromSite?: boolean) => Promise<Uint8Array>;
+interface VerifiedDownload {
+  target: UpdateDownloadTarget;
+  expected: string;
+  choice: DownloadChoice;
+  lineList: LineList;
+  fetchImpl: typeof fetch;
+  signal: AbortSignal | undefined;
+  onProgress: (progress: DownloadProgress) => void;
+  onVerify: () => void;
+  onRestart: () => void;
+}
 
 /**
- * 依次试官网、镜像和原始地址；失败或校验不符就换下一个整包重下，几边的内容不会拼在一起。
- * 官网和镜像要先有清单或原始地址给的校验值，取不到就不下载。
+ * 挑线路、下载并核对整包的 SHA-256。
+ * 内容不符时整包重下：先换没用过的线路；内容由几条线路拼成时分不清是哪条的问题，最后一条还可以单独再试一次。
  */
-async function downloadByRoute(
-  target: UpdateDownloadTarget,
-  host: UpdateDownloadHost,
-  signal: AbortSignal | undefined,
-  fetchVerified: FetchVerified,
-  onRestart: () => void,
-): Promise<Uint8Array> {
-  const routes = [
-    { name: '官网', url: target.siteUrl, fromSite: true },
-    { name: '镜像', url: target.mirrorUrl, fromSite: false },
-  ];
-  let expected: string | null = null;
-  for (const { name, url, fromSite } of routes) {
-    if (url === undefined || url === null) continue;
-    expected ??= await expectedDigest(target, host, signal);
-    if (expected === null) throw new Error(updateTaskCopy.noChecksum);
-    try {
-      return await fetchVerified(url, expected, fromSite);
-    } catch (cause: unknown) {
-      if (isCancelled(signal)) throw cause;
-      logWarn('update', `${name}下载失败，换下一个地址`, { message: errorMessage(cause) });
-      onRestart();
-    }
+async function downloadVerified(input: VerifiedDownload): Promise<Uint8Array> {
+  const { target, expected, choice, lineList, fetchImpl, signal } = input;
+  const found = linesFor(lineList, { site: target.siteUrl, github: target.url });
+  let lines = chooseLines(found, choice);
+  if (lines.length === 0) throw new Error(updateTaskCopy.lineMissing);
+  if (target.size !== null) {
+    lines = await rankLines(lines, {
+      size: target.size,
+      probe: lineList.probe,
+      connections: DEFAULT_CHUNK_CONCURRENCY,
+      fetchImpl,
+    });
+    if (isCancelled(signal)) throw new DownloadCancelledError();
   }
-  return fetchVerified(target.url, expected);
+  for (;;) {
+    logInfo('update', '开始下载安装包', { lines: lines.map((line) => line.id) });
+    const { bytes, used } = await downloadFromLines({
+      lines,
+      totalBytes: target.size,
+      probe: lineList.probe,
+      fetchImpl,
+      onProgress: input.onProgress,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    input.onVerify();
+    const actual = await sha256Hex(bytes);
+    if (digestMatches(expected, actual)) return bytes;
+    const mismatch = new Error(updateTaskCopy.checksumMismatch(shortened(expected), shortened(actual)));
+    logWarn('update', '安装包校验不符', { lines: used.map((line) => line.id) });
+    for (const line of used) restLine(line.id, lineList.probe.restMinutes);
+    const last: DownloadLine | undefined = used.length > 1 ? used.at(-1) : undefined;
+    lines = [...lines.filter((line) => !used.includes(line)), ...(last === undefined ? [] : [last])];
+    if (lines.length === 0) throw mismatch;
+    input.onRestart();
+  }
 }
 
 /** 只下载+校验+写盘：后台任务走到这里，装不装由用户点「安装」决定。 */
@@ -185,32 +189,31 @@ async function runUpdateFlow(
   emit({ type: 'start' });
   // 资产探测与下载都走注入的 fetch（桌面为 Tauri plugin-http、Android 为 CapacitorHttp）：
   // GitHub 发布附件不带 CORS 头，WebView 的 fetch 会被浏览器拦掉
-  const fetchImpl = options.fetchImpl ?? host.fetchImpl;
-  let verifiedDigest = '';
+  const fetchImpl = options.fetchImpl ?? host.fetchImpl ?? globalThis.fetch;
+  const chosen = options.choice ?? downloadChoice();
+  // 官网没有这个文件（开发版）时，来源选了官网也从 GitHub 下
+  const choice: DownloadChoice =
+    chosen.source === 'site' && plan.target.siteUrl === undefined ? { source: 'github', mirror: GITHUB_MIRROR_AUTO } : chosen;
   try {
-    const fetchVerified: FetchVerified = async (url, trustedDigest, fromSite = false) => {
-      const bytes = await downloadBytes({
-        url,
-        fromSite,
-        ...(plan.target.size === null ? {} : { totalBytes: plan.target.size }),
-        ...(signal === undefined ? {} : { signal }),
-        ...(fetchImpl === undefined ? {} : { fetchImpl }),
-        onProgress: (progress) => {
-          options.onProgress?.(progress);
-          emit({ type: 'progress', received: progress.received, total: progress.total ?? plan.target.size });
-        },
-      });
-      emit({ type: 'verify' });
-      const expected = trustedDigest ?? (await expectedDigest(plan.target, host, signal));
-      if (expected === null) throw new Error(updateTaskCopy.noChecksum);
-      const actual = await sha256Hex(bytes);
-      if (!digestMatches(actual, expected)) {
-        throw new Error(updateTaskCopy.checksumMismatch(shortened(expected), shortened(actual)));
-      }
-      verifiedDigest = actual;
-      return bytes;
-    };
-    const bytes = await downloadByRoute(plan.target, host, signal, fetchVerified, () => emit({ type: 'restart' }));
+    if (typeof fetchImpl !== 'function') throw new Error(appUpdateCopy.download.offline);
+    const expected = await expectedDigest(plan.target, host, signal);
+    if (expected === null) throw new Error(updateTaskCopy.noChecksum);
+    const lineList = options.lineList ?? (needsLineList(choice) ? await loadLineList(fetchImpl) : lineListSnapshot());
+    if (isCancelled(signal)) return emit({ type: 'cancel' });
+    const bytes = await downloadVerified({
+      target: plan.target,
+      expected,
+      choice,
+      lineList,
+      fetchImpl,
+      signal,
+      onProgress: (progress) => {
+        options.onProgress?.(progress);
+        emit({ type: 'progress', received: progress.received, total: progress.total ?? plan.target.size });
+      },
+      onVerify: () => emit({ type: 'verify' }),
+      onRestart: () => emit({ type: 'restart' }),
+    });
     emit({ type: 'install' });
     const path = await host.write(plan.target.fileName, bytes);
     // 写盘不可中断：期间取消的，写完也不算就绪
@@ -219,7 +222,7 @@ async function runUpdateFlow(
       return emit({
         type: 'done',
         path,
-        digest: verifiedDigest,
+        digest: expected,
         message:
           plan.target.kind === 'portable' ? updateTaskCopy.portableReady : updateTaskCopy.installerReady,
       });
@@ -247,7 +250,10 @@ async function runUpdateFlow(
     return emit({ type: 'done', path, message: updateTaskCopy.installerLaunched });
   } catch (cause: unknown) {
     if (isCancelled(signal)) return emit({ type: 'cancel' });
-    return emit({ type: 'fail', error: errorMessage(cause, updateTaskCopy.downloadFailed) });
+    const reason = errorMessage(cause, updateTaskCopy.downloadFailed);
+    // 选定了线路时不替用户换，只提示怎么改
+    const pinned = cause instanceof LinesFailedError && choice.source !== 'auto';
+    return emit({ type: 'fail', error: pinned ? updateTaskCopy.tryAuto(reason) : reason });
   }
 }
 
@@ -282,7 +288,7 @@ export function formatEta(seconds: number): string {
   return updateTaskCopy.etaHours(Math.floor(minutes / 60), minutes % 60);
 }
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB'] as const;
   let value = bytes / 1024;

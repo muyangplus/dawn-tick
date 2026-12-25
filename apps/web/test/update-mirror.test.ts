@@ -4,7 +4,6 @@ import {
   UPDATE_API_FEEDS,
   UPDATE_FEEDS,
   checkForUpdate,
-  withMirrorUrls,
   type CheckUpdateOptions,
   type UpdateChannel,
 } from '../src/update.ts';
@@ -184,22 +183,21 @@ test('没有公钥或没有镜像时直连取清单', async () => {
   const noKeys = stub(routes);
   const status = await check(noKeys.fetchImpl, { publicKeys: [] });
   assert.deepEqual(noKeys.calls, [DIRECT]);
-  assert.equal(status.manifest?.assets?.windows?.mirrorUrl, `${MIRROR}/${status.manifest?.assets?.windows?.url}`, '安装包仍经过镜像');
+  assert.equal(status.latest, '0.2.0');
 
   const noMirror = stub(routes);
   const direct = await check(noMirror.fetchImpl, { mirror: '' });
   assert.deepEqual(noMirror.calls, [DIRECT]);
-  assert.equal(direct.manifest?.assets?.windows?.mirrorUrl, undefined);
+  assert.equal(direct.latest, '0.2.0');
 });
 
-test('产物补上镜像地址并带进下载计划，校验文件保持直连', async () => {
+test('经镜像取得的清单里，产物与校验文件都是原始地址', async () => {
   const { fetchImpl } = stub({ [MIRRORED]: () => json(key.sign(version('0.2.0'))) });
   const { manifest } = await check(fetchImpl);
   const assets = Object.values(manifest?.assets ?? {});
   assert.equal(assets.length, 4);
   for (const asset of assets) {
     assert.ok(asset.url.startsWith('https://raw.githubusercontent.com/'));
-    assert.equal(asset.mirrorUrl, `${MIRROR}/${asset.url}`);
   }
   assert.equal(manifest?.checksumsUrl, 'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/release/SHA256SUMS.txt');
 
@@ -207,11 +205,10 @@ test('产物补上镜像地址并带进下载计划，校验文件保持直连',
   assert.equal(plan.kind, 'download');
   if (plan.kind !== 'download') return;
   assert.equal(plan.target.url, manifest?.assets?.windows?.url);
-  assert.equal(plan.target.mirrorUrl, manifest?.assets?.windows?.mirrorUrl);
   assert.equal(plan.target.sha256, 'a'.repeat(64));
 });
 
-test('GitHub API 与发布附件里的清单不经过镜像，附件下载补镜像地址', async () => {
+test('GitHub API 与发布附件里的清单不经过镜像', async () => {
   const release = stub({
     [UPDATE_API_FEEDS.release]: () => Promise.reject(new Error('offline')),
     [String(UPDATE_FEEDS.release)]: () => json(version('0.2.0')),
@@ -220,17 +217,15 @@ test('GitHub API 与发布附件里的清单不经过镜像，附件下载补镜
   assert.deepEqual(release.calls, [MIRRORED, DIRECT, UPDATE_API_FEEDS.release, UPDATE_FEEDS.release]);
   const windows = status.manifest?.assets?.windows;
   assert.match(String(windows?.url), /^https:\/\/github\.com\/muyangplus\/dawn-tick\/releases\/download\/v0\.2\.0\//);
-  assert.equal(windows?.mirrorUrl, `${MIRROR}/${windows?.url}`);
   assert.ok(status.manifest?.checksumsUrl?.startsWith('https://github.com/'));
 });
 
-test('官网清单不经镜像，GitHub 备用地址带镜像', async () => {
+test('官网清单不经镜像', async () => {
   const { fetchImpl, calls } = stub({ [SITE]: () => json(key.sign(version('0.2.0'))) });
   const status = await check(fetchImpl, { source: 'site' });
   assert.deepEqual(calls, [SITE]);
   const windows = status.manifest?.assets?.windows;
   assert.match(String(windows?.siteUrl), /^https:\/\/www\.muyangplus\.top\//);
-  assert.equal(windows?.mirrorUrl, `${MIRROR}/${windows?.url}`);
 });
 
 test('官网失败回退 GitHub 时也先走镜像', async () => {
@@ -278,11 +273,58 @@ test('beta 渠道：镜像拿正式版清单充当测试版时，测试版改为
   assert.notEqual(status.mirrored, true);
 });
 
-test('withMirrorUrls：没有镜像或没有产物时不改清单', () => {
-  const asset = { url: 'https://github.com/o/r/releases/download/v1/a.exe' };
-  const manifest = { channel: 'release' as const, version: '1.0.0', assets: { windows: asset } };
-  assert.deepEqual(withMirrorUrls(manifest, ''), manifest);
-  assert.deepEqual(withMirrorUrls({ channel: 'release', version: '1.0.0' }, MIRROR), { channel: 'release', version: '1.0.0' });
-  assert.equal(withMirrorUrls(manifest, MIRROR).assets?.windows?.mirrorUrl, `${MIRROR}/${asset.url}`);
-  assert.equal('mirrorUrl' in asset, false, '不改传入的清单');
+test('镜像写法里的 {url} 与 {path}：地址带 $ 时原样代入', () => {
+  const url = 'https://github.com/o/r/releases/download/v1/a$&$1.exe';
+  assert.equal(mirroredUrl('https://m.example.com/{url}', url), `https://m.example.com/${url}`);
+  assert.equal(mirroredUrl('https://m.example.com/gh/{path}', url), 'https://m.example.com/gh/o/r/releases/download/v1/a$&$1.exe');
+  assert.equal(mirroredUrl('https://m.example.com/{url}', SITE), null);
+});
+
+// —— 镜像为自动：直连失败才向各镜像要签名清单 ——
+
+const BACKUPS = ['https://one.example.com/{url}', 'https://two.example.com/{url}', 'https://three.example.com/{url}'];
+const viaBackup = (index: number): string => BACKUPS[index]!.replace('{url}', () => assetsSignedVersionUrl('github', 'release'));
+
+test('备用镜像：直连取到清单时不请求', async () => {
+  for (const direct of ['0.2.0', '0.1.0']) {
+    const { fetchImpl, calls } = stub({ [DIRECT]: () => json(version(direct)), [viaBackup(0)]: () => json(key.sign(version('9.9.9'))) });
+    const status = await check(fetchImpl, { mirror: '', backupMirrors: BACKUPS });
+    assert.deepEqual(calls, [DIRECT]);
+    assert.equal(status.latest, direct);
+    assert.notEqual(status.mirrored, true);
+  }
+});
+
+test('备用镜像：直连失败时一起请求，取验签通过的最高版本', async () => {
+  const { fetchImpl, calls } = stub({
+    [viaBackup(0)]: () => json(key.sign(version('0.2.0'))),
+    [viaBackup(1)]: () => json(key.sign(version('0.3.0'))),
+    [viaBackup(2)]: () => json(other.sign(version('9.9.9'))),
+  });
+  const status = await check(fetchImpl, { mirror: '', backupMirrors: BACKUPS });
+  assert.deepEqual(calls, [DIRECT, viaBackup(0), viaBackup(1), viaBackup(2)]);
+  assert.equal(status.latest, '0.3.0');
+  assert.equal(status.mirrored, true);
+  assert.equal(status.source, 'github');
+  assert.equal(status.error, null);
+});
+
+test('备用镜像都不可用时改查 GitHub Release', async () => {
+  const { fetchImpl, calls } = stub({
+    [viaBackup(0)]: () => json(version('9.9.9')),
+    [UPDATE_API_FEEDS.release]: () => Promise.reject(new Error('offline')),
+    [String(UPDATE_FEEDS.release)]: () => json(version('0.2.0')),
+  });
+  const status = await check(fetchImpl, { mirror: '', backupMirrors: BACKUPS });
+  assert.deepEqual(calls.slice(-2), [UPDATE_API_FEEDS.release, UPDATE_FEEDS.release]);
+  assert.equal(status.latest, '0.2.0');
+  assert.notEqual(status.mirrored, true);
+});
+
+test('备用镜像：向 GitHub 确认官网有没有晚一步时不用', async () => {
+  const { fetchImpl, calls } = stub({ [SITE]: () => json(key.sign(version('0.1.0'))), [viaBackup(0)]: () => json(key.sign(version('0.2.0'))) });
+  const status = await check(fetchImpl, { source: 'site', fallback: true, mirror: '', backupMirrors: BACKUPS });
+  assert.deepEqual(calls, [SITE, DIRECT]);
+  assert.equal(status.source, 'site');
+  assert.equal(status.available, false);
 });

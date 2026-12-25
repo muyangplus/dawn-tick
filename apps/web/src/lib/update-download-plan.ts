@@ -11,12 +11,10 @@ export interface UpdateDownloadTarget {
    * `portable` 是 Windows 便携版 zip，退出应用后由原生脚本覆盖 exe。
    */
   kind: 'installer' | 'portable';
-  /** 清单里的绝对地址：version.json 的文件名由客户端拼成 GitHub 地址 */
+  /** GitHub 上的地址：version.json 的文件名由客户端拼成 */
   url: string;
-  /** 官网地址：最先用它下载，失败或校验不符时改用后面的地址 */
+  /** 同一个文件在官网的地址；开发版没有 */
   siteUrl?: string;
-  /** 镜像地址：先于 `url` 使用，失败或校验不符时改用 `url` */
-  mirrorUrl?: string | null;
   /** 落盘文件名：固定名，重复下载覆盖旧安装包 */
   fileName: string;
   /** 清单给出的字节数：服务端没给 content-length 时用它显示进度 */
@@ -146,7 +144,6 @@ function downloadTarget(
     kind,
     url: asset.url,
     ...(asset.siteUrl === undefined ? {} : { siteUrl: asset.siteUrl }),
-    ...(asset.mirrorUrl === undefined ? {} : { mirrorUrl: asset.mirrorUrl }),
     fileName,
     size: asset.size ?? null,
     assetName: asset.name ?? fileNameFromUrl(asset.url),

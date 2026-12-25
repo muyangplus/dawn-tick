@@ -1,6 +1,5 @@
 /**
  * 更新下载文案：分片下载、下载源探测与 version.json 校验的错误和状态行。
- * `probe.timeout` 与 `probe.httpStatus` 的格式被 lib/download-probe.ts 的正则识别，改动时同步。
  */
 export const appUpdateCopy = {
   download: {
@@ -14,27 +13,18 @@ export const appUpdateCopy = {
     sizeMismatch: (expected: number, actual: number) =>
       `更新包大小不一致（应为 ${expected} 字节，实际 ${actual} 字节），已停止写入`,
     offline: '当前环境无法联网下载更新',
+    tooSlow: '下载太慢',
+    incomplete: '下载中断',
+    linesFailed: (reasons: readonly string[]) => reasons.join('；'),
   },
 
-  probe: {
-    timeout: '探测超时',
-    httpStatus: (status: number) => `返回 ${status}`,
-    noData: '没有读到数据',
-    unreachable: (reason: string) => `无法连接（${reason}）`,
-    failed: '探测失败',
-    noProbeFile: 'version.json 没有可探测的产物',
-    assetFailed: '资产探测失败',
-  },
-
-  source: {
-    unavailable: (label: string) => `${label}（不可用）`,
-    probed: (label: string, latencyMs: number, size: string, degraded: boolean) =>
-      `${label}（${latencyMs}ms${size}${degraded ? '，未取到清单' : ''}）`,
-    probing: '正在探测下载源…',
-    manual: (label: string) => `手动：${label}`,
-    manualProbed: (label: string, probes: string) => `手动：${label}（探测：${probes}）`,
-    auto: (probes: string, degraded: boolean) =>
-      `自动：${probes}${degraded ? '。没有取到更新清单，检查更新时再试' : ''}`,
+  /** 线路测速结果（设置 · 更新） */
+  lines: {
+    speed: (name: string, speed: string) => `${name} ${speed}/s`,
+    unavailable: (name: string) => `${name} 不可用`,
+    unmeasured: '下载前自动测速',
+    measuring: '正在测速…',
+    noPackage: '没有取到安装包信息，请稍后再试',
   },
 
   manifest: {

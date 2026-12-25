@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UPDATE_API_FEEDS, checkForUpdate, type CheckUpdateOptions, type UpdateChannel } from '../src/update.ts';
+import { UPDATE_API_FEEDS, checkForUpdate, withSiteUrls, type CheckUpdateOptions, type UpdateChannel } from '../src/update.ts';
 import { updateTaskCopy } from '../src/copy/update-task.ts';
 import { SITE_DOWNLOADS, assetsSignedVersionUrl, assetsVersionUrl } from '../src/lib/download-source.ts';
 import { planUpdateDownload } from '../src/lib/update-download.ts';
@@ -101,11 +101,36 @@ test('官网清单的产物：siteUrl 指向官网，url 与校验文件指向�
   assert.equal(plan.target.sha256, 'a'.repeat(64));
 });
 
-test('GitHub 清单的产物没有官网地址', async () => {
-  const { fetchImpl, calls } = stub({ [GITHUB]: plain('0.2.0') });
-  const status = await check(fetchImpl, { source: 'github' });
-  assert.deepEqual(calls, [GITHUB]);
-  for (const asset of Object.values(status.manifest?.assets ?? {})) assert.equal('siteUrl' in asset, false);
+test('清单来自 GitHub 时产物也带官网地址，与允不允许换源无关；开发版没有', async () => {
+  for (const fallback of [true, false]) {
+    const { fetchImpl, calls } = stub({ [GITHUB]: plain('0.2.0') });
+    const { manifest } = await check(fetchImpl, { source: 'github', fallback });
+    assert.deepEqual(calls, [GITHUB]);
+    const assets = Object.values(manifest?.assets ?? {});
+    assert.equal(assets.length, 4);
+    for (const asset of assets) assert.equal(asset.siteUrl, `${SITE_DOWNLOADS}/release/${asset.name}`);
+  }
+  const dev = stub({ [assetsVersionUrl('github', 'dev')]: plain('0.2.0', 'dev') });
+  const assets = Object.values((await check(dev.fetchImpl, { source: 'github', channel: 'dev' })).manifest?.assets ?? {});
+  assert.equal(assets.length, 4);
+  for (const asset of assets) assert.equal('siteUrl' in asset, false);
+});
+
+test('官网地址按清单所在渠道拼接', async () => {
+  const { fetchImpl } = stub({ [GITHUB_BETA]: plain('0.2.0-beta.2', 'beta'), [GITHUB]: plain('0.1.0') });
+  const { manifest } = await check(fetchImpl, { source: 'github', channel: 'beta', receiveBeta: true });
+  const windows = manifest?.assets?.windows;
+  assert.equal(windows?.siteUrl, `${SITE_DOWNLOADS}/beta/${windows?.name}`);
+});
+
+test('withSiteUrls：没有文件名的产物不补，不改传入的清单', () => {
+  const asset = { url: 'https://github.com/o/r/releases/download/v1/a.exe' };
+  const manifest = { channel: 'release' as const, version: '1.0.0', assets: { windows: asset, web: { ...asset, name: 'w.zip' } } };
+  const next = withSiteUrls(manifest);
+  assert.deepEqual(next.assets?.windows, asset);
+  assert.equal(next.assets?.web?.siteUrl, `${SITE_DOWNLOADS}/release/w.zip`);
+  assert.equal('siteUrl' in manifest.assets.web, false);
+  assert.deepEqual(withSiteUrls({ channel: 'release', version: '1.0.0' }), { channel: 'release', version: '1.0.0' });
 });
 
 test('官网清单不可信或取不到时改用 GitHub，从不请求官网的 version.json', async () => {

@@ -44,7 +44,7 @@ export class DownloadCancelledError extends Error {
 }
 
 /** 服务器在分片过程中才暴露「不支持 Range」：内部信号，外层据此整体回退单流。 */
-class RangeUnsupportedError extends Error {
+export class RangeUnsupportedError extends Error {
   constructor() {
     super(appUpdateCopy.download.rangeUnsupported);
     this.name = 'RangeUnsupportedError';
@@ -97,7 +97,7 @@ export function planChunks(totalBytes: number | null | undefined, concurrency?: 
 }
 
 /** 进度聚合的时钟：优先单调时钟（`performance.now()`），避免系统时间被回拨或冻结时速度变成 0。 */
-function defaultNow(): number {
+export function defaultNow(): number {
   const perf = globalThis.performance;
   return typeof perf?.now === 'function' ? perf.now() : Date.now();
 }
@@ -140,7 +140,7 @@ function isCancelled(signal: AbortSignal | undefined): boolean {
 }
 
 /** 丢弃不用的响应体：服务器忽略 Range 但没被采用的 200 响应要及时关掉，别占着连接。 */
-function discardResponse(response: Response): void {
+export function discardResponse(response: Response): void {
   void response.body?.cancel().catch(() => undefined);
 }
 
@@ -157,7 +157,7 @@ function normalizeHeaderTotal(value: string | null | undefined): number | null {
  * 一次请求的生命周期：外层取消或超时都会中止底层请求，放弃的请求不再占连接、也不再计进度。
  * `within` 给一步操作限时；到点即中止并以 `message` 失败。
  */
-class Attempt {
+export class Attempt {
   private readonly controller = new AbortController();
   private readonly outer: AbortSignal | undefined;
   private readonly onOuterAbort = (): void => this.controller.abort();
@@ -216,7 +216,7 @@ class Attempt {
 }
 
 /** 发请求并限时等响应头；超时后才到的响应直接丢弃。 */
-async function openResponse(
+export async function openResponse(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
@@ -239,32 +239,37 @@ async function openResponse(
   }
 }
 
-/** 读响应体：逐块回调字节数，超过 `IDLE_TIMEOUT_MS` 没有新字节即失败；取消或失败都会关流。 */
-async function readBody(response: Response, onBytes: (bytes: number) => void, attempt: Attempt): Promise<Uint8Array> {
+/** 逐块读响应体，超过 `IDLE_TIMEOUT_MS` 没有新字节即失败；取消或失败都会关流。读不到流的平台一次给出整包。 */
+export async function readChunks(response: Response, attempt: Attempt, onChunk: (chunk: Uint8Array) => void): Promise<void> {
   const reader =
     response.body !== null && typeof response.body?.getReader === 'function' ? response.body.getReader() : null;
   if (reader === null) {
-    const bytes = new Uint8Array(
-      await attempt.within(response.arrayBuffer(), WHOLE_BODY_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout),
+    onChunk(
+      new Uint8Array(await attempt.within(response.arrayBuffer(), WHOLE_BODY_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout)),
     );
-    onBytes(bytes.length);
-    return bytes;
+    return;
   }
-  const chunks: Uint8Array[] = [];
-  let received = 0;
   try {
     for (;;) {
       const { done, value } = await attempt.within(reader.read(), IDLE_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout);
       if (done) break;
-      if (value === undefined) continue;
-      chunks.push(value);
-      received += value.length;
-      onBytes(value.length);
+      if (value !== undefined) onChunk(value);
     }
   } catch (cause: unknown) {
     void reader.cancel().catch(() => undefined);
     throw cause;
   }
+}
+
+/** 读完整个响应体并回调每块的字节数。 */
+async function readBody(response: Response, onBytes: (bytes: number) => void, attempt: Attempt): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  await readChunks(response, attempt, (chunk) => {
+    chunks.push(chunk);
+    received += chunk.length;
+    onBytes(chunk.length);
+  });
   const bytes = new Uint8Array(received);
   let offset = 0;
   for (const chunk of chunks) {
@@ -418,10 +423,6 @@ export interface ChunkedDownloadRequest {
   /** 已知总长：给了才并发分片；未知时直接用单流，进度总量取 content-length */
   totalBytes?: number | null;
   concurrency?: number;
-  /** 已知支持 Range：不先用第一片探测，所有分片一起开始 */
-  assumeRange?: boolean;
-  /** 单片重试的等待；空数组表示不重试 */
-  retryDelaysMs?: readonly number[];
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   onProgress?: (progress: DownloadProgress) => void;
@@ -460,7 +461,7 @@ export async function downloadChunked(request: ChunkedDownloadRequest): Promise<
     url: request.url,
     signal: group.signal,
     wait,
-    retryDelaysMs: request.retryDelaysMs ?? CHUNK_RETRY_DELAYS_MS,
+    retryDelaysMs: CHUNK_RETRY_DELAYS_MS,
     onBytes: (size) => {
       received += size;
       report();
@@ -468,23 +469,19 @@ export async function downloadChunked(request: ChunkedDownloadRequest): Promise<
   };
 
   try {
-    let pending = plan.chunks;
-    if (request.assumeRange !== true) {
-      const first = plan.chunks[0]!;
-      const probe = await fetchRangeWithRetry(fetchImpl, first, context);
-      if (probe.kind === 'full') {
-        // 常见的不支持 Range 场景：探测片就返回 200，直接消费这个响应，进度与总长都不丢。
-        try {
-          return await readFullResponse(request, probe.response, probe.attempt, total, startedAt);
-        } finally {
-          probe.attempt.release();
-        }
+    const first = plan.chunks[0]!;
+    const probe = await fetchRangeWithRetry(fetchImpl, first, context);
+    if (probe.kind === 'full') {
+      // 常见的不支持 Range 场景：探测片就返回 200，直接消费这个响应，进度与总长都不丢。
+      try {
+        return await readFullResponse(request, probe.response, probe.attempt, total, startedAt);
+      } finally {
+        probe.attempt.release();
       }
-      parts[first.index] = probe.bytes;
-      pending = plan.chunks.slice(1);
     }
+    parts[first.index] = probe.bytes;
 
-    const tasks = pending.map((chunk) => async () => {
+    const tasks = plan.chunks.slice(1).map((chunk) => async () => {
       try {
         const outcome = await fetchRangeWithRetry(fetchImpl, chunk, context);
         if (outcome.kind === 'full') {

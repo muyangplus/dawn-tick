@@ -2,7 +2,7 @@ import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours
 import { DEFAULT_TIME_ZONE } from './time.ts';
 import { readMetaMany, type Storage } from './storage.ts';
 import { checkGlobalShortcut } from './global-shortcut.ts';
-import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
+import { GITHUB_MIRROR_AUTO, checkGithubMirrorSetting, normalizeGithubMirrorSetting } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ThemePreset = 'vivid' | 'fresh' | 'mono' | 'muted';
@@ -55,13 +55,13 @@ export const TODO_SORTS: readonly TodoSort[] = ['start', 'type', 'priority'];
 export type WalMode = 'auto' | 'on' | 'off';
 export const WAL_MODES: readonly WalMode[] = ['auto', 'on', 'off'];
 
-/** 更新下载源：auto 先用官网、不可用时用 GitHub；site 官网，github 国际源。旧值 gitee 读出来按 auto。 */
+/** 更新来源：auto 选最快的；site 官网，github 发布仓库。旧值 gitee 读出来按 auto。 */
 export type DownloadSourceChoice = 'auto' | 'site' | 'github';
 export const DOWNLOAD_SOURCE_CHOICES: readonly DownloadSourceChoice[] = ['auto', 'site', 'github'];
 export const DOWNLOAD_SOURCE_CHOICE_LABEL: Record<DownloadSourceChoice, string> = {
-  auto: '自动检测',
-  site: '国内（官网）',
-  github: '国际（GitHub）',
+  auto: '自动',
+  site: '官网',
+  github: 'GitHub',
 };
 
 /** 界面动效：system 跟随系统「减少动态效果」，full 始终播放，off 全部关闭。 */
@@ -163,7 +163,7 @@ export interface AppSettings {
   releaseNotesOnUpdate: boolean;
   /** 更新下载源：自动 / 官网 / GitHub；旧库缺键或存着 gitee 时按 auto */
   downloadSource: DownloadSourceChoice;
-  /** GitHub 源的镜像加速地址；空串为直连 */
+  /** GitHub 来源的镜像：auto 自动选，direct 直连，其余为镜像代号或自定义地址 */
   githubMirror: string;
   /** 待办排序：按开始时间 / 按类型 */
   todoSort: TodoSort;
@@ -246,7 +246,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoDownloadUpdate: true,
   releaseNotesOnUpdate: true,
   downloadSource: 'auto',
-  githubMirror: '',
+  githubMirror: GITHUB_MIRROR_AUTO,
   todoSort: 'start',
   devFeatures: false,
   logEnabled: true,
@@ -419,9 +419,9 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
   githubMirror: {
     key: 'github_mirror',
-    parse: (raw, fallback) => (raw !== undefined && checkGithubMirror(raw) === null ? normalizeGithubMirror(raw) : fallback),
-    encode: normalizeGithubMirror,
-    check: checkGithubMirror,
+    parse: (raw, fallback) => (raw !== undefined && checkGithubMirrorSetting(raw) === null ? normalizeGithubMirrorSetting(raw) : fallback),
+    encode: normalizeGithubMirrorSetting,
+    check: checkGithubMirrorSetting,
   },
   todoSort: oneOf('todo_sort', TODO_SORTS, '待办排序'),
   devFeatures: flag('dev_features'),
