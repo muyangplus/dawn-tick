@@ -135,7 +135,7 @@ export function AddFab({ actions }: { actions: AddActionHandlers }) {
         type="button"
         aria-label={addMenuCopy.menuLabel}
         onClick={() => setOpen(true)}
-        className="fixed bottom-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-2))] right-4 z-30 flex size-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-lg"
+        className="fixed bottom-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom)+var(--spacing-2))] right-[calc(var(--dt-dock)+var(--spacing-4))] z-30 flex size-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-lg"
       >
         <Plus className="size-6" aria-hidden />
       </button>

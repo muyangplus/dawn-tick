@@ -12,11 +12,13 @@ import {
   type EventRow,
   type Storage,
 } from '@dawn-tick/core';
+import type { AssistantNavTarget } from '../src/assistant/host.ts';
 import { conversationKey, loadIndex, saveConversation, saveIndex, toStored, EMPTY_CHAT } from '../src/assistant/chat-store.ts';
 import { AssistantPanel } from '../src/components/assistant-panel.tsx';
 import { ConfirmDialogHost } from '../src/components/ui/confirm-dialog.tsx';
 import { assistantPanelCopy as copy } from '../src/copy/assistant.ts';
 import { setAiClientForTests } from '../src/lib/ai.ts';
+import { installBackHandlers } from '../src/lib/back-dispatch.ts';
 import { ASSISTANT_CHAT_META_KEY } from '../src/lib/meta-keys.ts';
 import { appDataOf } from '../test/kit/app-data.ts';
 import { clickByText, flush, mount, setInputValue, USER_ID, waitFor } from './kit.tsx';
@@ -78,16 +80,25 @@ async function newStorage(): Promise<Storage> {
   return storage;
 }
 
-function Host({ storage, initial }: { storage: Storage; initial: AppSettings }) {
+interface HostOptions {
+  /** 宽屏停靠在右侧；默认窄屏全屏 */
+  docked?: boolean;
+  onOpenAiSettings?: () => void;
+  navigate?: (target: AssistantNavTarget) => void;
+}
+
+function Host({ storage, initial, docked = false, onOpenAiSettings, navigate }: HostOptions & { storage: Storage; initial: AppSettings }) {
   const [open, setOpen] = useState(true);
+  const [wide, setWide] = useState(docked);
   return (
     <>
       <button type="button" data-role="reopen" onClick={() => setOpen(true)} />
+      <button type="button" data-role="resize" onClick={() => setWide(!wide)} />
       <AssistantPanel
         open={open}
-        side="bottom"
+        docked={wide}
         onOpenChange={setOpen}
-        onOpenAiSettings={() => undefined}
+        onOpenAiSettings={() => onOpenAiSettings?.()}
         storage={storage}
         userId={USER_ID}
         settings={initial}
@@ -96,7 +107,7 @@ function Host({ storage, initial }: { storage: Storage; initial: AppSettings }) 
         patchSettings={async () => undefined}
         reloadSettings={async () => undefined}
         onDataChanged={() => undefined}
-        navigate={() => undefined}
+        navigate={(target) => navigate?.(target)}
         openImport={() => undefined}
       />
       <ConfirmDialogHost />
@@ -129,10 +140,10 @@ const sent = (request: AiChatRequest | undefined): string =>
 const systemOf = (request: AiChatRequest | undefined): string => request?.messages.find((message) => message.role === 'system')?.content ?? '';
 const offersDiscard = (request: AiChatRequest | undefined): boolean => request?.tools.some((tool) => tool.name === 'discard_pending_plan') === true;
 
-async function openPanel(storage: Storage): Promise<{ close: () => void }> {
-  const app = mount(<Host storage={storage} initial={await readSettings(storage)} />);
-  // 存档读回之前发送按钮停用
-  await waitFor(() => inputBox() !== null, 40);
+async function openPanel(storage: Storage, options: HostOptions = {}): Promise<{ close: () => void }> {
+  const app = mount(<Host storage={storage} initial={await readSettings(storage)} {...options} />);
+  // 存档读回之前发送按钮停用；没配置 AI 时没有输入框
+  await waitFor(() => inputBox() !== null || one('assistant-not-configured') !== null, 40);
   await flush(6);
   return {
     close: () => {
@@ -672,6 +683,169 @@ async function richTextCases(check: Check): Promise<void> {
   view.close();
 }
 
+/** 在当前焦点（或指定节点）上按 Esc。 */
+async function pressEscape(target: Element = document.activeElement ?? document.body, init: KeyboardEventInit = {}): Promise<void> {
+  target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init }));
+  await flush(6);
+}
+
+const hostButton = (role: string): HTMLElement | null => document.querySelector<HTMLElement>(`button[data-role="${role}"]`);
+const reopen = (): Promise<void> => press(hostButton('reopen'), 10);
+const listing = (): boolean => one('assistant-conversations') !== null;
+const inputFocused = (): boolean => inputBox() !== null && document.activeElement === inputBox();
+
+/** 让助手打开日程页，返回跳转目标。 */
+async function askToNavigate(docked: boolean): Promise<{ targets: AssistantNavTarget[]; close: () => void }> {
+  const targets: AssistantNavTarget[] = [];
+  const model = scriptedModel();
+  const view = await openPanel(await newStorage(), { docked, navigate: (target) => targets.push(target) });
+  model.next(() => ({ content: '', toolCalls: [callOf('open_page', { page: 'schedule' })] }), () => say('打开了'));
+  await submit('打开日程');
+  await waitFor(() => targets.length > 0 && model.requests.length === 2, 80);
+  await flush(6);
+  return { targets, close: view.close };
+}
+
+/** 没配置 AI 时点「去设置」，返回点击次数。 */
+async function clickOpenSettings(docked: boolean): Promise<{ offered: boolean; clicks: () => number; close: () => void }> {
+  const storage = await newStorage();
+  await writeSettings(storage, { aiBaseUrl: '', aiModel: '' });
+  let clicks = 0;
+  const view = await openPanel(storage, { docked, onOpenAiSettings: () => (clicks += 1) });
+  const box = one('assistant-not-configured');
+  const offered = box !== null && clickByText(box, copy.openAiSettings);
+  await flush(6);
+  return { offered, clicks: () => clicks, close: view.close };
+}
+
+async function dockedCases(check: Check): Promise<void> {
+  scriptedModel();
+  const view = await openPanel(await newStorage(), { docked: true });
+  const dock = panel();
+  check(
+    '助手停靠：右侧栏不是弹窗，不遮挡页面，打开后焦点在输入框',
+    dock?.tagName === 'ASIDE' &&
+      dock.dataset['container'] === 'dock' &&
+      dock.closest('[role="dialog"]') === null &&
+      hostButton('reopen')?.closest('[aria-hidden="true"], [inert]') === null &&
+      inputFocused(),
+    `标签=${dock?.tagName ?? '(无)'} 形态=${dock?.dataset['container'] ?? '(无)'} 焦点=${document.activeElement?.getAttribute('data-role') ?? '(无)'}`,
+  );
+
+  // 面板内按 Esc：输入法选词不算；列表里先退回对话
+  if (inputBox() !== null) setInputValue(inputBox() as HTMLTextAreaElement, '没发出的话');
+  await flush(2);
+  await pressEscape(inputBox() ?? undefined, { isComposing: true });
+  const composingKept = panel() !== null;
+  await press(one('assistant-list'));
+  const listed = listing();
+  const back = one('assistant-conversations-back');
+  back?.focus();
+  await pressEscape();
+  const backToChat = panel() !== null && !listing() && inputFocused();
+  await pressEscape();
+  check(
+    '助手停靠：面板内按 Esc 先从列表退回对话，再按才关闭；输入法选词时不关',
+    composingKept && listed && backToChat && panel() === null,
+    `选词后=${composingKept} 列表=${listed} 退回=${backToChat} 关闭=${panel() === null}`,
+  );
+  await reopen();
+  check(
+    '助手停靠：关闭再开，没发出的文字还在，焦点回到输入框',
+    inputBox()?.value === '没发出的话' && inputFocused(),
+    `文字=${inputBox()?.value ?? '(无)'}`,
+  );
+
+  // 焦点在页面上：走页面返回栈
+  await press(one('assistant-list'));
+  const pageListed = listing();
+  hostButton('reopen')?.focus();
+  await pressEscape();
+  const pageBack = panel() !== null && !listing();
+  hostButton('reopen')?.focus();
+  await pressEscape();
+  check(
+    '助手停靠：焦点在面板外按 Esc 同样先退列表、再关闭',
+    pageListed && pageBack && panel() === null,
+    `列表=${pageListed} 退回=${pageBack} 关闭=${panel() === null}`,
+  );
+
+  await reopen();
+  await press(one('assistant-close'));
+  const closed = panel() === null;
+  await reopen();
+  await press(hostButton('resize'), 10);
+  const narrow = `${panel()?.dataset['container'] ?? '(无)'}:${inputBox()?.value ?? '(无)'}`;
+  await press(hostButton('resize'), 10);
+  const wide = `${panel()?.dataset['container'] ?? '(无)'}:${inputBox()?.value ?? '(无)'}`;
+  check(
+    '助手停靠：关闭按钮可用；窗口变窄再变宽时切换形态，面板与没发出的文字保留',
+    closed && narrow === 'screen:没发出的话' && wide === 'dock:没发出的话',
+    `关闭=${closed} 变窄=${narrow} 变宽=${wide}`,
+  );
+  view.close();
+
+  const nav = await askToNavigate(true);
+  check(
+    '助手停靠：助手跳转页面后面板保持打开',
+    JSON.stringify(nav.targets) === '[{"kind":"page","page":"schedule"}]' && panel() !== null && entries().at(-1) === 'assistant:打开了',
+    `跳转=${JSON.stringify(nav.targets)} ${entries().join('|')}`,
+  );
+  nav.close();
+
+  const settings = await clickOpenSettings(true);
+  check('助手停靠：点「去设置」后面板保持打开', settings.offered && settings.clicks() === 1 && panel() !== null, `点击=${settings.clicks()}`);
+  settings.close();
+}
+
+async function fullScreenCases(check: Check): Promise<void> {
+  scriptedModel();
+  const view = await openPanel(await newStorage());
+  const screen = panel();
+  check(
+    '助手全屏：是弹窗，焦点在面板内但不在输入框',
+    screen?.getAttribute('role') === 'dialog' &&
+      screen.dataset['container'] === 'screen' &&
+      screen.contains(document.activeElement) &&
+      inputBox() !== null &&
+      !inputFocused(),
+    `形态=${screen?.dataset['container'] ?? '(无)'} 焦点=${document.activeElement?.getAttribute('data-role') ?? '(无)'}`,
+  );
+
+  if (inputBox() !== null) setInputValue(inputBox() as HTMLTextAreaElement, '没发出的话');
+  await flush(2);
+  const first = one('assistant-bar')?.querySelector<HTMLElement>('button');
+  const leading = first?.dataset['role'] === 'assistant-close';
+  await press(one('assistant-close'));
+  const closed = panel() === null;
+  await reopen();
+  check(
+    '助手全屏：左上角返回按钮关闭面板，再开时没发出的文字还在',
+    leading && closed && inputBox()?.value === '没发出的话',
+    `首个按钮=${first?.dataset['role'] ?? '(无)'} 关闭=${closed} 文字=${inputBox()?.value ?? '(无)'}`,
+  );
+
+  await press(one('assistant-list'));
+  const listed = listing();
+  await pressEscape();
+  const backToChat = panel() !== null && !listing() && inputBox() !== null;
+  await pressEscape();
+  check(
+    '助手全屏：Esc 先从列表退回对话，再按才关闭',
+    listed && backToChat && panel() === null,
+    `列表=${listed} 退回=${backToChat} 关闭=${panel() === null}`,
+  );
+  view.close();
+
+  const nav = await askToNavigate(false);
+  check('助手全屏：助手跳转页面时关闭面板', nav.targets.length === 1 && panel() === null, `跳转=${JSON.stringify(nav.targets)}`);
+  nav.close();
+
+  const settings = await clickOpenSettings(false);
+  check('助手全屏：点「去设置」关闭面板', settings.offered && settings.clicks() === 1 && panel() === null, `点击=${settings.clicks()}`);
+  settings.close();
+}
+
 export async function runAssistantCases(check: Check): Promise<void> {
   try {
     await planCases(check);
@@ -679,6 +853,13 @@ export async function runAssistantCases(check: Check): Promise<void> {
     await conversationCases(check);
     await rewindCases(check);
     await richTextCases(check);
+    const uninstall = installBackHandlers();
+    try {
+      await dockedCases(check);
+      await fullScreenCases(check);
+    } finally {
+      uninstall();
+    }
   } finally {
     setAiClientForTests(undefined);
   }
