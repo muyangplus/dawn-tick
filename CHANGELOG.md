@@ -5,6 +5,8 @@
 
 ## [未发布]
 
+## [0.14.0] - 2026-12-25
+
 ### 新增
 
 - **记住每家 AI 服务的配置**：密钥与模型按服务各存一份，切回用过的服务商时自动恢复。用过的自定义地址列在服务商选单里，可以移除
@@ -12,7 +14,7 @@
 
 ### 变更
 
-- **认出已保存的密码**：WebDAV 密码与外部服务的令牌显示末 4 位，环境变量显示名称。输入密码、密钥时可以点「眼睛」查看
+- **认出已保存的密码**：WebDAV 密码显示末 4 位。输入密码、密钥时可以点「眼睛」查看
 - **修改订阅日历**（安卓、Windows）：列表显示网站名，可直接改名称和地址，不用删掉重加
 - **已配对设备改名**（安卓、Windows）：在「设置 → 局域网同步」给设备起名，只在本机显示
 - **从列表选教师与地点**：课程的教师、地点、教室，以及考试、实验和调课的地点，可从用过的内容里选，也可直接输入
@@ -678,7 +680,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.13.1...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.14.0...dev
+[0.14.0]: https://github.com/muyangplus/dawn-tick/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/muyangplus/dawn-tick/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/muyangplus/dawn-tick/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/muyangplus/dawn-tick/compare/v0.11.0...v0.12.0
