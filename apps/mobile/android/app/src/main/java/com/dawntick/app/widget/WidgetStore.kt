@@ -16,6 +16,12 @@ data class WidgetLesson(
     val room: String?,
     val startsAt: Long,
     val endsAt: Long,
+    /** 课程原色；以下三项旧快照没有，为空串。 */
+    val color: String,
+    /** 浅色块底色，上面放正文色。 */
+    val tint: String,
+    /** 实色块底色，上面放白字。 */
+    val solid: String,
 )
 
 /** 某一天的课；没课的日子也有一项。 */
@@ -30,9 +36,13 @@ data class WidgetGridLesson(
     val title: String,
     val room: String?,
     val color: String,
+    val tint: String,
+    val solid: String,
     val dayOfWeek: Int,
     val periodStart: Int,
     val periodEnd: Int,
+    /** 上课时刻，未知为 0。 */
+    val startsAt: Long,
     /** 该课所在日期是否被停课。 */
     val cancelled: Boolean,
 )
@@ -71,8 +81,20 @@ data class WidgetColors(
     val surface: String,
     /** 强调色：与悬浮窗倒计时一致的 primaryStrong。 */
     val accent: String,
-    /** A-15 旧字段；新快照仍携带，旧版 APK 用它取强调色。 */
+    /** 过期等警示文字色；旧快照里也有。 */
     val danger: String,
+    /** 以下各项旧快照没有，为空串，由 [WidgetPalette] 推出近似值。 */
+    val line: String,
+    val outline: String,
+    val selected: String,
+    val surfaceFrom: String,
+    val surfaceTo: String,
+    val heroFrom: String,
+    val heroTo: String,
+    val onHero: String,
+    val row: String,
+    val dangerRow: String,
+    val onDangerRow: String,
 )
 
 data class WidgetSnapshot(
@@ -83,6 +105,8 @@ data class WidgetSnapshot(
     /** 课表时区：日期与时刻都按它换算，见 [WidgetClock.zoneOf]。 */
     val timeZone: String,
     val background: String,
+    /** `soft` / `glass` / `block`；旧快照没有，按 `soft`。 */
+    val style: String,
     val colors: WidgetColors?,
     /** 从写入当天起连续 7 天的课；旧快照没有这一列，为空。 */
     val days: List<WidgetDay>,
@@ -322,6 +346,7 @@ object WidgetStore {
             weekStart = root.optString("weekStart", ""),
             timeZone = root.optString("timeZone", ""),
             background = root.optString("background", "light"),
+            style = root.optString("style", "soft"),
             colors = root.optJSONObject("colors")?.let { parseColors(it) },
             days = days,
             current = root.optJSONObject("current")?.let { parseLesson(it) },
@@ -348,9 +373,12 @@ object WidgetStore {
                     title = item.optString("title"),
                     room = if (item.isNull("room")) null else item.optString("room").ifEmpty { null },
                     color = item.optString("color"),
+                    tint = item.optString("tint"),
+                    solid = item.optString("solid"),
                     dayOfWeek = item.optInt("dayOfWeek", 1),
                     periodStart = item.optInt("periodStart", 1),
                     periodEnd = item.optInt("periodEnd", 1),
+                    startsAt = item.optLong("startsAt"),
                     cancelled = item.optBoolean("cancelled", false),
                 )
             }
@@ -362,6 +390,9 @@ object WidgetStore {
         room = if (item.isNull("room")) null else item.optString("room").ifEmpty { null },
         startsAt = item.optLong("startsAt"),
         endsAt = item.optLong("endsAt"),
+        color = item.optString("color"),
+        tint = item.optString("tint"),
+        solid = item.optString("solid"),
     )
 
     /** 空串表示旧快照或字段缺失，渲染器会回退内置常量。 */
@@ -371,5 +402,16 @@ object WidgetStore {
         surface = item.optString("surface"),
         accent = item.optString("accent"),
         danger = item.optString("danger"),
+        line = item.optString("line"),
+        outline = item.optString("outline"),
+        selected = item.optString("selected"),
+        surfaceFrom = item.optString("surfaceFrom"),
+        surfaceTo = item.optString("surfaceTo"),
+        heroFrom = item.optString("heroFrom"),
+        heroTo = item.optString("heroTo"),
+        onHero = item.optString("onHero"),
+        row = item.optString("row"),
+        dangerRow = item.optString("dangerRow"),
+        onDangerRow = item.optString("onDangerRow"),
     )
 }

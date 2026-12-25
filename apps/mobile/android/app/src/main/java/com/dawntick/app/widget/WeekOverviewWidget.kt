@@ -9,7 +9,7 @@ class WeekOverviewWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         val read = WidgetStore.load(context)
         for (id in appWidgetIds) {
-            manager.updateAppWidget(id, WidgetRenderer.buildWeekOverview(context, read, id))
+            manager.updateAppWidget(id, WidgetWeekRenderer.build(context, read, id))
         }
         WidgetAlarm.schedule(context, read.snapshot)
     }

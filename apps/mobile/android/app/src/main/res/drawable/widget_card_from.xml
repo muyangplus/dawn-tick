@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 叠在卡面左上的渐变：从不透明到中间透明 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:centerColor="#00FFFFFF"
+        android:endColor="#00FFFFFF"
+        android:startColor="#FFFFFFFF" />
+    <corners android:radius="@dimen/widget_card_radius" />
+</shape>
