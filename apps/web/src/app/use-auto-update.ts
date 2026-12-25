@@ -8,6 +8,7 @@ import { runPresetAutoUpdate } from '../lib/preset-auto-update.ts';
 import { updatePlatform } from '../lib/update-install.ts';
 import { readIgnoredVersion } from '../lib/update-preferences.ts';
 import { saveUpdateResume, takeUpdateResume, type ResumeView } from '../lib/update-resume.ts';
+import { onRecoverySignal } from '../lib/recovery-signal.ts';
 import { startUpdateSchedule } from '../lib/update-schedule.ts';
 import { persistStagedUpdates, restoreStagedUpdate } from '../lib/update-staged.ts';
 import { setBeforeUpdateExit } from '../lib/update-task.ts';
@@ -68,7 +69,7 @@ export function useAutoUpdate(input: {
         await restored.current;
         return runAutoUpdate({ storage, settings: latest.current, announce });
       },
-      checkTick === 0 ? {} : { firstDelayMs: 0 },
+      { onRecovery: onRecoverySignal, ...(checkTick === 0 ? {} : { firstDelayMs: 0 }) },
     );
     return () => {
       active = false;
@@ -78,7 +79,9 @@ export function useAutoUpdate(input: {
 
   useEffect(() => {
     if (storage === null || !writable || !settings.autoCheckUpdate) return;
-    return startUpdateSchedule(() => runPresetAutoUpdate({ storage, settings: latest.current }));
+    return startUpdateSchedule(() => runPresetAutoUpdate({ storage, settings: latest.current }), {
+      onRecovery: onRecoverySignal,
+    });
   }, [storage, writable, settings.autoCheckUpdate]);
 }
 
