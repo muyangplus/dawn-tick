@@ -32,11 +32,23 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 
 ## Windows floating window
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/floating-window-dark.png">
+  <img src="../../images/floating-window-light.png" width="268" alt="The floating window in the today's timetable style">
+</picture>
+
 - There are five styles: compact bar, today's timetable, minimal digits, combined card and exam countdown. During class, the time remaining is shown.
 - When there are no classes today or they are over, it can preview tomorrow's classes.
 - Hover over the tray icon to see the time and room of the next class. During class, it also shows when the class ends.
 
 ## Android widgets
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/beta-phone-widgets-dark.png">
+  <img src="../../images/beta-phone-widgets-light.png" width="300" alt="Android widgets, from the 0.15.0 beta">
+</picture>
+
+The image is from the 0.15.0 beta.
 
 | Size | Content |
 |---|---|

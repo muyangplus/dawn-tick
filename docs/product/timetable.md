@@ -15,6 +15,11 @@
 
 ## 周视图与日视图
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/week-dark.png">
+  <img src="../images/week-light.png" width="820" alt="电脑周课表">
+</picture>
+
 - 周视图显示 1–7 天。窄屏压缩列宽，不横向滚动；行高按卡片内容取 56–96px。
 - 「今天为第一天」关闭时从本周周一开始。「始终不显示周末」跳过周六日，列数不变；有补课的周六日仍然显示，另占一列。
 - 时间重叠的课并排显示。
