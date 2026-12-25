@@ -68,43 +68,43 @@
 }
 
 @layer base {
-  /* 默认值取「青春活力 + 浅色」，保证 applyTheme 运行前界面已着色 */
+  /* 默认值取「清爽学院 + 浅色」，保证 applyTheme 运行前界面已着色 */
   :root {
     color-scheme: light;
     /* 移动端底部栏与悬浮按钮占位：主区留白按实际高度算，内容不会被挡住 */
     --dt-bottom-nav: 56px;
     --dt-bottom-fab: 56px;
-    --dt-bg: #fff7f2;
+    --dt-bg: #f7faff;
     --dt-surface: #ffffff;
-    --dt-surface-muted: #fffbf9;
-    --dt-selected: #ffede9;
-    --dt-border: #f0e4dc;
-    --dt-border-strong: #968f8a;
-    --dt-text: #1f1b24;
-    --dt-muted: #6b6475;
-    --dt-primary: #ff6b4a;
+    --dt-surface-muted: #fbfdff;
+    --dt-selected: #e6f0fd;
+    --dt-border: #e2eaf5;
+    --dt-border-strong: #8d9299;
+    --dt-text: #101a28;
+    --dt-muted: #5b6b80;
+    --dt-primary: #2f80ed;
     --dt-on-primary: #111111;
-    --dt-primary-strong: #b94e36;
-    --dt-accent: #6c5ce7;
-    --dt-accent-strong: #6c5ce7;
-    --dt-success: #2ed573;
-    --dt-success-strong: #1c8045;
-    --dt-warning: #ffb020;
-    --dt-warning-strong: #936512;
-    --dt-danger: #ff4757;
-    --dt-danger-strong: #cc3946;
-    --dt-info: #4d96ff;
-    --dt-info-strong: #3a71bf;
+    --dt-primary-strong: #2970cf;
+    --dt-accent: #27ae60;
+    --dt-accent-strong: #1d8348;
+    --dt-success: #27ae60;
+    --dt-success-strong: #1d8348;
+    --dt-warning: #f2c94c;
+    --dt-warning-strong: #856f2a;
+    --dt-danger: #eb5757;
+    --dt-danger-strong: #c24848;
+    --dt-info: #2f80ed;
+    --dt-info-strong: #2970cf;
     --dt-overlay: rgba(0, 0, 0, 0.36);
-    --dt-glow-primary: #fff7f2;
-    --dt-glow-accent: #fff7f2;
-    --dt-hero-from: #ffede9;
-    --dt-hero-to: #ffede9;
-    --dt-on-hero: #1f1b24;
-    --dt-hero-muted: #6b6475;
-    --dt-hero-accent: #b44c35;
-    --dt-course-0: #ff6b4a;
-    --dt-course-0-tint: #ffe4de;
+    --dt-glow-primary: #f7faff;
+    --dt-glow-accent: #f7faff;
+    --dt-hero-from: #e6f0fd;
+    --dt-hero-to: #e6f0fd;
+    --dt-on-hero: #101a28;
+    --dt-hero-muted: #5b6b80;
+    --dt-hero-accent: #276ac5;
+    --dt-course-0: #2f80ed;
+    --dt-course-0-tint: #dae8fc;
   }
 
   :root[data-theme='dark'] {

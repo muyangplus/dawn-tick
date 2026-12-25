@@ -914,7 +914,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   /** 每行摘要都来自 summarizeSettings：按分组取行文本，缺哪条一眼能看出来 */
   const summaryChecks = [
     ['提醒设置', '课前 20 分钟'],
-    ['外观与动效', '青春活力 · 跟随系统'],
+    ['外观与动效', '清爽学院 · 跟随系统'],
     ['课表显示', '7 天 · 隐藏周末'],
     ['悬浮窗与小组件', '条形 · 浅色'],
     ['时间与日程', 'Asia/Shanghai · 按开始时间'],

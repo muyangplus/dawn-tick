@@ -34,6 +34,15 @@ test('周视图天数可选 1–7 天', async () => {
   assert.equal((await readSettings(storage)).viewDays, 7);
 });
 
+test('默认配色为清爽学院，选过的配色保持不变', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).themePreset, 'fresh');
+
+  await writeSettings(storage, { themePreset: 'vivid' });
+  assert.equal(await storage.readMeta('theme_preset'), 'vivid');
+  assert.equal((await readSettings(storage)).themePreset, 'vivid');
+});
+
 test('周视图天数超出范围被拒绝', async () => {
   const storage = createStorage();
   await assert.rejects(() => writeSettings(storage, { viewDays: 0 }), /周视图天数/);
