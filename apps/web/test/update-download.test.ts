@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { updateTaskCopy } from '../src/copy/update-task.ts';
+import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
 import { createHash } from 'node:crypto';
 import type { UpdateManifest } from '../src/update.ts';
 import {
@@ -169,6 +170,31 @@ test('便携版取便携 zip，安装版取安装包，两条分支互不串包'
   assert.equal(android.kind, 'download');
   if (android.kind === 'download') assert.equal(android.target.kind, 'installer');
   assert.deepEqual(planUpdateDownload(manifest, 'web', 'portable'), { kind: 'refresh' });
+});
+
+test('缺 Android 包：32 位设备标记为不再支持，其它缺包情况不标记', () => {
+  const empty = manifestWith({ windows: { url: 'https://example.com/app.zip' } });
+  try {
+    setAndroidAbiForTests('armeabi-v7a');
+    const v7 = planUpdateDownload(empty, 'android');
+    assert.equal(v7.kind, 'unavailable');
+    if (v7.kind === 'unavailable') {
+      assert.equal(v7.unsupported, true);
+      assert.match(v7.reason, /不再支持 32 位手机/);
+    }
+    assert.equal(planUpdateDownload(manifestWith({ android: ANDROID_ASSET }), 'android').kind, 'download');
+    const notApk = planUpdateDownload(manifestWith({ android: { url: 'https://example.com/app.zip' } }), 'android');
+    assert.deepEqual(notApk, { kind: 'unavailable', reason: updateTaskCopy.androidNotApk });
+    assert.equal('unsupported' in planUpdateDownload(empty, 'windows'), false);
+
+    setAndroidAbiForTests('arm64-v8a');
+    assert.deepEqual(planUpdateDownload(empty, 'android'), {
+      kind: 'unavailable',
+      reason: updateTaskCopy.noAndroidPackage,
+    });
+  } finally {
+    setAndroidAbiForTests(null);
+  }
 });
 
 test('桌面 host 提供便携版出口，Android 不提供', () => {

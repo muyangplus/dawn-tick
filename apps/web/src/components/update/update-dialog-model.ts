@@ -210,7 +210,11 @@ export function describeUpdateDialog({
     };
   }
   if (plan.kind === 'unavailable') {
-    // 不可用的原因由正文的「自动更新失败…」提示承担，状态行不再重复
+    // 不可用的原因由正文的提示承担，状态行不再重复
+    // 设备不受支持时去掉「立即更新」，只留稍后与忽略
+    if (plan.unsupported === true) {
+      return { ...IDLE_VIEW, primaryKind: 'none', primaryLabel: '', showBackground: false };
+    }
     return { ...IDLE_VIEW, primaryDisabled: true, showBackground: false };
   }
   const android = plan.target.platform === 'android';

@@ -591,6 +591,32 @@ test('旧 Releases 兜底也按设备 ABI 选拆分包', async () => {
   }
 });
 
+test('旧 Releases 兜底只有 arm64 包时 v7 设备不选它，拆包前的通用包仍可用', async () => {
+  const read = async (name: string) => {
+    const status = await checkForUpdate({
+      channel: 'release',
+      receiveBeta: false,
+      currentVersion: '0.1.0',
+      fetchImpl: async (input) => {
+        if (String(input) === VERSION_RELEASE) throw new Error('fetch failed');
+        return manifestResponse(
+          releaseBody({ assets: [{ name, size: 60, browser_download_url: `https://example.com/${name}` }] }),
+        );
+      },
+    });
+    assert.equal(status.available, true, '仍提示有新版本');
+    return status.manifest?.assets?.android?.url;
+  };
+  try {
+    setAndroidAbiForTests('armeabi-v7a');
+    assert.equal(await read('DawnTick-0.2.0-release-android-arm64.apk'), undefined);
+    assert.equal(await read('DawnTick-0.2.0-release-android-arm64-v8a.apk'), undefined);
+    assert.equal(await read('DawnTick-0.2.0-release-android.apk'), 'https://example.com/DawnTick-0.2.0-release-android.apk');
+  } finally {
+    setAndroidAbiForTests(null);
+  }
+});
+
 test('旧 Releases 兜底仍认 ABI 全称的老资产名', async () => {
   const status = await checkForUpdate({
     channel: 'release',
