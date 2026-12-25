@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button.tsx';
 import { confirmAction } from '../../components/ui/confirm-dialog.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../components/ui/controls.tsx';
 import { Field, Input } from '../../components/ui/input.tsx';
+import { PasswordInput } from '../../components/ui/password-input.tsx';
 import { StatusLine, type StatusMessage, type StatusTone } from '../../components/ui/status-line.tsx';
 import { toast } from '../../components/ui/toaster.tsx';
 import { fail } from '../../copy/common.ts';
@@ -296,10 +297,8 @@ export function AiCard({ storage, settings, onPatch }: AiCardProps) {
         </Button>
       )}
       <Field label={copy.keyLabel} hint={needsKey ? copy.keyHint : copy.keyHintOptional}>
-        <Input
+        <PasswordInput
           data-role="ai-api-key"
-          type="password"
-          autoComplete="new-password"
           value={keyDraft}
           placeholder={keyPlaceholder(keyInfo)}
           onChange={(event) => updateDraft(event.target.value)}
