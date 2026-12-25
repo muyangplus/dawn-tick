@@ -23,7 +23,7 @@ export const updateSettingsCopy = {
   releaseNotesLabel: '更新后显示新版本内容',
   releaseNotesDescription: '升级后首次打开时弹出更新内容',
   downloadSourceLabel: '下载源',
-  downloadSourceHelp: '自动检测同时探测 Gitee 与 GitHub，选响应快的。某个源不可用或还没发布时，自动换另一个源。',
+  downloadSourceHelp: '自动检测优先用官网，官网不可用时换 GitHub。开发版只能从 GitHub 更新。',
   githubMirrorLabel: 'GitHub 镜像加速',
   githubMirrorHelp:
     '镜像由第三方提供，可能限速或停用。更新清单与安装包经过镜像，不可用或签名、校验不符时改为直连。预设更新不经过镜像。',
@@ -50,7 +50,7 @@ export const updateSettingsCopy = {
   checkingLabel: '正在检查更新…',
   checkFailed: { what: '检查更新', next: '请稍后再试' },
   checkFailedText: (reason: string) => fail('检查更新', reason, '请稍后再试'),
-  /** 来源说明：`正式版，来源 GitHub`，回退时追加 `；Gitee 不可用，已回退` */
+  /** 来源说明：`正式版，来源 GitHub`，回退时追加 `；官网 不可用，已回退` */
   checkSource: (channel: string, source: string, fallbackFrom?: string) =>
     fallbackFrom === undefined
       ? `${channel}，来源 ${source}`

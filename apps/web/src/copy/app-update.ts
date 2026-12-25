@@ -29,12 +29,12 @@ export const appUpdateCopy = {
   source: {
     unavailable: (label: string) => `${label}（不可用）`,
     probed: (label: string, latencyMs: number, size: string, degraded: boolean) =>
-      `${label}（${latencyMs}ms${size}${degraded ? '，镜像未同步' : ''}）`,
+      `${label}（${latencyMs}ms${size}${degraded ? '，未取到清单' : ''}）`,
     probing: '正在探测下载源…',
     manual: (label: string) => `手动：${label}`,
     manualProbed: (label: string, probes: string) => `手动：${label}（探测：${probes}）`,
     auto: (probes: string, degraded: boolean) =>
-      `自动：${probes}${degraded ? '。该源镜像未同步，下载时自动回退另一个源' : ''}`,
+      `自动：${probes}${degraded ? '。没有取到更新清单，检查更新时再试' : ''}`,
   },
 
   manifest: {

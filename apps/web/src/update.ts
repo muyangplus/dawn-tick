@@ -1,14 +1,21 @@
 /** 更新检查只判断「有没有新版」，下载与安装由界面触发。 */
-/** 首选读 assets 仓库对应渠道分支的 version.json（v2）；GitHub 另保留旧 Releases 解析作为兼容兜底。 */
+/** 官网读验过签名的清单；GitHub 读 assets 仓库对应渠道分支的 version.json（v2），另保留旧 Releases 解析作为兼容兜底。 */
 
 import {
   DOWNLOAD_SOURCE_LABEL,
   assetsSignedVersionUrl,
   assetsVersionUrl,
   releaseApiUrl,
+  releaseFileUrl,
+  sourceForFeed,
   type DownloadSource,
 } from './lib/download-source.ts';
-import { manifestFromAssetsVersion, parseAssetsVersion } from './lib/assets-mirror.ts';
+import {
+  assetsFileUrl,
+  manifestFromAssetsVersion,
+  parseAssetsVersion,
+  type AssetsVersion,
+} from './lib/assets-mirror.ts';
 import { mirroredUrl } from './lib/github-mirror.ts';
 import { UPDATE_PUBLIC_KEYS, openSignedManifest } from './lib/signed-manifest.ts';
 import { logWarn } from './log.ts';
@@ -62,14 +69,20 @@ export const UPDATE_API_FEEDS: Record<UpdateChannel, string> = {
   release: `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`,
 };
 
-/** 镜像取清单的上限：镜像不可用时尽快改为直连。 */
-const MIRROR_TIMEOUT_MS = 8_000;
+/** 从官网或镜像取清单的上限：不可用时尽快换下一条线路。 */
+const SIGNED_TIMEOUT_MS = 8_000;
+
+/** 直连 GitHub 取清单的上限；向 GitHub 确认官网是否晚一步时不久等。 */
+const DIRECT_TIMEOUT_MS = 15_000;
+const CONFIRM_TIMEOUT_MS = 5_000;
 
 /** GitHub 接口的 accept：只读公开仓库，不带任何凭据。 */
 const GITHUB_API_ACCEPT = 'application/vnd.github+json';
 
 export interface UpdateAsset {
   url: string;
+  /** 官网地址：清单来自官网时先用它下载，失败再用下面的 GitHub 地址 */
+  siteUrl?: string;
   /** 镜像地址：配置了 GitHub 镜像时先用它下载 */
   mirrorUrl?: string;
   /** 发布里的原始文件名：在 `SHA256SUMS.txt` 里按它定位摘要（version.json 直连清单可能没有） */
@@ -159,12 +172,14 @@ export interface CheckUpdateOptions {
 interface MirrorOptions {
   mirror: string;
   publicKeys: readonly string[];
+  /** 只向 GitHub 确认有没有更新的清单：缩短等待，也不查旧 Releases */
+  confirm?: boolean;
 }
 
 /** HTTP 状态 → 可读文案。 */
-function describeApiStatus(source: UpdateSource, status: number): string {
+function describeApiStatus(status: number): string {
   if (status === 404) return updateTaskCopy.feedEmpty;
-  if (status === 403 || status === 429) return updateTaskCopy.rateLimited(DOWNLOAD_SOURCE_LABEL[source]);
+  if (status === 403 || status === 429) return updateTaskCopy.rateLimited(DOWNLOAD_SOURCE_LABEL.github);
   return updateTaskCopy.httpStatus(status);
 }
 
@@ -191,32 +206,60 @@ interface ManifestAttempt {
 
 async function queryAssetsVersion(
   feed: UpdateChannel,
-  source: UpdateSource,
   doFetch: typeof fetch,
+  timeoutMs: number,
 ): Promise<ManifestAttempt> {
-  const url = assetsVersionUrl(source, feed);
+  const url = assetsVersionUrl('github', feed);
   let response: Response;
   try {
     response = await withTimeout(
       doFetch(url, { headers: { accept: 'application/json' } }),
-      15_000,
+      timeoutMs,
       updateTaskCopy.manifestTimeout,
     );
   } catch (cause: unknown) {
     return { manifest: null, error: errorMessage(cause), canFallback: true };
   }
-  if (!response.ok) return { manifest: null, error: describeApiStatus(source, response.status), canFallback: true };
+  if (!response.ok) return { manifest: null, error: describeApiStatus(response.status), canFallback: true };
   let parsed: unknown;
   try {
-    parsed = await withTimeout(response.json() as Promise<unknown>, 15_000, updateTaskCopy.manifestTimeout);
+    parsed = await withTimeout(response.json() as Promise<unknown>, timeoutMs, updateTaskCopy.manifestTimeout);
   } catch {
     // 正文传到一半断开、超时，或被网关换成网页：不是清单本身的问题
     return { manifest: null, error: updateTaskCopy.manifestUnreadable, canFallback: true };
   }
-  return manifestAttempt(parsed, feed, source);
+  return manifestAttempt(parsed, feed, githubManifest);
 }
 
-function manifestAttempt(parsed: unknown, feed: UpdateChannel, source: UpdateSource): ManifestAttempt {
+function githubManifest(version: AssetsVersion): UpdateManifest {
+  return manifestFromAssetsVersion(version, 'github');
+}
+
+/**
+ * 官网的清单：先从官网下载，失败时改用同一标签的 GitHub 发布附件。
+ * 不用产物仓库兜底：它只留最新一版，官网晚一步时旧文件已经不在了。
+ */
+function siteManifest(version: AssetsVersion): UpdateManifest {
+  const { tag, channel } = version;
+  const manifest =
+    tag === undefined
+      ? githubManifest(version)
+      : manifestFromAssetsVersion(version, 'github', (name) => releaseFileUrl(tag, name));
+  if (manifest.assets === undefined) return manifest;
+  const assets: NonNullable<UpdateManifest['assets']> = {};
+  for (const key of Object.keys(manifest.assets) as Array<keyof typeof assets>) {
+    const asset = manifest.assets[key];
+    if (asset?.name === undefined) continue;
+    assets[key] = { ...asset, siteUrl: assetsFileUrl('site', channel, asset.name) };
+  }
+  return { ...manifest, assets };
+}
+
+function manifestAttempt(
+  parsed: unknown,
+  feed: UpdateChannel,
+  toManifest: (version: AssetsVersion) => UpdateManifest,
+): ManifestAttempt {
   const result = parseAssetsVersion(parsed);
   if (!result.ok) return { manifest: null, error: updateTaskCopy.manifestInvalidDetail(result.error), canFallback: false };
   if (result.manifest.channel !== feed) {
@@ -226,40 +269,58 @@ function manifestAttempt(parsed: unknown, feed: UpdateChannel, source: UpdateSou
       canFallback: false,
     };
   }
-  return { manifest: manifestFromAssetsVersion(result.manifest, source), error: null, canFallback: false };
+  return { manifest: toManifest(result.manifest), error: null, canFallback: false };
 }
 
-/** 经镜像取已签名的清单；取不到、验签不过或渠道不符时返回 null，由调用方直连。 */
-async function queryMirroredVersion(
+/** 取已签名的清单并验签；取不到、验签不过或渠道不符都算失败。 */
+async function querySignedVersion(
+  url: string,
   feed: UpdateChannel,
-  { mirror, publicKeys }: MirrorOptions,
+  publicKeys: readonly string[],
   doFetch: typeof fetch,
-): Promise<UpdateManifest | null> {
-  const url = mirroredUrl(mirror, assetsSignedVersionUrl('github', feed));
-  if (url === null || publicKeys.length === 0) return null;
-  let error: string | null;
+  toManifest: (version: AssetsVersion) => UpdateManifest,
+  timeoutMs = SIGNED_TIMEOUT_MS,
+): Promise<{ manifest: UpdateManifest; error: null } | { manifest: null; error: string }> {
   try {
     const response = await withTimeout(
       doFetch(url, { headers: { accept: 'application/json' } }),
-      MIRROR_TIMEOUT_MS,
+      timeoutMs,
       updateTaskCopy.manifestTimeout,
     );
-    if (!response.ok) throw new Error(updateTaskCopy.httpStatus(response.status));
+    if (!response.ok) throw new Error(response.status === 404 ? updateTaskCopy.feedEmpty : updateTaskCopy.httpStatus(response.status));
     const envelope = await withTimeout(
       response.json() as Promise<unknown>,
-      MIRROR_TIMEOUT_MS,
+      timeoutMs,
       updateTaskCopy.manifestTimeout,
     );
     const opened = await openSignedManifest(envelope, publicKeys);
     if (!opened.ok) throw new Error(opened.error);
-    const attempt = manifestAttempt(opened.value, feed, 'github');
-    if (attempt.manifest !== null) return attempt.manifest;
-    error = attempt.error;
+    const attempt = manifestAttempt(opened.value, feed, toManifest);
+    if (attempt.manifest !== null) return { manifest: attempt.manifest, error: null };
+    throw new Error(attempt.error ?? updateTaskCopy.manifestInvalid);
   } catch (cause: unknown) {
-    error = errorMessage(cause);
+    return { manifest: null, error: errorMessage(cause) };
   }
-  logWarn('update', '镜像清单不可用，改为直连', { feed, error });
-  return null;
+}
+
+/** 经镜像取清单；不可用时返回 null，由调用方直连。 */
+async function queryMirroredVersion(
+  feed: UpdateChannel,
+  { mirror, publicKeys, confirm }: MirrorOptions,
+  doFetch: typeof fetch,
+): Promise<UpdateManifest | null> {
+  const url = mirroredUrl(mirror, assetsSignedVersionUrl('github', feed));
+  if (url === null || publicKeys.length === 0) return null;
+  const { manifest, error } = await querySignedVersion(
+    url,
+    feed,
+    publicKeys,
+    doFetch,
+    githubManifest,
+    confirm === true ? CONFIRM_TIMEOUT_MS : SIGNED_TIMEOUT_MS,
+  );
+  if (manifest === null) logWarn('update', '镜像清单不可用，改为直连', { feed, error });
+  return manifest;
 }
 
 /** 给 GitHub 上的产物补镜像地址；校验文件保持直连。 */
@@ -273,12 +334,6 @@ export function withMirrorUrls(manifest: UpdateManifest, mirror: string): Update
     assets[key] = mirrorUrl === null ? asset : { ...asset, mirrorUrl };
   }
   return { ...manifest, assets };
-}
-
-/** 旧 GitHub Releases 的 version.json 直连兜底；Gitee 不再提供这条链路。 */
-function versionJsonUrlOf(feed: UpdateChannel, source: UpdateSource): string | null {
-  if (source !== 'github') return null;
-  return UPDATE_FEEDS[feed] ?? null;
 }
 
 interface SourceAttempt {
@@ -296,11 +351,10 @@ export function manifestFromReleaseVersionJson(value: unknown, versionUrl: strin
   const v2 = parseAssetsVersion(value);
   if (v2.ok) {
     const tag = v2.manifest.tag;
-    const dir =
-      tag !== undefined && tag !== ''
-        ? `https://github.com/${OWNER}/${REPO}/releases/download/${encodeURIComponent(tag)}`
-        : versionUrl.slice(0, versionUrl.lastIndexOf('/'));
-    return manifestFromAssetsVersion(v2.manifest, 'github', (name) => `${dir}/${encodeURIComponent(name)}`);
+    const dir = versionUrl.slice(0, versionUrl.lastIndexOf('/'));
+    return manifestFromAssetsVersion(v2.manifest, 'github', (name) =>
+      tag !== undefined && tag !== '' ? releaseFileUrl(tag, name) : `${dir}/${encodeURIComponent(name)}`,
+    );
   }
   return isUpdateManifest(value) ? value : null;
 }
@@ -308,19 +362,18 @@ export function manifestFromReleaseVersionJson(value: unknown, versionUrl: strin
 /** 旧 GitHub Releases 兼容兜底：发布接口 → 同源 version.json。 */
 async function queryLegacyGitHub(
   feed: UpdateChannel,
-  source: UpdateSource,
   currentVersion: string,
   doFetch: typeof fetch,
 ): Promise<SourceAttempt> {
-  const base = emptyStatus(feed, currentVersion, source);
+  const base = emptyStatus(feed, currentVersion, 'github');
   let networkError: string | null = null;
   try {
     const response = await withTimeout(
-      doFetch(releaseApiUrl(source, feed), { headers: { accept: GITHUB_API_ACCEPT } }),
+      doFetch(releaseApiUrl(feed), { headers: { accept: GITHUB_API_ACCEPT } }),
       15_000,
       updateTaskCopy.releaseTimeout,
     );
-    if (!response.ok) return { status: null, error: describeApiStatus(source, response.status) };
+    if (!response.ok) return { status: null, error: describeApiStatus(response.status) };
     const parsed: unknown = await withTimeout(
       response.json() as Promise<unknown>,
       15_000,
@@ -344,8 +397,8 @@ async function queryLegacyGitHub(
     networkError = errorMessage(cause);
   }
 
-  const fallbackUrl = versionJsonUrlOf(feed, source);
-  if (fallbackUrl === null) return { status: null, error: networkError };
+  const fallbackUrl = UPDATE_FEEDS[feed];
+  if (fallbackUrl === undefined) return { status: null, error: networkError };
   try {
     const response = await withTimeout(
       doFetch(fallbackUrl, { headers: { accept: 'application/json' } }),
@@ -365,7 +418,7 @@ async function queryLegacyGitHub(
   }
 }
 
-/** 只查一个源：assets 的 version.json 优先；GitHub 在它不可达时退回旧 Releases。跨源回退由 `checkForUpdate` 负责。 */
+/** 只查一个源；跨源回退由 `checkForUpdate` 负责。 */
 async function querySource(
   feed: UpdateChannel,
   source: UpdateSource,
@@ -374,33 +427,25 @@ async function querySource(
   mirrorOptions: MirrorOptions,
 ): Promise<SourceAttempt> {
   const base = emptyStatus(feed, currentVersion, source);
-  if (source === 'github') {
-    const mirrored = await queryMirroredVersion(feed, mirrorOptions, doFetch);
-    // 镜像可能停在旧清单上：只有它给出更新时才采用，否则再直连确认
-    if (mirrored !== null && compareBuilds(mirrored.version, currentVersion) > 0) {
-      return { status: { ...manifestStatus(base, mirrored, currentVersion), mirrored: true }, error: null };
-    }
-    if (mirrored === null) return queryDirect(feed, source, currentVersion, doFetch);
-    const direct = await queryAssetsVersion(feed, source, doFetch);
-    if (direct.manifest !== null) return { status: manifestStatus(base, direct.manifest, currentVersion), error: null };
+  if (source === 'site') {
+    const url = assetsSignedVersionUrl('site', feed);
+    const { manifest, error } = await querySignedVersion(url, feed, mirrorOptions.publicKeys, doFetch, siteManifest);
+    return manifest === null
+      ? { status: null, error }
+      : { status: manifestStatus(base, manifest, currentVersion), error: null };
+  }
+  const mirrored = await queryMirroredVersion(feed, mirrorOptions, doFetch);
+  // 镜像可能停在旧清单上：只有它给出更新时才采用，否则再直连确认
+  if (mirrored !== null && compareBuilds(mirrored.version, currentVersion) > 0) {
     return { status: { ...manifestStatus(base, mirrored, currentVersion), mirrored: true }, error: null };
   }
-  return queryDirect(feed, source, currentVersion, doFetch);
-}
-
-async function queryDirect(
-  feed: UpdateChannel,
-  source: UpdateSource,
-  currentVersion: string,
-  doFetch: typeof fetch,
-): Promise<SourceAttempt> {
-  const base = emptyStatus(feed, currentVersion, source);
-  const attempt = await queryAssetsVersion(feed, source, doFetch);
-  if (attempt.manifest !== null) {
-    return { status: manifestStatus(base, attempt.manifest, currentVersion), error: null };
+  const direct = await queryAssetsVersion(feed, doFetch, mirrorOptions.confirm === true ? CONFIRM_TIMEOUT_MS : DIRECT_TIMEOUT_MS);
+  if (direct.manifest !== null) return { status: manifestStatus(base, direct.manifest, currentVersion), error: null };
+  if (mirrored !== null) {
+    return { status: { ...manifestStatus(base, mirrored, currentVersion), mirrored: true }, error: null };
   }
-  if (source !== 'github' || !attempt.canFallback) return { status: null, error: attempt.error };
-  return queryLegacyGitHub(feed, source, currentVersion, doFetch);
+  if (!direct.canFallback || mirrorOptions.confirm === true) return { status: null, error: direct.error };
+  return queryLegacyGitHub(feed, currentVersion, doFetch);
 }
 
 /** 同一源上比较 beta 与 release 两个渠道，取版本更高的一份（beta 用户也要能升到更新的正式版）。 */
@@ -425,10 +470,14 @@ async function queryBestForFeed(
   doFetch: typeof fetch,
   mirrorOptions: MirrorOptions,
 ): Promise<SourceAttempt> {
-  const primary = await querySource(feed, source, currentVersion, doFetch, mirrorOptions);
-  if (feed !== 'beta') return primary;
-  const stable = await querySource('release', source, currentVersion, doFetch, mirrorOptions);
-  return bestAttempt(primary, stable);
+  const query = (channel: UpdateChannel): Promise<SourceAttempt> =>
+    querySource(channel, source, currentVersion, doFetch, mirrorOptions);
+  if (feed !== 'beta') return query(feed);
+  if (mirrorOptions.confirm === true) {
+    const [beta, release] = await Promise.all([query('beta'), query('release')]);
+    return bestAttempt(beta, release);
+  }
+  return bestAttempt(await query('beta'), await query('release'));
 }
 
 /** 两个源都失败时把两边原因都交出去，用户能看出是哪一侧不可用。 */
@@ -447,12 +496,12 @@ function summarizeFailure(
 }
 
 /**
- * 检查更新：按选中的下载源查 assets 的 version.json，失败时（`fallback`）自动回退另一个源，并在结果里标明实际源。
+ * 检查更新：按选中的下载源查清单，失败时（`fallback`）自动回退另一个源，并在结果里标明实际源。
  * 跨渠道或降级的清单一律视为无更新（防串版）；两个源都失败时给出两侧原因。
  */
 export async function checkForUpdate(options: CheckUpdateOptions): Promise<UpdateStatus> {
   const feed = resolveFeed(options.channel, options.receiveBeta);
-  const requested = options.source ?? 'github';
+  const requested = sourceForFeed(options.source ?? 'github', feed);
   const base = emptyStatus(feed, options.currentVersion, requested);
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   if (typeof doFetch !== 'function') return { ...base, error: updateTaskCopy.offline };
@@ -465,12 +514,19 @@ export async function checkForUpdate(options: CheckUpdateOptions): Promise<Updat
     status.manifest === null ? status : { ...status, manifest: withMirrorUrls(status.manifest, mirror) };
 
   const first = await queryBestForFeed(feed, requested, options.currentVersion, doFetch, mirrorOptions);
+  // 官网在发版的最后一步才更新，也可能没推成：它说没有更新时，再向 GitHub 确认一次
+  if (requested === 'site' && first.status?.available === false && options.fallback === true) {
+    const confirmed = await queryBestForFeed(feed, 'github', options.currentVersion, doFetch, { ...mirrorOptions, confirm: true });
+    return finish(confirmed.status?.available === true ? confirmed.status : first.status);
+  }
   // 镜像说没有更新、直连又没能确认：可能是旧清单，允许时再问另一个源
   const unconfirmed = first.status !== null && first.status.mirrored === true && !first.status.available;
   if (first.status !== null && !(unconfirmed && options.fallback === true)) return finish(first.status);
   if (options.fallback !== true) return { ...base, error: first.error };
 
-  const other: UpdateSource = requested === 'github' ? 'gitee' : 'github';
+  // 开发版只有 GitHub 一个源
+  if (feed === 'dev') return first.status === null ? { ...base, error: first.error } : finish(first.status);
+  const other: UpdateSource = requested === 'github' ? 'site' : 'github';
   const second = await queryBestForFeed(feed, other, options.currentVersion, doFetch, mirrorOptions);
   if (first.status !== null && second.status?.available !== true) return finish(first.status);
   if (second.status !== null) return finish({ ...second.status, fallbackFrom: requested });

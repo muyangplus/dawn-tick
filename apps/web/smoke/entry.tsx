@@ -3159,7 +3159,8 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '首次运行弹出了新版本内容',
   );
 
-  // —— 双下载源：默认自动探测 Gitee / GitHub，手动切换后检查更新走选中的源（全程桩 fetch） ——
+  // —— 双下载源：冒烟构建是开发版，自动与手动选官网都只用 GitHub（全程桩 fetch）；
+  //    官网的取源、验签与换源在单测里（update-site.test.ts、download-source.test.ts） ——
   resetDownloadSourceCache();
   const realSourceFetch = globalThis.fetch;
   const sourceCalls: string[] = [];
@@ -3171,12 +3172,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const minor = Number.isFinite(parts[1]) ? parts[1]! : 0;
     return `${major}.${minor + 1}.0`;
   })();
-  const giteeVersionDev = 'https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/version.json';
-  const giteeVersionRelease = 'https://gitee.com/muyangplus/dawn-tick-assets/raw/release/version.json';
+  const requestedSite = (urls: readonly string[]): boolean => urls.some((url) => url.includes('muyangplus.top'));
   const githubVersionDev = 'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/version.json';
   const githubVersionRelease = 'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/release/version.json';
-  const giteePortableDev =
-    `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-windows-x64-portable.zip`;
   const githubPortableDev =
     `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-windows-x64-portable.zip`;
   const versionJson = (channel: string, version: string): Record<string, unknown> => {
@@ -3207,11 +3205,9 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     value: (input: unknown): Promise<Response> => {
       const url = String(input);
       sourceCalls.push(url);
-      if (url === giteeVersionRelease) return Promise.resolve(presetJsonResponse(versionJson('release', newerVersion)));
-      if (url === giteeVersionDev) return Promise.resolve(presetJsonResponse(versionJson('dev', newerVersion)));
       if (url === githubVersionRelease) return Promise.resolve(presetJsonResponse(versionJson('release', newerVersion)));
       if (url === githubVersionDev) return Promise.resolve(presetJsonResponse(versionJson('dev', newerVersion)));
-      if (url === giteePortableDev || url === githubPortableDev) return Promise.resolve(assetChunkResponse());
+      if (url === githubPortableDev) return Promise.resolve(assetChunkResponse());
       return Promise.resolve(presetJsonResponse({}, false, 404));
     },
   });
@@ -3223,7 +3219,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       (view.container.querySelector('[data-role="download-source-result"]')?.textContent ?? '').trim();
     const sourceSelect = view.container.querySelector<HTMLElement>('[aria-label="下载源"]');
     check(
-      '更新卡带下载源选择（自动检测 / 国内 Gitee / 国际 GitHub）',
+      '更新卡带下载源选择（自动检测 / 国内官网 / 国际 GitHub）',
       sourceSelect !== null && (sourceSelect.textContent ?? '').includes('自动检测'),
       sourceSelect?.textContent?.trim() ?? '(无)',
     );
@@ -3234,64 +3230,63 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       60,
     );
     check(
-      '自动检测并发探测两个源并显示各自耗时',
-      detected && sourceResultLine().includes('Gitee（') && sourceResultLine().includes('GitHub（'),
+      '开发版自动检测只探测 GitHub 并显示耗时',
+      detected && sourceResultLine().includes('GitHub（') && !sourceResultLine().includes('官网') && !requestedSite(sourceCalls),
       sourceResultLine(),
     );
 
-    // 手动切到 Gitee：检查更新只请求 gitee.com 的发布接口
+    // 手动切到官网：开发版仍从 GitHub 检查更新
     if (sourceSelect instanceof window.HTMLElement) sourceSelect.click();
     await flush(8);
-    const giteeOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
-      (item.textContent ?? '').includes('国内（Gitee）'),
+    const siteOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+      (item.textContent ?? '').includes('国内（官网）'),
     );
-    giteeOption?.click();
+    siteOption?.click();
     await flush(12);
     check(
-      '手动切到国内 Gitee 后状态行改为「手动」',
-      sourceResultLine().includes('手动：Gitee'),
-      sourceResultLine(),
+      '开发版手动选官网后保存选择，状态行标明实际用 GitHub',
+      (sourceSelect?.textContent ?? '').includes('国内（官网）') && sourceResultLine().includes('手动：GitHub'),
+      `${sourceSelect?.textContent?.trim() ?? '(无)'} / ${sourceResultLine()}`,
     );
     sourceCalls.length = 0;
     const checkButton = view.container.querySelector<HTMLElement>('button[aria-label="检查更新"]');
     if (checkButton instanceof window.HTMLElement) checkButton.click();
-    await waitFor(() => sourceCalls.includes(giteeVersionDev), 40);
+    await waitFor(() => sourceCalls.includes(githubVersionDev), 40);
     await flush(6);
-    const giteeCheckCalls = [...sourceCalls];
+    const siteCheckCalls = [...sourceCalls];
     check(
-      '手动选 Gitee 后检查更新读 gitee.com/muyangplus/dawn-tick-assets/raw/dev/version.json，不请求 GitHub',
-      giteeCheckCalls.includes(giteeVersionDev) &&
-        !giteeCheckCalls.some((url) => url.includes('api.github.com') || url.includes('raw.githubusercontent.com')),
-      giteeCheckCalls.join(' / ') || '(无请求)',
+      '开发版手动选官网后检查更新读 GitHub 的 dev 清单，不请求官网',
+      siteCheckCalls.includes(githubVersionDev) && !requestedSite(siteCheckCalls),
+      siteCheckCalls.join(' / ') || '(无请求)',
     );
-    const giteeDialog = document.querySelector<HTMLElement>('[data-role="update-dialog"]');
+    const siteDialog = document.querySelector<HTMLElement>('[data-role="update-dialog"]');
     check(
-      '更新弹窗显示下载源 Gitee',
-      giteeDialog !== null && (giteeDialog.textContent ?? '').includes('下载源 Gitee'),
-      (giteeDialog?.textContent ?? '').slice(0, 60),
+      '更新弹窗显示实际的下载源 GitHub',
+      siteDialog !== null && (siteDialog.textContent ?? '').includes('下载源 GitHub'),
+      (siteDialog?.textContent ?? '').slice(0, 60),
     );
     // 下载 URL 指向同源 raw 文件：清单只有文件名，绝对地址由 assets 仓库分支拼出
-    const giteeStatus = await checkForUpdate({
+    const devStatus = await checkForUpdate({
       channel: 'dev',
       receiveBeta: false,
       currentVersion: '0.0.1',
-      source: 'gitee',
+      source: 'site',
     });
     check(
-      'Gitee 清单的下载 URL 与校验文件都指向同源 assets raw',
-      giteeStatus.manifest?.assets?.windows?.url ===
-        `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-windows-x64-setup.exe` &&
-        giteeStatus.manifest?.checksumsUrl ===
-          'https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/SHA256SUMS.txt',
-      `${giteeStatus.manifest?.assets?.windows?.url ?? '(无)'} / ${giteeStatus.manifest?.checksumsUrl ?? '(无)'}`,
+      '开发版清单的下载 URL 与校验文件都指向 GitHub 的 assets raw',
+      devStatus.manifest?.assets?.windows?.url ===
+        `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-windows-x64-setup.exe` &&
+        devStatus.manifest?.checksumsUrl ===
+          'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/SHA256SUMS.txt',
+      `${devStatus.manifest?.assets?.windows?.url ?? '(无)'} / ${devStatus.manifest?.checksumsUrl ?? '(无)'}`,
     );
-    const defaultAndroidPlan = planUpdateDownload(giteeStatus.manifest, 'android');
+    const defaultAndroidPlan = planUpdateDownload(devStatus.manifest, 'android');
     check(
       '非 Android / 探测不出 ABI 时按 arm64 选 -android-arm64-v8a.apk',
       preferredAndroidAbi() === 'arm64-v8a' &&
         defaultAndroidPlan.kind === 'download' &&
         defaultAndroidPlan.target.url ===
-          `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-android-arm64-v8a.apk` &&
+          `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-android-arm64-v8a.apk` &&
         defaultAndroidPlan.target.assetName === `DawnTick-${newerVersion}-dev-android-arm64-v8a.apk`,
       defaultAndroidPlan.kind === 'download' ? defaultAndroidPlan.target.url : '(无 Android 包)',
     );
@@ -3302,14 +3297,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         channel: 'dev',
         receiveBeta: false,
         currentVersion: '0.0.1',
-        source: 'gitee',
+        source: 'site',
       });
       const v7Plan = planUpdateDownload(v7Status.manifest, 'android');
       check(
         'armeabi-v7a 设备选 android32：下载 URL 与包名都指向 -android-armeabi-v7a.apk',
         v7Plan.kind === 'download' &&
           v7Plan.target.url ===
-            `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk` &&
+            `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk` &&
           v7Plan.target.assetName === `DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk`,
         v7Plan.kind === 'download' ? v7Plan.target.url : '(无 Android 包)',
       );
@@ -3335,15 +3330,15 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await flush(6);
     const githubCheckCalls = [...sourceCalls];
     check(
-      '手动选 GitHub 后检查更新读 raw.githubusercontent.com 的 assets 分支，不请求 Gitee',
-      githubCheckCalls.includes(githubVersionDev) && !githubCheckCalls.some((url) => url.includes('gitee.com')),
+      '手动选 GitHub 后检查更新读 raw.githubusercontent.com 的 assets 分支，不请求官网',
+      githubCheckCalls.includes(githubVersionDev) && !requestedSite(githubCheckCalls),
       githubCheckCalls.join(' / ') || '(无请求)',
     );
     closeUpdatePrompt();
     dismissUpdateTask();
     await flush(8);
 
-    // 重新检测：强制重新探测两个源并回到自动选择（探测读当前渠道 dev 分支的 version.json + 便携包）
+    // 重新检测：强制重新探测并回到自动选择（探测读当前渠道 dev 分支的 version.json + 便携包）
     if (sourceSelect instanceof window.HTMLElement) sourceSelect.click();
     await flush(8);
     const autoOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
@@ -3357,19 +3352,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     redetect?.click();
     await waitFor(
       () =>
-        sourceCalls.includes(giteeVersionDev) &&
         sourceCalls.includes(githubVersionDev) &&
-        sourceCalls.includes(giteePortableDev) &&
         sourceCalls.includes(githubPortableDev),
       40,
     );
     check(
-      '「重新检测」探测两个源的当前渠道 version.json 与真实便携包，并显示自动选择结果',
+      '「重新检测」探测 GitHub 的当前渠道 version.json 与真实便携包，不请求官网，并显示自动选择结果',
       sourceResultLine().includes('自动：') &&
-        sourceCalls.includes(giteeVersionDev) &&
         sourceCalls.includes(githubVersionDev) &&
-        sourceCalls.includes(giteePortableDev) &&
-        sourceCalls.includes(githubPortableDev),
+        sourceCalls.includes(githubPortableDev) &&
+        !requestedSite(sourceCalls),
       `${sourceResultLine()} / ${sourceCalls.join(' / ') || '(无请求)'}`,
     );
   } finally {
@@ -4563,7 +4555,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     available: true,
     error: null,
     feed: 'release',
-    source: 'gitee',
+    source: 'site',
     fallbackFrom: 'github',
     current: appVersion(),
     latest: '0.5.3',
@@ -4573,7 +4565,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     platform: 'windows',
     installKind: 'installed',
     host: slowUpdateHost,
-    source: 'gitee',
+    source: 'site',
   });
   requestUpdatePrompt(backgroundPrompt);
   await flush(2);
@@ -4604,7 +4596,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     backgroundDetail || backgroundTask?.textContent?.trim() || '(无)',
   );
   const backgroundSource = backgroundTask?.querySelector('[data-role="update-task-source"]')?.textContent ?? '';
-  check('后台任务显示下载来源（Gitee）', backgroundSource.includes('来源 Gitee'), backgroundSource || '(无)');
+  check('后台任务显示下载来源（官网）', backgroundSource.includes('来源 官网'), backgroundSource || '(无)');
   (releaseSlowChunk as (() => void) | null)?.();
   await flush(8);
   check(

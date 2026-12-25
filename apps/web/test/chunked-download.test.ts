@@ -221,7 +221,7 @@ test('单片重试后成功：只重试失败的那一片，退避 300ms / 900ms
   assert.equal(attempts.get('bytes=262144-524287'), 2);
 });
 
-test('重试耗尽：三次都失败后整体报错，其它片已经跑完', async () => {
+test('重试耗尽：三次都失败后整体报错', async () => {
   const total = MIN_CHUNK_BYTES * 3;
   const full = bytesOf(total);
   const attempts = new Map<string, number>();
@@ -247,7 +247,7 @@ test('重试耗尽：三次都失败后整体报错，其它片已经跑完', as
   );
   assert.deepEqual(waits, [...CHUNK_RETRY_DELAYS_MS], '重试 2 次，退避 300/900');
   assert.equal(attempts.get('bytes=262144-524287'), 3, '首试 + 重试 2 次');
-  assert.equal(attempts.size, 3, '其它片照常请求');
+  assert.equal(attempts.size, 3, '重试期间其它片照常请求');
 });
 
 test('服务器不支持 Range（返回 200）：回退单流，进度不丢', async () => {
@@ -335,6 +335,60 @@ test('取消：分片下载抛出 DownloadCancelledError，不再继续请求', 
   controller.abort();
   await assert.rejects(pending, (error: unknown) => error instanceof DownloadCancelledError);
   assert.equal(requests.length, 1, '取消后不再发新请求');
+});
+
+test('assumeRange：所有分片一起开始，一片失败时中止其余分片并抛出原始原因', async () => {
+  const total = MIN_CHUNK_BYTES * 4;
+  const ranges: string[] = [];
+  const waits: number[] = [];
+  let aborted = 0;
+  let fail = (_cause: Error): void => {};
+  const pending = downloadChunked({
+    url: 'https://example.com/pkg.exe',
+    totalBytes: total,
+    assumeRange: true,
+    retryDelaysMs: [],
+    fetchImpl: (_url, init) => {
+      ranges.push(rangeHeaders(init) ?? 'none');
+      const last = ranges.length === 4;
+      return new Promise<Response>((_resolve, reject) => {
+        if (last) fail = reject;
+        else {
+          init?.signal?.addEventListener('abort', () => {
+            aborted += 1;
+            reject(new Error('aborted'));
+          }, { once: true });
+        }
+      });
+    },
+    wait: async (ms) => {
+      waits.push(ms);
+    },
+  });
+  await settle();
+  assert.equal(ranges.length, 4, '没有任何响应时 4 片都已发出');
+  fail(new Error('connection reset'));
+  await assert.rejects(pending, /connection reset/);
+  assert.equal(aborted, 3);
+  assert.equal(ranges.length, 4, '不重试');
+  assert.deepEqual(waits, []);
+});
+
+test('assumeRange：服务器其实不支持 Range 时改单流', async () => {
+  const full = bytesOf(MIN_CHUNK_BYTES * 4);
+  const requests: Array<string | null> = [];
+  const bytes = await downloadChunked({
+    url: 'https://example.com/pkg.exe',
+    totalBytes: full.length,
+    assumeRange: true,
+    fetchImpl: async (_url, init) => {
+      requests.push(rangeHeaders(init));
+      return responseOf(full, 200);
+    },
+  });
+  assert.deepEqual(bytes, full);
+  assert.equal(requests.at(-1), null);
+  assert.equal(requests.filter((range) => range === null).length, 1);
 });
 
 /** 让已排队的 Promise 回调跑完；setImmediate 不受模拟定时器影响。 */

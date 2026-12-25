@@ -19,7 +19,7 @@ const DIRECT = assetsVersionUrl('github', 'release');
 const DIRECT_BETA = assetsVersionUrl('github', 'beta');
 const MIRRORED = `${MIRROR}/${assetsSignedVersionUrl('github', 'release')}`;
 const MIRRORED_BETA = `${MIRROR}/${assetsSignedVersionUrl('github', 'beta')}`;
-const GITEE = assetsVersionUrl('gitee', 'release');
+const SITE = assetsSignedVersionUrl('site', 'release');
 
 const key = createSigningKey();
 const other = createSigningKey();
@@ -76,7 +76,7 @@ test('镜像地址只作用于 GitHub 的 raw 与网页下载地址', () => {
   assert.equal(mirroredUrl(MIRROR, DIRECT), `${MIRROR}/${DIRECT}`);
   assert.equal(mirroredUrl(MIRROR, 'https://github.com/o/r/releases/download/v1/a.exe'), `${MIRROR}/https://github.com/o/r/releases/download/v1/a.exe`);
   assert.equal(mirroredUrl(MIRROR, UPDATE_API_FEEDS.release), null);
-  assert.equal(mirroredUrl(MIRROR, GITEE), null);
+  assert.equal(mirroredUrl(MIRROR, SITE), null);
   assert.equal(mirroredUrl(MIRROR, 'https://github.com.example.com/a'), null);
   assert.equal(mirroredUrl('', DIRECT), null);
   assert.equal(mirroredUrl(undefined, DIRECT), null);
@@ -162,18 +162,18 @@ test('镜像清单不比当前新而直连失败时，按无更新处理', async
   assert.ok(calls.includes(DIRECT));
 });
 
-test('镜像停在旧清单且 GitHub 直连失败时，允许回退就再问 Gitee', async () => {
+test('镜像停在旧清单且 GitHub 直连失败时，允许回退就再问官网', async () => {
   const stale = { [MIRRORED]: () => json(key.sign(version('0.1.0'))) };
-  const newer = stub({ ...stale, [GITEE]: () => json(version('0.2.0')) });
+  const newer = stub({ ...stale, [SITE]: () => json(key.sign(version('0.2.0'))) });
   const found = await check(newer.fetchImpl, { fallback: true });
   assert.equal(found.available, true);
   assert.equal(found.latest, '0.2.0');
-  assert.equal(found.source, 'gitee');
+  assert.equal(found.source, 'site');
   assert.equal(found.fallbackFrom, 'github');
 
   const down = stub(stale);
   const none = await check(down.fetchImpl, { fallback: true });
-  assert.ok(down.calls.includes(GITEE));
+  assert.ok(down.calls.includes(SITE));
   assert.equal(none.available, false);
   assert.equal(none.error, null);
   assert.equal(none.source, 'github');
@@ -224,18 +224,20 @@ test('GitHub API 与发布附件里的清单不经过镜像，附件下载补镜
   assert.ok(status.manifest?.checksumsUrl?.startsWith('https://github.com/'));
 });
 
-test('Gitee 源不使用镜像，产物没有镜像地址', async () => {
-  const { fetchImpl, calls } = stub({ [GITEE]: () => json(version('0.2.0')) });
-  const status = await check(fetchImpl, { source: 'gitee' });
-  assert.deepEqual(calls, [GITEE]);
-  for (const asset of Object.values(status.manifest?.assets ?? {})) assert.equal('mirrorUrl' in asset, false);
+test('官网清单不经镜像，GitHub 备用地址带镜像', async () => {
+  const { fetchImpl, calls } = stub({ [SITE]: () => json(key.sign(version('0.2.0'))) });
+  const status = await check(fetchImpl, { source: 'site' });
+  assert.deepEqual(calls, [SITE]);
+  const windows = status.manifest?.assets?.windows;
+  assert.match(String(windows?.siteUrl), /^https:\/\/www\.muyangplus\.top\//);
+  assert.equal(windows?.mirrorUrl, `${MIRROR}/${windows?.url}`);
 });
 
-test('Gitee 失败回退 GitHub 时也先走镜像', async () => {
+test('官网失败回退 GitHub 时也先走镜像', async () => {
   const { fetchImpl, calls } = stub({ [MIRRORED]: () => json(key.sign(version('0.2.0'))) });
-  const status = await check(fetchImpl, { source: 'gitee', fallback: true });
-  assert.deepEqual(calls, [GITEE, MIRRORED]);
-  assert.equal(status.fallbackFrom, 'gitee');
+  const status = await check(fetchImpl, { source: 'site', fallback: true });
+  assert.deepEqual(calls, [SITE, MIRRORED]);
+  assert.equal(status.fallbackFrom, 'site');
   assert.equal(status.source, 'github');
   assert.equal(status.mirrored, true);
 });

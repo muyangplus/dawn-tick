@@ -2,18 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ASSETS_REPO,
+  DOWNLOAD_SOURCES,
   DOWNLOAD_SOURCE_LABEL,
-  MIRRORS,
+  GITHUB,
+  SITE_DOWNLOADS,
   assetsFileUrl,
+  assetsSignedVersionUrl,
   assetsVersionUrl,
-  latestVersionJsonUrl,
   presetContentsUrl,
   presetSnapshotUrl,
   presetVersionUrl,
   releaseApiUrl,
-  releasePageUrl,
+  releaseFileUrl,
   releasesApiUrl,
-  versionJsonAssetUrl,
+  sourceForFeed,
 } from '../src/lib/download-source.ts';
 import {
   describeProbe,
@@ -25,17 +27,19 @@ import {
 import {
   PROBE_ASSET_BYTES,
   PROBE_TIMEOUT_MS,
+  SITE_PROBE_BYTES,
   pickProbeFile,
   probeAssetChunk,
   probeSource,
 } from '../src/lib/download-probe.ts';
+import { createSigningKey } from './kit/signing.ts';
 
-const GITEE_VERSION_JSON = 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.6.5/version.json';
-const GITHUB_VERSION_JSON = latestVersionJsonUrl('github');
-const GITEE_VERSION = assetsVersionUrl('gitee', 'release');
+const key = createSigningKey();
+const PUBLIC_KEYS = [key.publicKey];
+const SITE_VERSION = assetsSignedVersionUrl('site', 'release');
 const GITHUB_VERSION = assetsVersionUrl('github', 'release');
 const PORTABLE = 'DawnTick-0.6.5-release-windows-x64-portable.zip';
-const GITEE_PORTABLE = assetsFileUrl('gitee', 'release', PORTABLE);
+const SITE_PORTABLE = assetsFileUrl('site', 'release', PORTABLE);
 const GITHUB_PORTABLE = assetsFileUrl('github', 'release', PORTABLE);
 
 function response(body: unknown, ok = true, status = 200): Response {
@@ -91,46 +95,48 @@ function stubFetch(options: StubOptions): { fetchImpl: typeof fetch; calls: stri
   return { fetchImpl: impl as unknown as typeof fetch, calls };
 }
 
-/** 两个源都返回 version.json v2 + 便携包（供需要「探测成功」的用例复用）。 */
+/** 两个源都能取到清单与便携包，官网的清单带签名。 */
 function healthyResponses(url: string): Response | 'throw' {
-  if (url === GITEE_VERSION || url === GITHUB_VERSION) return response(versionJson('release'));
-  if (url === GITEE_PORTABLE || url === GITHUB_PORTABLE) return streamResponse(512 * 1024);
+  if (url === SITE_VERSION) return response(key.sign(versionJson('release')));
+  if (url === GITHUB_VERSION) return response(versionJson('release'));
+  if (url === SITE_PORTABLE || url === GITHUB_PORTABLE) return streamResponse(512 * 1024);
   return response({}, false, 404);
 }
 
-test('镜像地址表：主仓库 / 预设仓库 / 独立 assets 仓库各就各位', () => {
-  assert.equal(MIRRORS.github.repo, 'muyangplus/dawn-tick');
-  assert.equal(MIRRORS.gitee.repo, 'muyangplus/dawn-tick');
-  assert.equal(MIRRORS.github.presets, 'muyangplus/dawn-tick-presets');
-  assert.equal(MIRRORS.gitee.presets, 'muyangplus/dawn-tick-presets');
-  assert.equal(MIRRORS.github.assets, ASSETS_REPO, '产物放独立 assets 仓库');
-  assert.equal(MIRRORS.gitee.assets, ASSETS_REPO);
+test('地址表：官网与 GitHub 的发布、预设地址', () => {
+  assert.deepEqual([...DOWNLOAD_SOURCES], ['site', 'github']);
+  assert.equal(SITE_DOWNLOADS, 'https://www.muyangplus.top/dl/dawn-tick');
+  assert.equal(GITHUB.repo, 'muyangplus/dawn-tick');
+  assert.equal(GITHUB.presets, 'muyangplus/dawn-tick-presets');
   assert.equal(ASSETS_REPO, 'muyangplus/dawn-tick-assets');
+  assert.equal(releasesApiUrl(), 'https://api.github.com/repos/muyangplus/dawn-tick/releases?per_page=30');
+  assert.equal(releaseApiUrl('dev'), 'https://api.github.com/repos/muyangplus/dawn-tick/releases/tags/dev-latest');
+  assert.equal(releaseApiUrl('release'), 'https://api.github.com/repos/muyangplus/dawn-tick/releases/latest');
+  assert.equal(releaseApiUrl('beta'), releasesApiUrl());
   assert.equal(
-    releasesApiUrl('github'),
-    'https://api.github.com/repos/muyangplus/dawn-tick/releases?per_page=30',
+    releaseFileUrl('v0.7.0-beta.1', 'a b.zip'),
+    'https://github.com/muyangplus/dawn-tick/releases/download/v0.7.0-beta.1/a%20b.zip',
   );
-  assert.equal(
-    releasesApiUrl('gitee'),
-    'https://gitee.com/api/v5/repos/muyangplus/dawn-tick/releases?per_page=30',
-  );
-  assert.equal(releaseApiUrl('github', 'dev'), 'https://api.github.com/repos/muyangplus/dawn-tick/releases/tags/dev-latest');
-  assert.equal(releaseApiUrl('gitee', 'dev'), 'https://gitee.com/api/v5/repos/muyangplus/dawn-tick/releases/tags/dev-latest');
-  assert.equal(releaseApiUrl('gitee', 'release'), 'https://gitee.com/api/v5/repos/muyangplus/dawn-tick/releases/latest');
-  assert.equal(releaseApiUrl('gitee', 'beta'), releasesApiUrl('gitee'));
-  assert.equal(releasePageUrl('gitee'), 'https://gitee.com/muyangplus/dawn-tick/releases');
-  assert.equal(GITHUB_VERSION_JSON, 'https://github.com/muyangplus/dawn-tick/releases/latest/download/version.json');
 
   assert.equal(presetVersionUrl('github'), 'https://raw.githubusercontent.com/muyangplus/dawn-tick-presets/main/version.json');
-  assert.equal(presetVersionUrl('gitee'), 'https://gitee.com/muyangplus/dawn-tick-presets/raw/main/version.json');
+  assert.equal(presetVersionUrl('site'), 'https://www.muyangplus.top/dl/dawn-tick/presets/version.json');
   assert.equal(
-    presetSnapshotUrl('gitee', '0.2.0'),
-    'https://gitee.com/muyangplus/dawn-tick-presets/raw/main/snapshot/presets-0.2.0.json',
+    presetSnapshotUrl('site', '0.2.0'),
+    'https://www.muyangplus.top/dl/dawn-tick/presets/snapshot/presets-0.2.0.json',
   );
   assert.equal(
-    presetContentsUrl('gitee', 'version.json'),
-    'https://gitee.com/api/v5/repos/muyangplus/dawn-tick-presets/contents/version.json',
+    presetContentsUrl('version.json'),
+    'https://api.github.com/repos/muyangplus/dawn-tick-presets/contents/version.json',
   );
+});
+
+test('sourceForFeed：开发版只有 GitHub，其余渠道按选择', () => {
+  assert.equal(sourceForFeed('site', 'dev'), 'github');
+  assert.equal(sourceForFeed('github', 'dev'), 'github');
+  for (const feed of ['beta', 'release'] as const) {
+    assert.equal(sourceForFeed('site', feed), 'site');
+    assert.equal(sourceForFeed('github', feed), 'github');
+  }
 });
 
 test('assets 地址拼接：渠道分支 + raw 基地址，文件名按 URL 编码', () => {
@@ -139,12 +145,12 @@ test('assets 地址拼接：渠道分支 + raw 基地址，文件名按 URL 编�
     'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/beta/version.json',
   );
   assert.equal(
-    assetsVersionUrl('gitee', 'release'),
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/release/version.json',
+    assetsSignedVersionUrl('site', 'release'),
+    'https://www.muyangplus.top/dl/dawn-tick/release/version.signed.json',
   );
   assert.equal(
-    assetsFileUrl('gitee', 'dev', 'DawnTick-0.6.6-dev-android.apk'),
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-0.6.6-dev-android.apk',
+    assetsFileUrl('site', 'beta', 'DawnTick-0.6.6-beta-android.apk'),
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-android.apk',
   );
   assert.equal(
     assetsFileUrl('github', 'release', 'SHA256SUMS.txt'),
@@ -157,69 +163,73 @@ test('assets 地址拼接：渠道分支 + raw 基地址，文件名按 URL 编�
   }
 });
 
-test('从旧发布资产里取 version.json 的下载地址（GitHub 兼容兜底），缺资产返回 null', () => {
-  assert.equal(versionJsonAssetUrl({ assets: [{ name: 'version.json', browser_download_url: GITEE_VERSION_JSON }] }), GITEE_VERSION_JSON);
-  assert.equal(versionJsonAssetUrl({ assets: [{ name: 'Version.JSON', browser_download_url: 'u' }] }), 'u');
-  assert.equal(versionJsonAssetUrl({ assets: [{ name: 'OTHER.txt', browser_download_url: 'u' }] }), null);
-  assert.equal(versionJsonAssetUrl({ assets: [] }), null);
-  assert.equal(versionJsonAssetUrl(null), null);
-  assert.equal(versionJsonAssetUrl({}), null);
+const isSite = (url: string): boolean => url.startsWith(`${SITE_DOWNLOADS}/`);
+
+test('自动检测：官网可用就用官网，比 GitHub 慢也一样', async () => {
+  resetDownloadSourceCache();
+  // 延迟差拉大，避免并行测试文件时定时器抖动影响「谁更快」
+  const stub = stubFetch({ delay: (url) => (isSite(url) ? 80 : 0), respond: healthyResponses });
+  const resolved = await resolveDownloadSource('auto', stub.fetchImpl, { publicKeys: PUBLIC_KEYS });
+  assert.equal(resolved.source, 'site');
+  assert.equal(resolved.reason, 'preferred');
+  assert.deepEqual(resolved.probes.map((probe) => [probe.source, probe.ok]), [['site', true], ['github', true]]);
+  const [site, github] = resolved.probes;
+  assert.ok(site!.latencyMs > github!.latencyMs, `官网 ${site!.latencyMs}ms / GitHub ${github!.latencyMs}ms`);
+  assert.equal(site!.kind, 'asset');
 });
 
-test('两边都可达时选完成耗时更低的源（Gitee 快、GitHub 快各验一次）', async () => {
+test('自动检测：GitHub 不可达时仍是官网', async () => {
   resetDownloadSourceCache();
-  const bothReachable = (giteeDelay: number, githubDelay: number): ReturnType<typeof stubFetch> =>
-    stubFetch({
-      delay: (url) => (url.startsWith('https://gitee.com/') ? giteeDelay : url.startsWith('https://raw.githubusercontent.com/') ? githubDelay : 0),
-      respond: healthyResponses,
-    });
-
-  // 延迟差拉大，避免并行测试文件时定时器抖动影响「谁更快」的判定
-  const giteeFast = bothReachable(10, 150);
-  const resolved = await resolveDownloadSource('auto', giteeFast.fetchImpl);
-  assert.equal(resolved.source, 'gitee');
-  assert.equal(resolved.reason, 'latency');
-  assert.equal(resolved.probes.length, 2);
-  assert.ok(giteeFast.calls.includes(GITEE_VERSION), '先读 Gitee 的 version.json');
-  assert.ok(giteeFast.calls.includes(GITEE_PORTABLE), '再用便携包 256KB 测速');
-  const gitee = resolved.probes.find((probe) => probe.source === 'gitee');
-  const github = resolved.probes.find((probe) => probe.source === 'github');
-  assert.equal(gitee?.ok, true);
-  assert.equal(gitee?.degraded, false);
-  assert.equal(gitee?.kind, 'asset');
-
-  const githubFast = bothReachable(150, 10);
-  const resolvedAgain = await resolveDownloadSource('auto', githubFast.fetchImpl, { fresh: true });
-  assert.equal(resolvedAgain.source, 'github');
-  assert.equal(resolvedAgain.reason, 'latency');
+  const stub = stubFetch({ respond: (url) => (isSite(url) ? healthyResponses(url) : 'throw') });
+  const resolved = await resolveDownloadSource('auto', stub.fetchImpl, { publicKeys: PUBLIC_KEYS });
+  assert.equal(resolved.source, 'site');
+  assert.equal(resolved.probes.find((probe) => probe.source === 'github')?.ok, false);
 });
 
-test('Gitee 不可达时选 GitHub；GitHub 不可达时选 Gitee', async () => {
-  resetDownloadSourceCache();
-  const giteeDown = stubFetch({
-    respond: (url) => {
-      if (url.startsWith('https://gitee.com/')) return 'throw';
-      return healthyResponses(url);
-    },
-  });
-  const withoutGitee = await resolveDownloadSource('auto', giteeDown.fetchImpl);
-  assert.equal(withoutGitee.source, 'github');
-  assert.equal(withoutGitee.reason, 'fallback');
-  assert.equal(withoutGitee.probes.find((probe) => probe.source === 'gitee')?.ok, false);
+test('自动检测：官网取不到清单、验签不过或下载不了时选 GitHub', async () => {
+  const other = createSigningKey();
+  const cases: Array<[name: string, respond: (url: string) => Response | 'throw' | 'hang']> = [
+    ['断网', () => 'throw'],
+    ['超时', () => 'hang'],
+    ['404', () => response({}, false, 404)],
+    ['429', () => response({}, false, 429)],
+    ['签名不符', (url) => (url === SITE_VERSION ? response(other.sign(versionJson('release'))) : healthyResponses(url))],
+    ['没有签名', (url) => (url === SITE_VERSION ? response(versionJson('release')) : healthyResponses(url))],
+    ['安装包 429', (url) => (url === SITE_PORTABLE ? response({}, false, 429) : healthyResponses(url))],
+  ];
+  for (const [name, respond] of cases) {
+    resetDownloadSourceCache();
+    const stub = stubFetch({ respond: (url) => (isSite(url) ? respond(url) : healthyResponses(url)) });
+    const resolved = await resolveDownloadSource('auto', stub.fetchImpl, { publicKeys: PUBLIC_KEYS, timeoutMs: 300 });
+    assert.equal(resolved.source, 'github', name);
+    assert.equal(resolved.reason, 'fallback', name);
+    const site = resolved.probes.find((probe) => probe.source === 'site');
+    assert.equal(site?.ok, false, name);
+    assert.equal(site?.degraded, false, name);
+    assert.equal(stub.calls.includes(assetsVersionUrl('site', 'release')), false, `${name}：不读没有签名的清单`);
+  }
+});
 
+test('开发版不请求官网：自动检测与手动选官网都用 GitHub', async () => {
   resetDownloadSourceCache();
-  const githubDown = stubFetch({
+  const devVersion = assetsVersionUrl('github', 'dev');
+  const stub = stubFetch({
     respond: (url) => {
-      if (url.startsWith('https://github.com/') || url.startsWith('https://raw.githubusercontent.com/') || url.startsWith('https://api.github.com/')) {
-        return 'throw';
-      }
-      return healthyResponses(url);
+      if (url === devVersion) return response(versionJson('dev'));
+      return url.endsWith('-portable.zip') ? streamResponse(512 * 1024) : response({}, false, 404);
     },
   });
-  const withoutGithub = await resolveDownloadSource('auto', githubDown.fetchImpl);
-  assert.equal(withoutGithub.source, 'gitee');
-  assert.equal(withoutGithub.reason, 'fallback');
-  assert.equal(withoutGithub.probes.find((probe) => probe.source === 'github')?.ok, false);
+  const auto = await resolveDownloadSource('auto', stub.fetchImpl, { feed: 'dev', publicKeys: PUBLIC_KEYS });
+  assert.equal(auto.source, 'github');
+  assert.deepEqual(auto.probes.map((probe) => probe.source), ['github']);
+  assert.ok(stub.calls.includes(devVersion));
+  assert.equal(stub.calls.some(isSite), false, stub.calls.join('\n'));
+
+  const manual = await resolveDownloadSource('site', stub.fetchImpl, { feed: 'dev' });
+  assert.equal(manual.source, 'github');
+  assert.equal(manual.preference, 'site');
+  assert.equal(describeSourceLine(manual), '手动：GitHub');
+  resetDownloadSourceCache();
 });
 
 test('两边都不可达时回退 GitHub', async () => {
@@ -248,41 +258,21 @@ test('探测超时按不可达处理，不会一直等', async () => {
   assert.ok(PROBE_TIMEOUT_MS >= 1000, '默认超时留够慢网络的时间');
 });
 
-test('Gitee 镜像未同步：version.json 404 后退化成仓库可达并标记 degraded', async () => {
-  resetDownloadSourceCache();
+test('GitHub 取不到清单时退化成仓库可达并标记 degraded，官网不退化', async () => {
+  const repoFile = 'https://raw.githubusercontent.com/muyangplus/dawn-tick/main/package.json';
   const stub = stubFetch({
-    respond: (url) => {
-      if (url === GITEE_VERSION) return response({ message: '404 Not Found' }, false, 404);
-      if (url === 'https://gitee.com/muyangplus/dawn-tick/raw/main/package.json') return response({ name: 'dawn-tick' });
-      return response({}, false, 404);
-    },
+    respond: (url) => (url === repoFile ? response({ name: 'dawn-tick' }) : response({}, false, 404)),
   });
-  const probe = await probeSource('gitee', stub.fetchImpl);
-  assert.equal(probe.ok, true);
-  assert.equal(probe.degraded, true);
-  assert.equal(probe.kind, 'reachability');
-  assert.equal(
-    stub.calls.includes('https://gitee.com/muyangplus/dawn-tick/raw/main/package.json'),
-    true,
-    '回退探测走主仓库 raw package.json',
-  );
-});
+  const github = await probeSource('github', stub.fetchImpl);
+  assert.equal(github.ok, true);
+  assert.equal(github.degraded, true);
+  assert.equal(github.kind, 'reachability');
+  assert.ok(stub.calls.includes(repoFile));
 
-test('Gitee 镜像未同步（降级）时自动选健康的 GitHub', async () => {
-  resetDownloadSourceCache();
-  // Gitee 镜像 404 但仓库可达（degraded）；GitHub 健康但更慢
-  const stub = stubFetch({
-    delay: (url) => (url.startsWith('https://gitee.com/') ? 5 : 80),
-    respond: (url) => {
-      if (url === GITEE_VERSION) return response({}, false, 404);
-      if (url === 'https://gitee.com/muyangplus/dawn-tick/raw/main/package.json') return response({ name: 'dawn-tick' });
-      return healthyResponses(url);
-    },
-  });
-  const resolved = await resolveDownloadSource('auto', stub.fetchImpl);
-  assert.equal(resolved.source, 'github', '降级源不能提供完整更新，回退健康的 GitHub');
-  assert.equal(resolved.probes.find((probe) => probe.source === 'gitee')?.degraded, true);
-  assert.equal(resolved.probes.find((probe) => probe.source === 'github')?.degraded, false);
+  stub.calls.length = 0;
+  const site = await probeSource('site', stub.fetchImpl, { publicKeys: PUBLIC_KEYS });
+  assert.equal(site.ok, false);
+  assert.deepEqual(stub.calls, [SITE_VERSION]);
 });
 
 test('自动探测结果按会话缓存 10 分钟，fresh 强制刷新', async () => {
@@ -313,10 +303,10 @@ test('自动探测结果按会话缓存 10 分钟，fresh 强制刷新', async (
 test('手动指定优先于探测：不发明细请求', async () => {
   resetDownloadSourceCache();
   const never = stubFetch({ respond: () => 'throw' });
-  const gitee = await resolveDownloadSource('gitee', never.fetchImpl);
-  assert.equal(gitee.source, 'gitee');
-  assert.equal(gitee.reason, 'manual');
-  assert.deepEqual(gitee.probes, []);
+  const site = await resolveDownloadSource('site', never.fetchImpl);
+  assert.equal(site.source, 'site');
+  assert.equal(site.reason, 'manual');
+  assert.deepEqual(site.probes, []);
   assert.equal(never.calls.length, 0);
 
   const github = await resolveDownloadSource('github', never.fetchImpl);
@@ -324,39 +314,36 @@ test('手动指定优先于探测：不发明细请求', async () => {
   assert.equal(never.calls.length, 0);
 });
 
-test('状态行文案：自动列出两个源的耗时，降级源给出回退说明', () => {
+test('状态行文案：自动列出两个源的耗时，没取到清单时给出说明', () => {
   const probes = [
-    { source: 'gitee' as const, ok: true, latencyMs: 120, degraded: false, error: null, url: 'x', kind: 'asset' as const, bytes: PROBE_ASSET_BYTES },
-    { source: 'github' as const, ok: true, latencyMs: 480, degraded: false, error: null, url: 'y', kind: 'asset' as const, bytes: PROBE_ASSET_BYTES },
+    { source: 'site' as const, ok: true, latencyMs: 480, degraded: false, error: null, url: 'x', kind: 'asset' as const, bytes: SITE_PROBE_BYTES },
+    { source: 'github' as const, ok: true, latencyMs: 120, degraded: false, error: null, url: 'y', kind: 'asset' as const, bytes: PROBE_ASSET_BYTES },
   ];
   assert.equal(
-    describeSourceLine({ preference: 'auto', source: 'gitee', reason: 'latency', probes, cached: false }),
-    '自动：Gitee（120ms / 256KB） · GitHub（480ms / 256KB）',
+    describeSourceLine({ preference: 'auto', source: 'site', reason: 'preferred', probes, cached: false }),
+    '自动：官网（480ms / 32KB） · GitHub（120ms / 256KB）',
   );
-  assert.equal(describeProbe(probes[1]!), 'GitHub（480ms / 256KB）');
+  assert.equal(describeProbe(probes[1]!), 'GitHub（120ms / 256KB）');
   assert.equal(
     describeSourceLine({
       preference: 'auto',
-      source: 'gitee',
+      source: 'github',
       reason: 'fallback',
       probes: [
-        { source: 'gitee', ok: true, latencyMs: 90, degraded: true, error: null, url: 'x' },
-        { source: 'github', ok: false, latencyMs: 2500, degraded: false, error: '探测超时', url: 'y' },
+        { source: 'site', ok: false, latencyMs: 2500, degraded: false, error: '探测超时', url: 'x' },
+        { source: 'github', ok: true, latencyMs: 90, degraded: true, error: null, url: 'y' },
       ],
       cached: false,
     }),
-    '自动：Gitee（90ms，镜像未同步） · GitHub（不可用）。该源镜像未同步，下载时自动回退另一个源',
+    '自动：GitHub（90ms，未取到清单） · 官网（不可用）。没有取到更新清单，检查更新时再试',
   );
+  assert.equal(describeSourceLine(manualResolution('github', [])), '手动：GitHub');
   assert.equal(
-    describeSourceLine(manualResolution('github', [])),
-    '手动：GitHub',
-  );
-  assert.equal(
-    describeSourceLine(manualResolution('gitee', [probes[0]!])),
-    '手动：Gitee（探测：Gitee（120ms / 256KB））',
+    describeSourceLine(manualResolution('site', [probes[0]!])),
+    '手动：官网（探测：官网（480ms / 32KB））',
   );
   assert.equal(describeSourceLine(null), '正在探测下载源…');
-  assert.equal(DOWNLOAD_SOURCE_LABEL.gitee, 'Gitee');
+  assert.equal(DOWNLOAD_SOURCE_LABEL.site, '官网');
 });
 
 // —— 256KB 资产分块探测（version.json 太小，改用真实便携包） ——
@@ -413,15 +400,17 @@ test('probeAssetChunk：请求超时给出可读原因', async () => {
   assert.equal(result.error, '探测超时');
 });
 
-test('probeSource：读 version.json 后用便携包 256KB 分块探测并标记 asset', async () => {
-  resetDownloadSourceCache();
+test('probeSource：官网读已签名清单后只取 32KB，GitHub 取 256KB', async () => {
   const stub = stubFetch({ respond: healthyResponses });
-  const probe = await probeSource('gitee', stub.fetchImpl, { timeoutMs: 2000 });
-  assert.equal(probe.ok, true);
-  assert.equal(probe.degraded, false);
-  assert.equal(probe.kind, 'asset');
-  assert.equal(probe.bytes, 256 * 1024);
-  assert.deepEqual(stub.calls.slice(0, 2), [GITEE_VERSION, GITEE_PORTABLE], '先清单、再真实资产');
+  const site = await probeSource('site', stub.fetchImpl, { publicKeys: PUBLIC_KEYS });
+  assert.equal(site.ok, true);
+  assert.equal(site.kind, 'asset');
+  assert.equal(site.bytes, SITE_PROBE_BYTES);
+  assert.equal(SITE_PROBE_BYTES, 32 * 1024);
+  assert.deepEqual(stub.calls, [SITE_VERSION, SITE_PORTABLE], '先清单、再真实资产');
+
+  const github = await probeSource('github', stub.fetchImpl);
+  assert.equal(github.bytes, 256 * 1024);
 });
 
 // —— GitHub 镜像：直连与镜像并发探测 ——
@@ -480,9 +469,9 @@ test('直连不可达而镜像可用时，GitHub 仍可用', async () => {
   assert.equal(probe.mirrored, true);
 });
 
-test('Gitee 或镜像留空时不请求镜像', async () => {
+test('官网或镜像留空时不请求镜像', async () => {
   const stub = stubFetch({ respond: healthyResponses });
-  assert.equal((await probeSource('gitee', stub.fetchImpl, { mirror: MIRROR })).mirrored, undefined);
+  assert.equal((await probeSource('site', stub.fetchImpl, { mirror: MIRROR, publicKeys: PUBLIC_KEYS })).mirrored, undefined);
   assert.equal((await probeSource('github', stub.fetchImpl, { mirror: '' })).mirrored, undefined);
   assert.equal(stub.calls.some((url) => viaMirror(url) !== null), false);
 });

@@ -4,17 +4,14 @@ import {
   BUILTIN_PRESET_VERSION,
   checkPresetUpdate,
   fetchSnapshot,
+  presetFetchOptionsOf,
   resolvePresetSource,
   storeDownloadedSnapshot,
   type PresetSnapshot,
   type PresetSource,
 } from '../../preset-update.ts';
-import { CHANNEL } from '../../channel.ts';
-import { resolveFeed, resolveReceiveBeta } from '../../update.ts';
-import { DOWNLOAD_SOURCE_LABEL, MIRRORS, type DownloadSource } from '../../lib/download-source.ts';
-import { resolveDownloadSource } from '../../lib/download-selection.ts';
+import { DOWNLOAD_SOURCE_LABEL, GITHUB, type DownloadSource } from '../../lib/download-source.ts';
 import { fetchWithSignal } from '../../lib/abortable-fetch.ts';
-import { updateFetch } from '../../lib/update-fetch.ts';
 import { logInfo, logWarn } from '../../log.ts';
 import { canUseWidget } from '../../lib/capabilities.ts';
 import { readElevationStatus, requestElevation } from '../../autostart.ts';
@@ -41,12 +38,12 @@ interface DownloadedPreset {
   source: DownloadSource;
 }
 
-/** 预设来源对用户只说是仓库；具体取源（raw / API）只进日志。 */
+/** 具体取源（raw / API）只进日志。 */
 function presetSourceLabel(source: DownloadSource): string {
-  return copy.presetRepoSource(DOWNLOAD_SOURCE_LABEL[source]);
+  return DOWNLOAD_SOURCE_LABEL[source];
 }
 
-/** 未检查前的来源文案：自动检测还没结果时说明会探测两个源。 */
+/** 未检查前的来源文案：自动检测还没结果时说明先用哪个。 */
 function presetSourceHint(source: AppSettings['downloadSource']): string {
   return source === 'auto' ? copy.presetAutoSource : DOWNLOAD_SOURCE_LABEL[source];
 }
@@ -126,16 +123,7 @@ export function MaintenanceCard({ storage, settings, onPatch }: MaintenanceCardP
       cancellable: true,
       task: async (signal) => {
         const currentVersion = presetSource?.version ?? BUILTIN_PRESET_VERSION;
-        // 预设与更新共用同一个下载源：auto 按探测结果选，手动指定优先；跨源回退只在自动模式开启
-        const doFetch = fetchWithSignal(updateFetch(), signal);
-        const resolved =
-          typeof doFetch === 'function'
-            ? await resolveDownloadSource(settings.downloadSource, doFetch, {
-                feed: resolveFeed(CHANNEL, resolveReceiveBeta(settings.receiveBeta, CHANNEL)),
-              })
-            : null;
-        const source: DownloadSource = resolved?.source ?? 'github';
-        const fallback = settings.downloadSource === 'auto';
+        const { source, fallback } = presetFetchOptionsOf(settings);
         const status = await checkPresetUpdate({
           cachedVersion: currentVersion,
           source,
@@ -283,18 +271,10 @@ export function MaintenanceCard({ storage, settings, onPatch }: MaintenanceCardP
         <ExternalLink
           dataRole="preset-repo-link"
           className="text-primary-strong underline"
-          href={`${MIRRORS.github.site}/${MIRRORS.github.presets}`}
+          href={`${GITHUB.site}/${GITHUB.presets}`}
           ariaLabel={copy.presetRepoGithub}
         >
           GitHub
-        </ExternalLink>
-        <ExternalLink
-          dataRole="preset-repo-link-gitee"
-          className="text-primary-strong underline"
-          href={`${MIRRORS.gitee.site}/${MIRRORS.gitee.presets}`}
-          ariaLabel={copy.presetRepoGitee}
-        >
-          Gitee
         </ExternalLink>
         <StatusLine dataRole="preset-version">
           {copy.presetVersion(

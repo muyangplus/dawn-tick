@@ -29,7 +29,7 @@ afterEach(() => {
   setPresetOverride(null);
 });
 
-type Source = 'github' | 'gitee';
+type Source = 'github' | 'site';
 
 /** 预设源只有 raw 地址可用，其余 404；`remote` 为 null 时断网。 */
 function presetFetch(remote: { version: string; snapshot?: PresetSnapshot } | null, source: Source = 'github') {
@@ -53,7 +53,7 @@ function run(storage: Storage, fetchImpl: typeof fetch, patch: Partial<PresetAut
   return runPresetAutoUpdate({
     storage,
     settings: DEFAULT_SETTINGS,
-    resolveSource: async () => ({ source: 'github' }),
+    resolveSource: () => ({ source: 'github' }),
     fetchImpl,
     ...patch,
   });
@@ -123,21 +123,21 @@ test('快照哈希不符或正文非法：返回 failed，原缓存不变', asyn
 test('下载源由 resolveSource 决定，解析抛错按失败算', async () => {
   const storage = new MemoryStorage();
   const remote = { version: '1.1.0', snapshot: presetSnapshot('1.1.0', [HOLIDAYS_2028]) };
-  const { fetchImpl, calls } = presetFetch(remote, 'gitee');
+  const { fetchImpl, calls } = presetFetch(remote, 'site');
   const seen: string[] = [];
   const outcome = await run(storage, fetchImpl, {
-    settings: { ...DEFAULT_SETTINGS, downloadSource: 'gitee' },
-    resolveSource: async (settings) => {
+    settings: { ...DEFAULT_SETTINGS, downloadSource: 'site' },
+    resolveSource: (settings) => {
       seen.push(settings.downloadSource);
-      return { source: 'gitee' };
+      return { source: 'site' };
     },
   });
   assert.equal(outcome, 'current');
-  assert.deepEqual(seen, ['gitee']);
-  assert.ok(calls.length === 2 && calls.every((url) => url.startsWith('https://gitee.com/')), calls.join('\n'));
+  assert.deepEqual(seen, ['site']);
+  assert.ok(calls.length === 2 && calls.every((url) => url.startsWith('https://www.muyangplus.top/')), calls.join('\n'));
   assert.equal((await readCachedSnapshot(storage))?.version, '1.1.0');
 
-  const failing = async () => {
+  const failing = () => {
     throw new Error('探测失败');
   };
   assert.equal(await run(storage, fetchImpl, { resolveSource: failing }), 'failed');
@@ -145,9 +145,33 @@ test('下载源由 resolveSource 决定，解析抛错按失败算', async () =>
 
 test('首选源不可用且允许回退：改从另一个源下载', async () => {
   const storage = new MemoryStorage();
-  const { fetchImpl } = presetFetch({ version: '1.1.0', snapshot: presetSnapshot('1.1.0', [HOLIDAYS_2028]) }, 'gitee');
+  const { fetchImpl } = presetFetch({ version: '1.1.0', snapshot: presetSnapshot('1.1.0', [HOLIDAYS_2028]) }, 'site');
   assert.equal(await run(storage, fetchImpl), 'failed');
-  const resolveSource = async () => ({ source: 'github', fallback: true }) as const;
+  const resolveSource = () => ({ source: 'github', fallback: true }) as const;
   assert.equal(await run(storage, fetchImpl, { resolveSource }), 'current');
   assert.equal((await readCachedSnapshot(storage))?.version, '1.1.0');
+});
+
+test('按下载源设置选线路：默认先用官网并向 GitHub 确认，选 GitHub 时不访问官网', async () => {
+  const site = (url: string): boolean => url.startsWith('https://www.muyangplus.top/');
+  const remote = { version: '1.1.0', snapshot: presetSnapshot('1.1.0', [HOLIDAYS_2028]) };
+
+  const fromSite = presetFetch(remote, 'site');
+  const storage = new MemoryStorage();
+  assert.equal(await runPresetAutoUpdate({ storage, settings: DEFAULT_SETTINGS, fetchImpl: fromSite.fetchImpl }), 'current');
+  assert.equal((await readCachedSnapshot(storage))?.version, '1.1.0');
+  assert.ok(fromSite.calls.length === 2 && fromSite.calls.every(site), fromSite.calls.join('\n'));
+
+  fromSite.calls.length = 0;
+  assert.equal(await runPresetAutoUpdate({ storage, settings: DEFAULT_SETTINGS, fetchImpl: fromSite.fetchImpl }), 'current');
+  assert.deepEqual(fromSite.calls.map(site), [true, false], '官网没有新版时只多问一次 GitHub');
+
+  const fromGithub = presetFetch(remote);
+  const manual = await runPresetAutoUpdate({
+    storage: new MemoryStorage(),
+    settings: { ...DEFAULT_SETTINGS, downloadSource: 'github' },
+    fetchImpl: fromGithub.fetchImpl,
+  });
+  assert.equal(manual, 'current');
+  assert.equal(fromGithub.calls.some(site), false);
 });

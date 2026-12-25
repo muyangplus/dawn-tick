@@ -4,7 +4,7 @@ import { supportsNativeHttp } from './capabilities.ts';
  * 更新链路的 HTTP 出口：取源、探测与下载必须走同一个 fetch。
  *
  * 为什么不能直接用 WebView 的 fetch：
- * - Gitee 的 raw 地址不带 CORS 响应头，WebView 里会被浏览器拦掉；
+ * - GitHub 的发布附件不带 CORS 响应头，WebView 里会被浏览器拦掉；
  * - 桌面端 Tauri 自带 `plugin-http`，由 Rust 侧发请求，不受 CORS / 证书限制；
  * - Android 的 CapacitorHttp 已在 `capacitor.config.ts` 里全局接管 `fetch`，用全局即可；
  * - 纯浏览器没有原生出口，仍用全局（此时受 CORS 约束，属于平台限制）。
