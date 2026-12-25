@@ -42,7 +42,7 @@ test('默认设置的分组摘要与产品文案一致', () => {
   assert.deepEqual(summarize(), {
     semesters: '2026-2027 第一学期',
     reminders: '课前 20 分钟',
-    appearance: '青春活力 · 跟随系统',
+    appearance: '清爽学院 · 跟随系统',
     timetable: '5 天 · 隐藏周末',
     slots: '12 个节次',
     widget: '条形 · 浅色',
@@ -93,7 +93,7 @@ test('时间摘要写出按优先级排序', () => {
 test('调整提醒分钟数与浅色主题时摘要跟着改', () => {
   const next = summarize({ classReminderMinutes: 30, theme: 'light' });
   assert.equal(next.reminders, '课前 30 分钟');
-  assert.equal(next.appearance, '青春活力 · 浅色');
+  assert.equal(next.appearance, '清爽学院 · 浅色');
 });
 
 test('没有当前学期或节次时给出可读的空态摘要', () => {

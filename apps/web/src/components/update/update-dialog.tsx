@@ -89,7 +89,7 @@ export function UpdateDialog({ info, onClose }: UpdateDialogProps) {
   const ignored = isIgnoredVersion(latest, info?.ignoredVersion ?? null);
   const busy = starting || installing;
   /** 复制哪条链接：能确定下载目标就给安装包地址，否则退回发布页 */
-  const downloadUrl = plan.kind === 'download' ? plan.target.url : (webAssetUrl ?? RELEASES_URL);
+  const downloadUrl = plan.kind === 'download' ? (status?.source === 'site' ? (plan.target.siteUrl ?? plan.target.url) : plan.target.url) : (webAssetUrl ?? RELEASES_URL);
 
   async function copyDownloadLink(): Promise<void> {
     const copied = await copyText(downloadUrl);
@@ -281,7 +281,7 @@ export function UpdateDialog({ info, onClose }: UpdateDialogProps) {
         )}
         {plan.kind === 'unavailable' && (
           <p className="text-xs text-muted" data-role="update-unavailable">
-            {updateDialogCopy.unavailable(plan.reason)}
+            {plan.unsupported === true ? plan.reason : updateDialogCopy.unavailable(plan.reason)}
           </p>
         )}
         {view.statusText !== '' && (

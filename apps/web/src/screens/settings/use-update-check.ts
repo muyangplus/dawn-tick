@@ -1,22 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AppSettings } from '@dawn-tick/core';
-import { CHANNEL, CHANNEL_LABEL, appVersion } from '../../channel.ts';
+import { CHANNEL_LABEL } from '../../channel.ts';
 import { logInfo, logWarn } from '../../log.ts';
+import { appUpdateCopy } from '../../copy/app-update.ts';
 import { updateSettingsCopy } from '../../copy/update-settings.ts';
 import { updateTaskCopy } from '../../copy/update-task.ts';
 import { useAction } from '../../lib/action.ts';
 import { DOWNLOAD_SOURCE_LABEL } from '../../lib/download-source.ts';
-import {
-  describeSourceLine,
-  manualResolution,
-  resolveDownloadSource,
-  type DownloadSourceResolution,
-} from '../../lib/download-selection.ts';
-import { probeAllSources } from '../../lib/download-probe.ts';
+import type { DownloadLine } from '../../lib/download-lines.ts';
+import { errorMessage } from '../../lib/errors.ts';
+import { describeLineSpeeds, measureUpdateLines } from '../../lib/line-report.ts';
+import { checkWithSettings, downloadChoiceOf } from '../../lib/update-check.ts';
+import { updatePlatform } from '../../lib/update-install.ts';
 import { fetchWithSignal } from '../../lib/abortable-fetch.ts';
 import { updateFetch } from '../../lib/update-fetch.ts';
 import { isIgnoredVersion } from '../../lib/update-preferences.ts';
-import { checkForUpdate, releaseChannelOf, resolveFeed, resolveReceiveBeta, verifyHint } from '../../update.ts';
+import { releaseChannelOf, verifyHint } from '../../update.ts';
 import { currentIgnoredVersion, requestUpdatePrompt } from '../../components/update-prompt.ts';
 import { toast } from '../../components/ui/toaster.tsx';
 import type { StatusMessage } from '../../components/ui/status-line.tsx';
@@ -29,75 +28,46 @@ export interface UpdateCheckApi {
   /** 最近一次检查看到的正式版：设备页据此判断要不要给「回滚到正式版」 */
   latestStable: string | null;
   run: () => Promise<void>;
-  /** 下载源解析结果：null 表示还没解析（界面显示「正在探测」） */
-  downloadSource: DownloadSourceResolution | null;
-  /** 正在探测下载源 */
-  sourceBusy: boolean;
-  /** 下载源状态行：`自动：Gitee（120ms） · GitHub（480ms）` / `手动：GitHub` */
-  sourceLine: string;
-  /** 打开「更新」分组时调用：自动模式下探测一次（命中会话缓存则直接复用） */
-  ensureSource: () => Promise<void>;
-  /** 「重新检测」：强制重新探测两个源（手动模式只补探测结果，不改变选择） */
-  refreshSource: () => Promise<void>;
+  /** 正在测速 */
+  linesBusy: boolean;
+  /** 线路状态：`官网 480.0 KB/s · GitHub 不可用`，没测过时说明下载前自动测 */
+  linesText: string;
+  /** 「测速」：对当前设置能走的线路重新测一次 */
+  measureLines: () => Promise<void>;
 }
 
 /**
  * 版本检查：设备页的「更新」卡持有同一份进行中状态与结果，
  * 因此状态由调用方持有、卡片只消费，避免两处各发一次请求。
  *
- * 下载源：自动模式在打开更新分组时探测一次（会话缓存 10 分钟），手动模式不探测；
- * 「重新检测」强制刷新；检查更新与下载都使用解析出的实际源，并在结果里标明。
+ * 线路测速只在下载前和点「测速」时进行，检查更新不测速。
  */
 export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
   const action = useAction();
   const [result, setResult] = useState<StatusMessage | null>(null);
   const [latestStable, setLatestStable] = useState<string | null>(null);
-  const [downloadSource, setDownloadSource] = useState<DownloadSourceResolution | null>(null);
-  const [sourceBusy, setSourceBusy] = useState(false);
-  const preference = settings.downloadSource;
-  const mirror = settings.githubMirror;
+  const [measured, setMeasured] = useState<DownloadLine[]>([]);
+  const [linesBusy, setLinesBusy] = useState(false);
+  const { downloadSource, githubMirror } = settings;
 
-  /** 当前解析结果对应的镜像地址 */
-  const resolvedMirror = useRef(mirror);
+  // 改了设置，参与的线路就变了
+  useEffect(() => setMeasured([]), [downloadSource, githubMirror]);
 
-  // 切换设置项后旧结果不再成立：等「更新」分组重新探测
-  useEffect(() => {
-    setDownloadSource((current) =>
-      current?.preference === preference && resolvedMirror.current === mirror ? current : null,
-    );
-  }, [preference, mirror]);
-
-  async function resolveNow(fresh: boolean): Promise<DownloadSourceResolution | null> {
-    // 探测与取源都走原生 HTTP：桌面 Tauri，Android 由 CapacitorHttp 接管
-    const doFetch = updateFetch();
-    if (typeof doFetch !== 'function') return null;
-    const feed = resolveFeed(CHANNEL, resolveReceiveBeta(settings.receiveBeta, CHANNEL));
-    setSourceBusy(true);
+  async function measureLines(): Promise<void> {
+    setLinesBusy(true);
     try {
-      const next =
-        preference === 'auto'
-          ? await resolveDownloadSource('auto', doFetch, { fresh, feed, mirror })
-          : fresh
-            ? manualResolution(preference, await probeAllSources(doFetch, { feed, mirror }))
-            : await resolveDownloadSource(preference, doFetch, { feed, mirror });
-      resolvedMirror.current = mirror;
-      setDownloadSource(next);
-      return next;
-    } catch {
-      return null;
+      // 测速与下载走同一个出口：桌面 Tauri，Android 由 CapacitorHttp 接管
+      const doFetch = updateFetch();
+      const status = await checkWithSettings(settings, doFetch);
+      if (status.manifest === null) throw new Error(status.error ?? appUpdateCopy.lines.noPackage);
+      setMeasured(await measureUpdateLines(status.manifest, updatePlatform(), downloadChoiceOf(settings), doFetch));
+    } catch (cause: unknown) {
+      const reason = errorMessage(cause);
+      toast.error(updateSettingsCopy.measureFailed(reason));
+      logWarn('update', '线路测速失败', { message: reason });
     } finally {
-      setSourceBusy(false);
+      setLinesBusy(false);
     }
-  }
-
-  /** 打开更新分组：已有同一偏好的解析结果就不再探测。 */
-  async function ensureSource(): Promise<void> {
-    if (downloadSource !== null && downloadSource.preference === preference && resolvedMirror.current === mirror) return;
-    await resolveNow(false);
-  }
-
-  async function refreshSource(): Promise<void> {
-    await resolveNow(true);
   }
 
   async function run(): Promise<void> {
@@ -110,19 +80,7 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
       // 只读：Esc / 返回键可取消
       cancellable: true,
       task: async (signal) => {
-        // 手动检查前先确保有源：自动模式命中缓存时不会额外发请求
-        const resolved = await resolveNow(false);
-        if (signal.aborted) return;
-        const status = await checkForUpdate({
-          channel: CHANNEL,
-          receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
-          currentVersion: appVersion(),
-          mirror,
-          fetchImpl: fetchWithSignal(updateFetch(), signal),
-          ...(resolved === null ? {} : { source: resolved.source }),
-          // 选中的源失败时自动回退另一个源：Gitee 镜像还没同步时也能更新
-          fallback: true,
-        });
+        const status = await checkWithSettings(settings, fetchWithSignal(updateFetch(), signal));
         // 已取消：底层没认 signal 时请求仍会跑完，结果丢掉
         if (signal.aborted) return;
         if (status.error !== null) {
@@ -174,10 +132,8 @@ export function useUpdateCheck(settings: AppSettings): UpdateCheckApi {
     result,
     latestStable,
     run,
-    downloadSource,
-    sourceBusy,
-    sourceLine: describeSourceLine(downloadSource),
-    ensureSource,
-    refreshSource,
+    linesBusy,
+    linesText: linesBusy ? appUpdateCopy.lines.measuring : describeLineSpeeds(measured),
+    measureLines,
   };
 }

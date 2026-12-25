@@ -1,6 +1,7 @@
 /** 自动更新的下载计划：渠道与平台 → 资产、文件名，以及 SHA256SUMS 校验。纯函数。 */
 import type { UpdateAsset, UpdateManifest } from '../update.ts';
 import type { UpdatePlatform } from './update-download-state.ts';
+import { preferredAndroidAbi } from './android-abi.ts';
 import { updateTaskCopy } from '../copy/update-task.ts';
 
 export interface UpdateDownloadTarget {
@@ -10,10 +11,10 @@ export interface UpdateDownloadTarget {
    * `portable` 是 Windows 便携版 zip，退出应用后由原生脚本覆盖 exe。
    */
   kind: 'installer' | 'portable';
-  /** 清单里的绝对地址：version.json 的文件名由客户端拼成同源 assets raw URL */
+  /** GitHub 上的地址：version.json 的文件名由客户端拼成 */
   url: string;
-  /** 镜像地址：先用它下载，失败或校验不符时改用 `url` */
-  mirrorUrl?: string | null;
+  /** 同一个文件在官网的地址；开发版没有 */
+  siteUrl?: string;
   /** 落盘文件名：固定名，重复下载覆盖旧安装包 */
   fileName: string;
   /** 清单给出的字节数：服务端没给 content-length 时用它显示进度 */
@@ -29,7 +30,8 @@ export interface UpdateDownloadTarget {
 export type UpdatePlan =
   | { kind: 'download'; target: UpdateDownloadTarget }
   | { kind: 'refresh' }
-  | { kind: 'unavailable'; reason: string };
+  /** `unsupported`：发布里没有这台设备能装的包，重试或去发布页都没有用 */
+  | { kind: 'unavailable'; reason: string; unsupported?: true };
 
 /** Windows 运行形态：便携版用 zip 覆盖 exe，安装版交给安装程序。 */
 export type WindowsInstallKind = 'portable' | 'installed';
@@ -54,7 +56,7 @@ function baseNameFromUrl(url: string): string {
 export const ANDROID_PACKAGE_NAME = 'DawnTick-update.apk';
 
 /** 固定落盘名：从资产名（优先）或地址取出安装包扩展名，非安装包（如便携 zip）返回 null。 */
-/** Gitee 的下载地址可能是 `…/download/v0.2.0/asset-1` 这类不带扩展名的 id，必须按发布里的原始文件名判断。 */
+/** 下载地址不一定带扩展名，优先按发布里的原始文件名判断。 */
 export function installerFileName(platform: 'windows' | 'android', url: string, name?: string): string | null {
   const lower = (name ?? baseNameFromUrl(url)).toLowerCase();
   const suffix = INSTALLER_SUFFIXES[platform].find((item) => lower.endsWith(item));
@@ -83,6 +85,9 @@ export function planUpdateDownload(
   if (platform === 'android') {
     const asset: UpdateAsset | undefined = assets?.android;
     if (asset === undefined || asset.url === '') {
+      if (preferredAndroidAbi() === 'armeabi-v7a') {
+        return { kind: 'unavailable', reason: updateTaskCopy.android32Unsupported, unsupported: true };
+      }
       return { kind: 'unavailable', reason: updateTaskCopy.noAndroidPackage };
     }
     const fileName = installerFileName('android', asset.url, asset.name);
@@ -138,7 +143,7 @@ function downloadTarget(
     platform,
     kind,
     url: asset.url,
-    ...(asset.mirrorUrl === undefined ? {} : { mirrorUrl: asset.mirrorUrl }),
+    ...(asset.siteUrl === undefined ? {} : { siteUrl: asset.siteUrl }),
     fileName,
     size: asset.size ?? null,
     assetName: asset.name ?? fileNameFromUrl(asset.url),

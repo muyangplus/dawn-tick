@@ -1,12 +1,12 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { updateTaskCopy } from '../src/copy/update-task.ts';
+import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
 import { createHash } from 'node:crypto';
 import type { UpdateManifest } from '../src/update.ts';
 import {
   INITIAL_UPDATE_STATE,
   digestMatches,
-  downloadBytes,
   formatDownloadProgress,
   installerFileName,
   isUpdateBusy,
@@ -15,12 +15,30 @@ import {
   planUpdateDownload,
   portableFileName,
   reduceUpdateState,
-  runUpdateDownload,
+  prepareUpdateDownload,
+  runUpdateDownload as runWithDefaults,
   sha256Hex,
+  type RunUpdateDownloadOptions,
   type UpdateDownloadHost,
   type UpdateDownloadState,
 } from '../src/lib/update-download.ts';
 import { createUpdateHost, joinPath } from '../src/lib/update-install.ts';
+import { LINE_LIST_URL, resetLineList, setDownloadChoice } from '../src/lib/download-line-store.ts';
+import { AUTO_CHOICE, type DownloadChoice } from '../src/lib/download-lines.ts';
+import { resetLineSpeeds } from '../src/lib/line-speed.ts';
+import { LINES_JSON, lineListOf, lineServer, partial, sampleBytes, settle, skipRetryWaits, status, whole, type Responder } from './kit/lines.ts';
+
+const LINE_LIST = lineListOf();
+
+beforeEach(() => {
+  resetLineList();
+  resetLineSpeeds();
+});
+
+/** 固定用测试清单与自动线路，不向官网要清单。 */
+function runUpdateDownload(options: RunUpdateDownloadOptions): Promise<UpdateDownloadState> {
+  return runWithDefaults({ choice: AUTO_CHOICE, lineList: LINE_LIST, ...options });
+}
 
 const CHECKSUMS_URL = 'https://example.com/download/SHA256SUMS.txt';
 
@@ -171,6 +189,31 @@ test('便携版取便携 zip，安装版取安装包，两条分支互不串包'
   assert.deepEqual(planUpdateDownload(manifest, 'web', 'portable'), { kind: 'refresh' });
 });
 
+test('缺 Android 包：32 位设备标记为不再支持，其它缺包情况不标记', () => {
+  const empty = manifestWith({ windows: { url: 'https://example.com/app.zip' } });
+  try {
+    setAndroidAbiForTests('armeabi-v7a');
+    const v7 = planUpdateDownload(empty, 'android');
+    assert.equal(v7.kind, 'unavailable');
+    if (v7.kind === 'unavailable') {
+      assert.equal(v7.unsupported, true);
+      assert.match(v7.reason, /不再支持 32 位手机/);
+    }
+    assert.equal(planUpdateDownload(manifestWith({ android: ANDROID_ASSET }), 'android').kind, 'download');
+    const notApk = planUpdateDownload(manifestWith({ android: { url: 'https://example.com/app.zip' } }), 'android');
+    assert.deepEqual(notApk, { kind: 'unavailable', reason: updateTaskCopy.androidNotApk });
+    assert.equal('unsupported' in planUpdateDownload(empty, 'windows'), false);
+
+    setAndroidAbiForTests('arm64-v8a');
+    assert.deepEqual(planUpdateDownload(empty, 'android'), {
+      kind: 'unavailable',
+      reason: updateTaskCopy.noAndroidPackage,
+    });
+  } finally {
+    setAndroidAbiForTests(null);
+  }
+});
+
 test('桌面 host 提供便携版出口，Android 不提供', () => {
   const stubFetch = async () => new Response('unused');
   const windows = createUpdateHost('windows', stubFetch);
@@ -279,7 +322,7 @@ test('便携版下载：写 zip、按 zip 名校验，准备替换脚本而不�
     },
   };
   const plan = planUpdateDownload(
-    manifestWith({ windows: WINDOWS_ASSET, windowsPortable: WINDOWS_PORTABLE_ASSET }),
+    manifestWith({ windows: WINDOWS_ASSET, windowsPortable: { ...WINDOWS_PORTABLE_ASSET, size: bytes.length } }),
     'windows',
     'portable',
   );
@@ -304,7 +347,7 @@ test('便携版缺 installPortable 时失败原因可读，不静默跳过安装
   const bytes = bytesOf('zip');
   const { host, calls } = fakeHost({ checksum: `${digestOf(bytes)}  ${WINDOWS_PORTABLE_ASSET.name}\n` });
   const plan = planUpdateDownload(
-    manifestWith({ windowsPortable: WINDOWS_PORTABLE_ASSET }),
+    manifestWith({ windowsPortable: { ...WINDOWS_PORTABLE_ASSET, size: bytes.length } }),
     'windows',
     'portable',
   );
@@ -338,7 +381,7 @@ test('没有 content-length 时用清单里的 size 显示进度', async () => {
 });
 
 test('校验失败：不写盘、不安装，原因可读', async () => {
-  const bytes = bytesOf('tampered');
+  const bytes = bytesOf('tampered pkg');
   const { host, calls } = fakeHost({ checksum: `${'0'.repeat(64)}  ${WINDOWS_ASSET.name}\n` });
   const plan = planUpdateDownload(manifestWith({ windows: WINDOWS_ASSET }), 'windows');
 
@@ -378,8 +421,9 @@ test('清单直接带 sha256 时不再拉取 SHA256SUMS.txt', async () => {
   assert.deepEqual(calls.checksumUrls, []);
 });
 
-test('网络失败给可读原因，状态可重试（failed → start）', async () => {
-  const { host } = fakeHost();
+test('网络失败给可读原因，状态可重试（failed → start）', async (t) => {
+  skipRetryWaits(t);
+  const { host } = fakeHost({ checksum: `${'0'.repeat(64)}  ${WINDOWS_ASSET.name}\n` });
   const plan = planUpdateDownload(manifestWith({ windows: WINDOWS_ASSET }), 'windows');
   const final = await runUpdateDownload({
     plan,
@@ -465,200 +509,199 @@ test('取消下载：中止网络，回到 idle，不写盘不安装', async () 
   assert.equal(calls.installs.length, 0);
 });
 
-test('流式下载中取消：已接收的数据不再继续，抛出可读取消原因', async () => {
-  const controller = new AbortController();
-  const first = bytesOf('partial');
-  const stream = new ReadableStream<Uint8Array>({
-    start(streamController) {
-      streamController.enqueue(first);
-      // 取消时关流：正卡在 read() 上的下载立刻结束
-      controller.signal.addEventListener('abort', () => streamController.close(), { once: true });
-    },
-  });
-  const response = { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
+// —— 线路：校验不符整包重下并换线，选定的线路不替用户换 ——
 
-  const pending = downloadBytes({
-    url: 'https://example.com/a.bin',
-    signal: controller.signal,
-    fetchImpl: async () => response,
-  });
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  controller.abort();
+const GITHUB_URL = `https://github.com/o/r/releases/download/v0.5.0/${WINDOWS_ASSET.name}`;
+const SITE_URL = `https://www.muyangplus.top/dl/dawn-tick/release/${WINDOWS_ASSET.name}`;
+const ONE_URL = `https://one.example.com/${GITHUB_URL}`;
+const TWO_URL = GITHUB_URL.replace('https://github.com/', 'https://two.example.com/gh/');
+const NAMES: Record<string, string> = { [SITE_URL]: '官网', [GITHUB_URL]: '直连', [ONE_URL]: '一号', [TWO_URL]: '二号', [LINE_LIST_URL]: '清单' };
+/** 小于测速长度：不测速，按清单先后 */
+const GOOD = sampleBytes(1000);
+const BAD = new Uint8Array(1000);
 
-  await assert.rejects(pending, /已取消下载/);
-});
-
-// —— GitHub 镜像：先走镜像，不可信时整包改从原始地址下载 ——
-
-const GOOD = bytesOf('hello update');
-const BAD = bytesOf('evil  update');
-const MIRRORED_ASSET = {
-  ...WINDOWS_ASSET,
-  mirrorUrl: `https://mirror.example.com/${WINDOWS_ASSET.url}`,
-  sha256: digestOf(GOOD),
-};
-
-/** 分别给镜像与原始地址指定应答，并记录请求顺序。 */
-function mirrorFetch(
-  mirror: (init: RequestInit | undefined) => Response | Promise<Response>,
-  origin: (init: RequestInit | undefined) => Response | Promise<Response>,
-): { fetchImpl: typeof fetch; urls: string[] } {
-  const urls: string[] = [];
-  const fetchImpl = (async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    urls.push(url);
-    return url === MIRRORED_ASSET.mirrorUrl ? mirror(init) : origin(init);
-  }) as unknown as typeof fetch;
-  return { fetchImpl, urls };
+interface LineRun {
+  final: UpdateDownloadState;
+  states: UpdateDownloadState[];
+  /** `线路 起点`，没带 Range 的只有线路 */
+  log: string[];
+  calls: HostCalls;
 }
 
-test('镜像下载校验通过时不请求原始地址', async () => {
+async function runLines(
+  routes: Record<string, Responder>,
+  options: Partial<RunUpdateDownloadOptions> & { content?: Uint8Array; dev?: boolean; run?: typeof runWithDefaults } = {},
+): Promise<LineRun> {
+  const { content = GOOD, dev = false, run = runUpdateDownload, ...rest } = options;
+  const asset = {
+    url: GITHUB_URL,
+    name: WINDOWS_ASSET.name,
+    size: content.length,
+    sha256: digestOf(content),
+    ...(dev ? {} : { siteUrl: SITE_URL }),
+  };
   const { host, calls } = fakeHost();
-  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([GOOD]), () => assert.fail('不应请求原始地址'));
-  const final = await runUpdateDownload({
-    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
+  const { fetchImpl, requests } = lineServer(routes);
+  const states: UpdateDownloadState[] = [];
+  const final = await run({
+    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
     host,
     fetchImpl,
+    onState: (state) => states.push(state),
+    ...rest,
   });
+  const log = requests.map(({ url, start }) => `${NAMES[url] ?? url}${start === null ? '' : ` ${start}`}`);
+  return { final, states, log, calls };
+}
+
+const github = (mirror: string): DownloadChoice => ({ source: 'github', mirror });
+
+test('校验不符时换没用过的线路整包重下，进度清零，只写入正确内容', async () => {
+  const { final, states, log, calls } = await runLines({ [SITE_URL]: partial(BAD), [GITHUB_URL]: partial(BAD), [ONE_URL]: partial(GOOD) });
   assert.equal(final.phase, 'done');
-  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl]);
+  assert.deepEqual(log, ['官网 0', '直连 0', '一号 0']);
   assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+  assert.equal(calls.installs.length, 1);
+  assert.equal(states.filter((state) => state.phase === 'downloading' && state.received === 0).length, 3);
+  assert.equal(states.some((state) => state.phase === 'failed'), false);
 });
 
-test('镜像包校验不符或下载失败时从原始地址重下，只写入正确内容', async () => {
-  const cases: Array<[name: string, mirror: () => Response | Promise<Response>]> = [
-    ['内容被改', () => streamResponse([BAD])],
-    ['内容不全', () => streamResponse([GOOD.slice(0, 6)])],
-    ['返回网页', () => streamResponse([bytesOf('<html></html>')])],
-    ['HTTP 错误', () => new Response(null, { status: 502 })],
-    ['断网', () => Promise.reject(new Error('offline'))],
-  ];
-  for (const [name, mirror] of cases) {
-    const { host, calls } = fakeHost();
-    const { fetchImpl, urls } = mirrorFetch(mirror, () => streamResponse([GOOD]));
-    const states: UpdateDownloadState[] = [];
-    const final = await runUpdateDownload({
-      plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
-      host,
-      fetchImpl,
-      onState: (state) => states.push(state),
-    });
-    assert.equal(final.phase, 'done', name);
-    assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url], name);
-    assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD], name);
-    assert.equal(calls.installs.length, 1, name);
-    assert.equal(states.some((state) => state.phase === 'failed'), false, name);
-    const restarts = states.filter((state) => state.phase === 'downloading' && state.received === 0);
-    assert.equal(restarts.length, 2, `${name}：改直连时进度清零`);
-  }
-});
-
-test('分片下载时镜像只坏一片，也从原始地址重下整个文件', async () => {
-  const size = 1024 * 1024;
-  const content = new Uint8Array(size).fill(7);
-  const asset = { ...MIRRORED_ASSET, size, sha256: digestOf(content) };
-  const originRanges: Array<[start: number, end: number]> = [];
-  const rangeOf = (init: RequestInit | undefined): [number, number] => {
-    const match = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range') ?? '');
-    assert.ok(match !== null, '应当分片请求');
-    return [Number(match[1]), Number(match[2])];
-  };
-  const partial = (bytes: Uint8Array<ArrayBuffer>): Response => new Response(bytes, { status: 206 });
-  const { host, calls } = fakeHost();
-  const { fetchImpl } = mirrorFetch(
-    (init) => {
-      const [start, end] = rangeOf(init);
-      const part = content.slice(start, end + 1);
-      if (start === 0) part[0] = 0;
-      return partial(part);
-    },
-    (init) => {
-      const [start, end] = rangeOf(init);
-      originRanges.push([start, end]);
-      return partial(content.slice(start, end + 1));
-    },
+test('拼接的内容不符时，提供过内容的最后一条单独再试一次', async () => {
+  const lineList = lineListOf({ ...LINES_JSON, sources: [] });
+  const { final, log, calls } = await runLines(
+    { [SITE_URL]: partial(BAD, { only: 400, then: 'drop' }), [GITHUB_URL]: partial(GOOD) },
+    { lineList },
   );
-  const final = await runUpdateDownload({
-    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
-    host,
-    fetchImpl,
-  });
   assert.equal(final.phase, 'done');
-  assert.equal(originRanges.reduce((sum, [start, end]) => sum + end - start + 1, 0), size);
-  assert.equal(calls.writes.length, 1);
-  assert.equal(digestOf(calls.writes[0]!.bytes), asset.sha256);
-});
-
-test('清单没有摘要时先从原始地址取校验文件，再走镜像', async () => {
-  const { sha256: _sha256, ...asset } = MIRRORED_ASSET;
-  const { host, calls } = fakeHost({ checksum: `${digestOf(GOOD)}  ${WINDOWS_ASSET.name}\n` });
-  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([BAD]), () => streamResponse([GOOD]));
-  const final = await runUpdateDownload({
-    plan: planUpdateDownload(manifestWith({ windows: asset }), 'windows'),
-    host,
-    fetchImpl,
-  });
-  assert.equal(final.phase, 'done');
-  assert.deepEqual(calls.checksumUrls, [CHECKSUMS_URL]);
-  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url]);
+  assert.deepEqual(log, ['官网 0', '直连 400', '直连 0']);
   assert.deepEqual(calls.writes.map((item) => item.bytes), [GOOD]);
+
+  resetLineSpeeds();
+  const broken = await runLines(
+    { [SITE_URL]: partial(BAD, { only: 400, then: 'drop' }), [GITHUB_URL]: partial(BAD) },
+    { lineList },
+  );
+  assert.equal(broken.final.phase, 'failed');
+  assert.match(String(broken.final.error), /校验失败/);
+  assert.deepEqual(broken.log, ['官网 0', '直连 400', '直连 0'], '不会无限重下');
 });
 
-test('配置镜像而取不到校验值时不下载', async () => {
-  const { sha256: _sha256, ...asset } = MIRRORED_ASSET;
-  const plan = planUpdateDownload(manifestWith({ windows: asset }), 'windows');
-  const missing = fakeHost({ checksum: null });
-  const broken = fakeHost();
-  broken.host.readChecksum = async () => {
-    throw new Error('校验文件不可达');
-  };
-  for (const [{ host, calls }, reason] of [
-    [missing, updateTaskCopy.noChecksum],
-    [broken, '校验文件不可达'],
+test('每条线路的内容都不符时失败，不写盘', async () => {
+  const bad = partial(BAD);
+  const { final, log, calls } = await runLines({ [SITE_URL]: bad, [GITHUB_URL]: bad, [ONE_URL]: bad, [TWO_URL]: bad });
+  assert.equal(final.phase, 'failed');
+  assert.match(String(final.error), /校验失败/);
+  assert.deepEqual(log, ['官网 0', '直连 0', '一号 0', '二号 0']);
+  assert.deepEqual([calls.writes.length, calls.installs.length], [0, 0]);
+});
+
+test('安装包大于测速长度时先测速，用最快的线路下载', async () => {
+  const content = sampleBytes(1024 * 1024);
+  const { final, log, calls } = await runLines(
+    { [SITE_URL]: status(404), [GITHUB_URL]: status(404), [ONE_URL]: status(404), [TWO_URL]: partial(content) },
+    { content },
+  );
+  assert.equal(final.phase, 'done');
+  assert.equal(log.length, 4 * 4 + 4);
+  assert.deepEqual(log.slice(-4), [0, 1, 2, 3].map((index) => `二号 ${(index * content.length) / 4}`));
+  assert.equal(digestOf(calls.writes[0]!.bytes), digestOf(content));
+});
+
+test('选定的线路失败时不换线，提示改回自动；自动时不提示', async () => {
+  const reason = '更新源返回 404';
+  for (const [choice, url, name] of [
+    [{ source: 'site', mirror: 'auto' }, SITE_URL, '官网 0'],
+    [github('direct'), GITHUB_URL, '直连 0'],
+    [github('two.example.com'), TWO_URL, '二号 0'],
   ] as const) {
-    const { fetchImpl, urls } = mirrorFetch(() => streamResponse([GOOD]), () => streamResponse([GOOD]));
-    const final = await runUpdateDownload({ plan, host, fetchImpl });
+    const { final, log } = await runLines({ [url]: status(404) }, { choice });
+    assert.equal(final.error, updateTaskCopy.tryAuto(reason), name);
+    assert.deepEqual(log, [name]);
+  }
+  const custom = `https://mirror.example.com/${GITHUB_URL}`;
+  assert.equal((await runLines({ [custom]: partial(GOOD) }, { choice: github('https://mirror.example.com') })).final.phase, 'done');
+
+  resetLineSpeeds();
+  const down = status(404);
+  const auto = await runLines({ [SITE_URL]: down, [GITHUB_URL]: down, [ONE_URL]: down, [TWO_URL]: down });
+  assert.equal(auto.final.phase, 'failed');
+  assert.match(String(auto.final.error), /^官网：更新源返回 404；GitHub：/);
+  assert.doesNotMatch(String(auto.final.error), /改回自动/);
+});
+
+test('所选镜像已停用时直接报错，不下载', async () => {
+  const { final, log } = await runLines({}, { choice: github('gone.example.com') });
+  assert.equal(final.phase, 'failed');
+  assert.equal(final.error, updateTaskCopy.lineMissing);
+  assert.deepEqual(log, []);
+});
+
+test('开发版没有官网地址：来源选了官网也从 GitHub 下，失败能换镜像', async () => {
+  const { final, log } = await runLines(
+    { [GITHUB_URL]: status(404), [ONE_URL]: partial(GOOD) },
+    { dev: true, choice: { source: 'site', mirror: 'direct' } },
+  );
+  assert.equal(final.phase, 'done');
+  assert.deepEqual(log, ['直连 0', '一号 0']);
+});
+
+test('缺省读应用当前的设置，需要镜像时才向官网要清单', async () => {
+  const routes = {
+    [LINE_LIST_URL]: () => new Response(JSON.stringify({ ...LINES_JSON, version: 99 })),
+    [SITE_URL]: partial(GOOD),
+    [TWO_URL]: partial(GOOD),
+  };
+  setDownloadChoice(github('two.example.com'));
+  assert.deepEqual((await runLines(routes, { run: runWithDefaults })).log, ['清单', '二号 0']);
+  resetLineList();
+  setDownloadChoice({ source: 'site', mirror: 'auto' });
+  assert.deepEqual((await runLines(routes, { run: runWithDefaults })).log, ['官网 0']);
+});
+
+test('取不到校验值时不下载', async () => {
+  const plan = planUpdateDownload(
+    manifestWith({ windows: { url: GITHUB_URL, siteUrl: SITE_URL, name: WINDOWS_ASSET.name, size: GOOD.length } }),
+    'windows',
+  );
+  const broken = fakeHost().host;
+  broken.readChecksum = async () => { throw new Error('校验文件不可达'); };
+  for (const [host, reason] of [[fakeHost({ checksum: null }).host, updateTaskCopy.noChecksum], [broken, '校验文件不可达']] as const) {
+    const { final, log, calls } = await runLines({}, { plan, host });
     assert.equal(final.phase, 'failed');
-    assert.ok(final.error?.includes(reason), final.error ?? '(无)');
-    assert.deepEqual(urls, []);
+    assert.equal(final.error, reason);
+    assert.deepEqual(log, []);
     assert.equal(calls.writes.length, 0);
   }
 });
 
-test('镜像下载中取消：回到 idle，不再请求原始地址', async () => {
-  const controller = new AbortController();
-  const { host, calls } = fakeHost();
-  const { fetchImpl, urls } = mirrorFetch(
-    (init) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-        setImmediate(() => controller.abort());
-      }),
-    () => streamResponse([GOOD]),
-  );
-  const final = await runUpdateDownload({
-    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
-    host,
-    signal: controller.signal,
-    fetchImpl,
-  });
-  assert.equal(final.phase, 'idle');
-  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl]);
-  assert.equal(calls.writes.length, 0);
+test('下载中或测速中取消：回到 idle，不换线、不写盘', async () => {
+  for (const content of [GOOD, sampleBytes(1024 * 1024)]) {
+    const controller = new AbortController();
+    const respond: Responder = async (request) => {
+      controller.abort();
+      await settle(2);
+      return partial(content as Uint8Array<ArrayBuffer>)(request);
+    };
+    const { final, log, calls } = await runLines(
+      { [SITE_URL]: respond, [GITHUB_URL]: respond, [ONE_URL]: respond, [TWO_URL]: respond },
+      { content, signal: controller.signal },
+    );
+    assert.equal(final.phase, 'idle');
+    assert.equal(log.length, content === GOOD ? 1 : 16, '取消后不再发请求');
+    assert.equal(calls.writes.length, 0);
+  }
 });
 
-test('镜像与原始地址的内容都不符时失败，不写盘', async () => {
-  const { host, calls } = fakeHost();
-  const { fetchImpl, urls } = mirrorFetch(() => streamResponse([BAD]), () => streamResponse([BAD]));
-  const final = await runUpdateDownload({
-    plan: planUpdateDownload(manifestWith({ windows: MIRRORED_ASSET }), 'windows'),
-    host,
-    fetchImpl,
-  });
-  assert.equal(final.phase, 'failed');
-  assert.match(String(final.error), /校验/);
-  assert.deepEqual(urls, [MIRRORED_ASSET.mirrorUrl, MIRRORED_ASSET.url]);
-  assert.equal(calls.writes.length, 0);
+test('prepareUpdateDownload：校验后写盘但不安装，同样会换线', async () => {
+  const { final, log, calls } = await runLines(
+    { [SITE_URL]: partial(BAD), [GITHUB_URL]: whole(GOOD), [ONE_URL]: partial(GOOD) },
+    { run: (options) => prepareUpdateDownload({ choice: AUTO_CHOICE, lineList: LINE_LIST, ...options }) },
+  );
+  assert.equal(final.phase, 'done');
+  assert.equal(final.message, updateTaskCopy.installerReady);
+  assert.equal(final.digest, digestOf(GOOD));
+  assert.deepEqual(log, ['官网 0', '直连 0', '一号 0']);
+  assert.equal(calls.writes.length, 1);
   assert.equal(calls.installs.length, 0);
 });
 
@@ -721,34 +764,34 @@ test('路径拼接与进度文案', () => {
   assert.equal(formatDownloadProgress({ ...INITIAL_UPDATE_STATE, phase: 'verifying', message: '正在校验安装包…' }), '正在校验安装包…');
 });
 
-// —— Gitee 资产：下载地址不带扩展名，扩展名按发布里的原始文件名判断 ——
+// —— 下载地址不带扩展名时，扩展名按发布里的原始文件名判断 ——
 
-const GITEE_WINDOWS_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-1',
+const BARE_WINDOWS_ASSET = {
+  url: 'https://example.com/download/asset-1',
   name: 'DawnTick-0.5.0-release-windows-x64-setup.exe',
   size: 12,
 };
-const GITEE_PORTABLE_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-2',
+const BARE_PORTABLE_ASSET = {
+  url: 'https://example.com/download/asset-2',
   name: 'DawnTick-0.5.0-release-windows-x64-portable.zip',
   size: 14,
 };
-const GITEE_ANDROID_ASSET = {
-  url: 'https://gitee.com/muyangplus/dawn-tick/releases/download/v0.5.0/asset-3',
+const BARE_ANDROID_ASSET = {
+  url: 'https://example.com/download/asset-3',
   name: 'DawnTick-0.5.0-release-android.apk',
   size: 9,
 };
 
-test('Gitee 下载地址不以 .exe 结尾时按资产名判定安装包', () => {
-  const plan = planUpdateDownload(manifestWith({ windows: GITEE_WINDOWS_ASSET }), 'windows');
+test('下载地址不以 .exe 结尾时按资产名判定安装包', () => {
+  const plan = planUpdateDownload(manifestWith({ windows: BARE_WINDOWS_ASSET }), 'windows');
   assert.equal(plan.kind, 'download');
   if (plan.kind !== 'download') return;
-  assert.equal(plan.target.url, GITEE_WINDOWS_ASSET.url, '下载仍用清单里的绝对地址');
+  assert.equal(plan.target.url, BARE_WINDOWS_ASSET.url, '下载仍用清单里的绝对地址');
   assert.equal(plan.target.fileName, 'DawnTick-update.exe');
-  assert.equal(plan.target.assetName, GITEE_WINDOWS_ASSET.name, 'SHA256SUMS.txt 仍按资产原名匹配');
+  assert.equal(plan.target.assetName, BARE_WINDOWS_ASSET.name, 'SHA256SUMS.txt 仍按资产原名匹配');
 
   const portable = planUpdateDownload(
-    manifestWith({ windowsPortable: GITEE_PORTABLE_ASSET }),
+    manifestWith({ windowsPortable: BARE_PORTABLE_ASSET }),
     'windows',
     'portable',
   );
@@ -756,17 +799,17 @@ test('Gitee 下载地址不以 .exe 结尾时按资产名判定安装包', () =>
   if (portable.kind === 'download') {
     assert.equal(portable.target.kind, 'portable');
     assert.equal(portable.target.fileName, 'DawnTick-update.zip');
-    assert.equal(portable.target.assetName, GITEE_PORTABLE_ASSET.name);
+    assert.equal(portable.target.assetName, BARE_PORTABLE_ASSET.name);
   }
 
-  const android = planUpdateDownload(manifestWith({ android: GITEE_ANDROID_ASSET }), 'android');
+  const android = planUpdateDownload(manifestWith({ android: BARE_ANDROID_ASSET }), 'android');
   assert.equal(android.kind, 'download');
   if (android.kind === 'download') assert.equal(android.target.fileName, 'DawnTick-update.apk');
 });
 
 test('资产名与扩展名不符时仍按资产名判定，不把 zip 当安装包', () => {
   const notInstaller = planUpdateDownload(
-    manifestWith({ windows: { url: 'https://gitee.com/x/asset-1', name: 'DawnTick-0.5.0-release-windows-x64-portable.zip' } }),
+    manifestWith({ windows: { url: 'https://example.com/x/asset-1', name: 'DawnTick-0.5.0-release-windows-x64-portable.zip' } }),
     'windows',
   );
   assert.equal(notInstaller.kind, 'unavailable');
@@ -774,9 +817,9 @@ test('资产名与扩展名不符时仍按资产名判定，不把 zip 当安装
 
   // 没有 name 时退回地址判扩展名（旧清单/version.json 直连清单）
   assert.equal(installerFileName('windows', 'https://x/DawnTick-0.5.0-release-windows-x64-setup.exe'), 'DawnTick-update.exe');
-  assert.equal(installerFileName('windows', 'https://gitee.com/x/asset-1', GITEE_WINDOWS_ASSET.name), 'DawnTick-update.exe');
-  assert.equal(portableFileName('https://gitee.com/x/asset-2', GITEE_PORTABLE_ASSET.name), 'DawnTick-update.zip');
-  assert.equal(portableFileName('https://gitee.com/x/asset-2'), null);
+  assert.equal(installerFileName('windows', 'https://example.com/x/asset-1', BARE_WINDOWS_ASSET.name), 'DawnTick-update.exe');
+  assert.equal(portableFileName('https://example.com/x/asset-2', BARE_PORTABLE_ASSET.name), 'DawnTick-update.zip');
+  assert.equal(portableFileName('https://example.com/x/asset-2'), null);
 });
 
 test('C1 安装包暂存句柄可持久化并原样还原', async () => {

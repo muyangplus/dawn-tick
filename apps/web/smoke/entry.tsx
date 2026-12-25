@@ -15,7 +15,6 @@ import {
   effectivePresetVersion,
   findTimetable,
   fromBase64Utf8,
-  GITHUB_MIRRORS,
   listTimeSlots,
   maskToWeeks,
   MemoryStorage,
@@ -53,7 +52,10 @@ import { sha256Hex, type UpdateDownloadHost, planUpdateDownload } from '../src/l
 import { setWindowsInstallKindForTests } from '../src/lib/update-install.ts';
 import { dismissUpdateTask, setUpdateHostFactoryForTests, startBackgroundUpdate, updateTaskSnapshot } from '../src/lib/update-task.ts';
 import { setAndroidAbiForTests, preferredAndroidAbi } from '../src/lib/android-abi.ts';
-import { resetDownloadSourceCache } from '../src/lib/download-selection.ts';
+import { lineListSnapshot, resetLineList } from '../src/lib/download-line-store.ts';
+import { githubMirrorsOf } from '../src/lib/download-lines.ts';
+import { resetLineSpeeds } from '../src/lib/line-speed.ts';
+import { appUpdateCopy } from '../src/copy/app-update.ts';
 import { appVersion, CHANNEL, CHANNEL_LABEL, featureVisible } from '../src/channel.ts';
 import { updateDialogCopy } from '../src/copy/update-dialog.ts';
 import { countdownCopy } from '../src/copy/home-countdown.ts';
@@ -85,6 +87,7 @@ import { classSessionCopy } from '../src/copy/class-session.ts';
 import { PLUGIN_METHODS, PLUGIN_NAMES, type ClassSessionPayload } from '../src/lib/plugins.ts';
 import { todoFormCopy } from '../src/copy/todo-form.ts';
 import { settingsPageCopy } from '../src/copy/settings-page.ts';
+import { appShellCopy } from '../src/copy/app-shell.ts';
 import { assistantPanelCopy } from '../src/copy/assistant.ts';
 import { loadConversation, loadIndex } from '../src/assistant/chat-store.ts';
 import { listSnapshots } from '../src/backup.ts';
@@ -911,7 +914,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   /** 每行摘要都来自 summarizeSettings：按分组取行文本，缺哪条一眼能看出来 */
   const summaryChecks = [
     ['提醒设置', '课前 20 分钟'],
-    ['外观与动效', '青春活力 · 跟随系统'],
+    ['外观与动效', '清爽学院 · 跟随系统'],
     ['课表显示', '7 天 · 隐藏周末'],
     ['悬浮窗与小组件', '条形 · 浅色'],
     ['时间与日程', 'Asia/Shanghai · 按开始时间'],
@@ -1112,6 +1115,40 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '桌面侧栏有 AI 助手入口，点击打开助手',
     (sidebarEntry?.textContent ?? '').trim() === assistantPanelCopy.title && sidebarAssistant === 1,
     `${sidebarEntry?.textContent ?? '(无)'} 点击=${sidebarAssistant}`,
+  );
+  const sidebarView = (props: { assistantOpen?: boolean; tight?: boolean }): void =>
+    sidebar.root.render(
+      <AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={() => {}} onShortcuts={() => {}} {...props} />,
+    );
+  const sidebarState = (): string => {
+    const entry = sidebar.container.querySelector<HTMLElement>('[data-role="open-assistant"]');
+    const toggle = sidebar.container.querySelector(
+      `button[aria-label="${appShellCopy.nav.collapseSidebar}"], button[aria-label="${appShellCopy.nav.expandSidebar}"]`,
+    );
+    const folded = (entry?.textContent ?? '').trim() === '' && entry?.getAttribute('aria-label') === appShellCopy.nav.assistant;
+    return `${folded ? '折叠' : '展开'}/${toggle === null ? '无按钮' : '有按钮'}/${entry?.getAttribute('aria-expanded') ?? '(无)'}`;
+  };
+  const storedFold = (): string | null => globalThis.localStorage.getItem('dt.settings.collapsed');
+  const foldBefore = storedFold();
+  const sidebarClosed = sidebarState();
+  sidebarView({ assistantOpen: true });
+  await flush(4);
+  const sidebarOpened = sidebarState();
+  check(
+    '侧栏助手入口的 aria-expanded 跟随面板开合',
+    sidebarClosed === '展开/有按钮/false' && sidebarOpened === '展开/有按钮/true',
+    `关=${sidebarClosed} 开=${sidebarOpened}`,
+  );
+  sidebarView({ assistantOpen: true, tight: true });
+  await flush(4);
+  const sidebarTight = sidebarState();
+  const foldTight = storedFold();
+  sidebarView({});
+  await flush(4);
+  check(
+    '侧栏空间不够时临时折叠并隐藏折叠按钮，不改本地记录，空间够了恢复展开',
+    sidebarTight === '折叠/无按钮/true' && sidebarState() === '展开/有按钮/false' && foldTight === foldBefore && storedFold() === foldBefore,
+    `临时=${sidebarTight} 恢复=${sidebarState()} 记录=${foldBefore ?? '(无)'} → ${storedFold() ?? '(无)'}`,
   );
   sidebar.root.render(<AppSidebar current="timetable" onSelect={() => {}} appName="晓刻 DawnTick" subtitle="第 1 周" onAssistant={null} onShortcuts={() => {}} />);
   await flush(4);
@@ -2234,6 +2271,25 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     `卡片根=${countdownCardRoot === null ? '无' : '有'}`,
   );
 
+  // 长标题不能撑宽条目：jsdom 没有布局，只查类名
+  const layoutRow = view.container.querySelector('[data-role="countdown-row"]');
+  const layoutTitle = [...(layoutRow?.querySelectorAll('span') ?? [])].find((item) => (item.textContent ?? '').trim() === '组会');
+  const autoGrids: string[] = [];
+  for (let node = layoutRow?.parentElement ?? null; node !== null && node !== countdownCardRoot; node = node.parentElement) {
+    const names = [...node.classList];
+    if (names.includes('grid') && !names.some((name) => name.startsWith('grid-cols-'))) autoGrids.push(node.className);
+  }
+  const unshrinkable: string[] = [];
+  for (let node = layoutTitle?.parentElement ?? null; node !== null; node = node === layoutRow ? null : node.parentElement) {
+    if (!node.classList.contains('min-w-0')) unshrinkable.push(node.className);
+  }
+  const titleTruncates = layoutTitle?.classList.contains('truncate') === true;
+  check(
+    '倒计时条目不会被长标题撑出页边',
+    titleTruncates && autoGrids.length === 0 && unshrinkable.length === 0,
+    `标题截断=${titleTruncates ? '有' : '无'}；没写列宽的 grid=${autoGrids.join(' | ') || '无'}；缺 min-w-0=${unshrinkable.join(' | ') || '无'}`,
+  );
+
   // 倒计时卡片：可以直接勾完成，也可以点进详情
   const countdownDone = [...view.container.querySelectorAll('input[type="checkbox"]')].find(
     (box) => box.getAttribute('aria-label') === '标记完成：组会',
@@ -3159,11 +3215,13 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     '首次运行弹出了新版本内容',
   );
 
-  // —— 双下载源：默认自动探测 Gitee / GitHub，手动切换后检查更新走选中的源（全程桩 fetch） ——
-  resetDownloadSourceCache();
+  // —— 双下载源：冒烟构建是开发版，自动与手动选官网都只用 GitHub（全程桩 fetch）；
+  //    官网的取源、验签与换线在单测里（update-site.test.ts、line-download.test.ts 等） ——
+  resetLineList();
+  resetLineSpeeds();
   const realSourceFetch = globalThis.fetch;
   const sourceCalls: string[] = [];
-  // 独立 assets 仓库：取源与下载都走 raw，桩按渠道分支给 version.json（v2）与便携包分块
+  // 独立 assets 仓库：取源与下载都走 raw，桩按渠道分支给 version.json（v2）与测速用的安装包
   // 版本必须高于当前构建，否则更新检查判定「无更新」不会弹窗（版本号随发布变动，这里按 appVersion 递推）
   const newerVersion = (() => {
     const parts = appVersion().split('.').map((item) => Number(item));
@@ -3171,14 +3229,10 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const minor = Number.isFinite(parts[1]) ? parts[1]! : 0;
     return `${major}.${minor + 1}.0`;
   })();
-  const giteeVersionDev = 'https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/version.json';
-  const giteeVersionRelease = 'https://gitee.com/muyangplus/dawn-tick-assets/raw/release/version.json';
+  const requestedSite = (urls: readonly string[]): boolean => urls.some((url) => url.includes('muyangplus.top/dl/dawn-tick/'));
   const githubVersionDev = 'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/version.json';
   const githubVersionRelease = 'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/release/version.json';
-  const giteePortableDev =
-    `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-windows-x64-portable.zip`;
-  const githubPortableDev =
-    `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-windows-x64-portable.zip`;
+  const githubWebDev = `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-web.zip`;
   const versionJson = (channel: string, version: string): Record<string, unknown> => {
     const prefix = `DawnTick-${version}-${channel}`;
     return {
@@ -3199,99 +3253,103 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       checksums: 'SHA256SUMS.txt',
     };
   };
-  /** 256KB 分块探测：给一段比探测上限更大的流，客户端读满即停 */
-  const assetChunkResponse = (): Response => new Response(new Uint8Array(512 * 1024), { status: 200 });
+  /** 测速：按 Range 给出 12 字节安装包的一段 */
+  const rangeResponse = (init: RequestInit | undefined): Response => {
+    const [start = 0, end = 0] = (new Headers(init?.headers).get('range') ?? '').replace('bytes=', '').split('-').map(Number);
+    return new Response(new Uint8Array(end - start + 1), { status: 206, headers: { 'content-range': `bytes ${start}-${end}/12` } });
+  };
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
     writable: true,
-    value: (input: unknown): Promise<Response> => {
+    value: (input: unknown, init?: RequestInit): Promise<Response> => {
       const url = String(input);
       sourceCalls.push(url);
-      if (url === giteeVersionRelease) return Promise.resolve(presetJsonResponse(versionJson('release', newerVersion)));
-      if (url === giteeVersionDev) return Promise.resolve(presetJsonResponse(versionJson('dev', newerVersion)));
       if (url === githubVersionRelease) return Promise.resolve(presetJsonResponse(versionJson('release', newerVersion)));
       if (url === githubVersionDev) return Promise.resolve(presetJsonResponse(versionJson('dev', newerVersion)));
-      if (url === giteePortableDev || url === githubPortableDev) return Promise.resolve(assetChunkResponse());
+      if (url === githubWebDev) return Promise.resolve(rangeResponse(init));
       return Promise.resolve(presetJsonResponse({}, false, 404));
     },
   });
   try {
-    // 重新进分组触发自动探测（会话缓存已在上面清空）
     await openSettingsGroup(view.container, '本地存储');
     await openSettingsGroup(view.container, '更新');
     const sourceResultLine = (): string =>
       (view.container.querySelector('[data-role="download-source-result"]')?.textContent ?? '').trim();
-    const sourceSelect = view.container.querySelector<HTMLElement>('[aria-label="下载源"]');
+    await flush(8);
     check(
-      '更新卡带下载源选择（自动检测 / 国内 Gitee / 国际 GitHub）',
-      sourceSelect !== null && (sourceSelect.textContent ?? '').includes('自动检测'),
-      sourceSelect?.textContent?.trim() ?? '(无)',
+      '打开更新分组不自动测速，状态行说明下载前自动测',
+      sourceResultLine() === appUpdateCopy.lines.unmeasured && sourceCalls.length === 0,
+      `${sourceResultLine()} / ${sourceCalls.join(' / ') || '(无请求)'}`,
     );
-    // 强制重新探测：不依赖进页面时那一次（可能命中会话缓存或真实网络结果）
-    view.container.querySelector<HTMLElement>('[data-role="redetect-download-source"]')?.click();
-    const detected = await waitFor(
-      () => sourceResultLine().includes('自动：') && !sourceResultLine().includes('不可用'),
-      60,
-    );
+    const measureButton = (): HTMLElement | null =>
+      view.container.querySelector<HTMLElement>('[data-role="redetect-download-source"]');
+    check('来源下方的按钮是「测速」', (measureButton()?.textContent ?? '').trim() === '测速', measureButton()?.textContent ?? '(无)');
+    const sourceSelect = view.container.querySelector<HTMLElement>('[aria-label="来源"]');
+    sourceSelect?.click();
+    await flush(8);
+    const sourceOptions = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    const sourceOptionLabels = sourceOptions.map((item) => (item.textContent ?? '').trim());
     check(
-      '自动检测并发探测两个源并显示各自耗时',
-      detected && sourceResultLine().includes('Gitee（') && sourceResultLine().includes('GitHub（'),
-      sourceResultLine(),
+      '更新卡的来源可选自动 / 官网 / GitHub，默认自动',
+      sourceSelect !== null &&
+        (sourceSelect.textContent ?? '').trim() === '自动' &&
+        sourceOptionLabels.join('/') === '自动/官网/GitHub',
+      `${sourceSelect?.textContent?.trim() ?? '(无)'} / ${sourceOptionLabels.join('/')}`,
     );
-
-    // 手动切到 Gitee：检查更新只请求 gitee.com 的发布接口
+    sourceOptions[0]?.click();
+    await flush(8);
+    // 手动切到官网：开发版仍从 GitHub 检查更新
     if (sourceSelect instanceof window.HTMLElement) sourceSelect.click();
     await flush(8);
-    const giteeOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
-      (item.textContent ?? '').includes('国内（Gitee）'),
+    const siteOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+      (item.textContent ?? '').trim() === '官网',
     );
-    giteeOption?.click();
+    siteOption?.click();
     await flush(12);
     check(
-      '手动切到国内 Gitee 后状态行改为「手动」',
-      sourceResultLine().includes('手动：Gitee'),
-      sourceResultLine(),
+      '手动选官网后保存选择，还没测速',
+      (sourceSelect?.textContent ?? '').trim() === '官网' && sourceResultLine() === appUpdateCopy.lines.unmeasured,
+      `${sourceSelect?.textContent?.trim() ?? '(无)'} / ${sourceResultLine()}`,
     );
     sourceCalls.length = 0;
     const checkButton = view.container.querySelector<HTMLElement>('button[aria-label="检查更新"]');
     if (checkButton instanceof window.HTMLElement) checkButton.click();
-    await waitFor(() => sourceCalls.includes(giteeVersionDev), 40);
+    await waitFor(() => sourceCalls.includes(githubVersionDev), 40);
     await flush(6);
-    const giteeCheckCalls = [...sourceCalls];
+    const siteCheckCalls = [...sourceCalls];
     check(
-      '手动选 Gitee 后检查更新读 gitee.com/muyangplus/dawn-tick-assets/raw/dev/version.json，不请求 GitHub',
-      giteeCheckCalls.includes(giteeVersionDev) &&
-        !giteeCheckCalls.some((url) => url.includes('api.github.com') || url.includes('raw.githubusercontent.com')),
-      giteeCheckCalls.join(' / ') || '(无请求)',
+      '开发版手动选官网后检查更新读 GitHub 的 dev 清单，不请求官网',
+      siteCheckCalls.includes(githubVersionDev) && !requestedSite(siteCheckCalls),
+      siteCheckCalls.join(' / ') || '(无请求)',
     );
-    const giteeDialog = document.querySelector<HTMLElement>('[data-role="update-dialog"]');
+    const siteDialog = document.querySelector<HTMLElement>('[data-role="update-dialog"]');
     check(
-      '更新弹窗显示下载源 Gitee',
-      giteeDialog !== null && (giteeDialog.textContent ?? '').includes('下载源 Gitee'),
-      (giteeDialog?.textContent ?? '').slice(0, 60),
+      '更新弹窗显示实际的下载源 GitHub',
+      siteDialog !== null && (siteDialog.textContent ?? '').includes('下载源 GitHub'),
+      (siteDialog?.textContent ?? '').slice(0, 60),
     );
     // 下载 URL 指向同源 raw 文件：清单只有文件名，绝对地址由 assets 仓库分支拼出
-    const giteeStatus = await checkForUpdate({
+    const devStatus = await checkForUpdate({
       channel: 'dev',
       receiveBeta: false,
       currentVersion: '0.0.1',
-      source: 'gitee',
+      source: 'site',
     });
     check(
-      'Gitee 清单的下载 URL 与校验文件都指向同源 assets raw',
-      giteeStatus.manifest?.assets?.windows?.url ===
-        `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-windows-x64-setup.exe` &&
-        giteeStatus.manifest?.checksumsUrl ===
-          'https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/SHA256SUMS.txt',
-      `${giteeStatus.manifest?.assets?.windows?.url ?? '(无)'} / ${giteeStatus.manifest?.checksumsUrl ?? '(无)'}`,
+      '开发版清单的下载 URL 与校验文件都指向 GitHub 的 assets raw',
+      devStatus.manifest?.assets?.windows?.url ===
+        `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-windows-x64-setup.exe` &&
+        devStatus.manifest?.checksumsUrl ===
+          'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/SHA256SUMS.txt',
+      `${devStatus.manifest?.assets?.windows?.url ?? '(无)'} / ${devStatus.manifest?.checksumsUrl ?? '(无)'}`,
     );
-    const defaultAndroidPlan = planUpdateDownload(giteeStatus.manifest, 'android');
+    const defaultAndroidPlan = planUpdateDownload(devStatus.manifest, 'android');
     check(
       '非 Android / 探测不出 ABI 时按 arm64 选 -android-arm64-v8a.apk',
       preferredAndroidAbi() === 'arm64-v8a' &&
         defaultAndroidPlan.kind === 'download' &&
         defaultAndroidPlan.target.url ===
-          `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-android-arm64-v8a.apk` &&
+          `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-android-arm64-v8a.apk` &&
         defaultAndroidPlan.target.assetName === `DawnTick-${newerVersion}-dev-android-arm64-v8a.apk`,
       defaultAndroidPlan.kind === 'download' ? defaultAndroidPlan.target.url : '(无 Android 包)',
     );
@@ -3302,14 +3360,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
         channel: 'dev',
         receiveBeta: false,
         currentVersion: '0.0.1',
-        source: 'gitee',
+        source: 'site',
       });
       const v7Plan = planUpdateDownload(v7Status.manifest, 'android');
       check(
         'armeabi-v7a 设备选 android32：下载 URL 与包名都指向 -android-armeabi-v7a.apk',
         v7Plan.kind === 'download' &&
           v7Plan.target.url ===
-            `https://gitee.com/muyangplus/dawn-tick-assets/raw/dev/DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk` &&
+            `https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk` &&
           v7Plan.target.assetName === `DawnTick-${newerVersion}-dev-android-armeabi-v7a.apk`,
         v7Plan.kind === 'download' ? v7Plan.target.url : '(无 Android 包)',
       );
@@ -3324,10 +3382,16 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     if (sourceSelect instanceof window.HTMLElement) sourceSelect.click();
     await flush(8);
     const githubOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
-      (item.textContent ?? '').includes('国际（GitHub）'),
+      (item.textContent ?? '').trim() === 'GitHub',
     );
     githubOption?.click();
     await flush(12);
+    check(
+      'Web 版来源选 GitHub 也不显示镜像设置',
+      (sourceSelect?.textContent ?? '').trim() === 'GitHub' &&
+        view.container.querySelector('[data-role="github-mirror-select"]') === null,
+      sourceSelect?.textContent?.trim() ?? '(无)',
+    );
     sourceCalls.length = 0;
     const checkButtonAgain = view.container.querySelector<HTMLElement>('button[aria-label="检查更新"]');
     if (checkButtonAgain instanceof window.HTMLElement) checkButtonAgain.click();
@@ -3335,46 +3399,36 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     await flush(6);
     const githubCheckCalls = [...sourceCalls];
     check(
-      '手动选 GitHub 后检查更新读 raw.githubusercontent.com 的 assets 分支，不请求 Gitee',
-      githubCheckCalls.includes(githubVersionDev) && !githubCheckCalls.some((url) => url.includes('gitee.com')),
+      '手动选 GitHub 后检查更新读 raw.githubusercontent.com 的 assets 分支，不请求官网',
+      githubCheckCalls.includes(githubVersionDev) && !requestedSite(githubCheckCalls),
       githubCheckCalls.join(' / ') || '(无请求)',
     );
     closeUpdatePrompt();
     dismissUpdateTask();
     await flush(8);
 
-    // 重新检测：强制重新探测两个源并回到自动选择（探测读当前渠道 dev 分支的 version.json + 便携包）
+    // 改回自动后测速：读当前渠道 dev 分支的 version.json，再取真实安装包的开头
     if (sourceSelect instanceof window.HTMLElement) sourceSelect.click();
     await flush(8);
     const autoOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
-      (item.textContent ?? '').includes('自动检测'),
+      (item.textContent ?? '').trim() === '自动',
     );
     autoOption?.click();
     await flush(12);
-    await waitFor(() => sourceResultLine().includes('自动：'), 40);
     sourceCalls.length = 0;
-    const redetect = view.container.querySelector<HTMLElement>('[data-role="redetect-download-source"]');
-    redetect?.click();
-    await waitFor(
-      () =>
-        sourceCalls.includes(giteeVersionDev) &&
-        sourceCalls.includes(githubVersionDev) &&
-        sourceCalls.includes(giteePortableDev) &&
-        sourceCalls.includes(githubPortableDev),
-      40,
-    );
+    measureButton()?.click();
+    await waitFor(() => sourceResultLine().includes('/s'), 60);
     check(
-      '「重新检测」探测两个源的当前渠道 version.json 与真实便携包，并显示自动选择结果',
-      sourceResultLine().includes('自动：') &&
-        sourceCalls.includes(giteeVersionDev) &&
+      '「测速」读当前渠道的清单与真实安装包，不从官网取包；Web 端只显示 GitHub 直连的速度',
+      (sourceSelect?.textContent ?? '').trim() === '自动' &&
+        /^GitHub [\d.]+ [KMG]?B\/s$/.test(sourceResultLine()) &&
         sourceCalls.includes(githubVersionDev) &&
-        sourceCalls.includes(giteePortableDev) &&
-        sourceCalls.includes(githubPortableDev),
+        sourceCalls.includes(githubWebDev) &&
+        !requestedSite(sourceCalls),
       `${sourceResultLine()} / ${sourceCalls.join(' / ') || '(无请求)'}`,
     );
   } finally {
     Object.defineProperty(globalThis, 'fetch', { value: realSourceFetch, configurable: true, writable: true });
-    // 不清理会话缓存：后续分组重挂载直接复用这次桩结果，避免再打真实网络
   }
   // 开发者特性：默认关，打开后诊断入口出现、关掉后又隐藏
   const devSwitch = view.container.querySelector('[aria-label="开发者特性"]');
@@ -4255,7 +4309,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       autoDownloadSwitch?.outerHTML.slice(0, 160) ?? '(无)',
     );
 
-    // GitHub 镜像：只在桌面与安卓端显示；直连、内置镜像、自定义地址三选一，非法地址就地报错且不落库
+    // GitHub 镜像：桌面与安卓端来源选 GitHub 时显示；可选自动、直连、线路清单里的镜像或自定义地址，非法地址就地报错且不落库
     const mirrorStore = await openIndexedDbStorage();
     const mirrorSelect = (): HTMLElement | null =>
       view.container.querySelector<HTMLElement>('[data-role="github-mirror-select"]');
@@ -4286,31 +4340,71 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       blurInput(box);
       await flush(16);
     };
-    const { githubMirrorDirect, githubMirrorCustom } = updateSettingsCopy;
-    const firstMirror = GITHUB_MIRRORS[0] ?? '';
-    const lastMirror = GITHUB_MIRRORS.at(-1) ?? '';
-    const mirrorHost = (mirror: string): string => new URL(mirror).host;
+    const { githubMirrorAuto, githubMirrorDirect, githubMirrorCustom } = updateSettingsCopy;
+    const listed = githubMirrorsOf(lineListSnapshot());
+    const firstMirror = listed[0]!;
+    const lastMirror = listed.at(-1)!;
+    const chooseSource = async (label: string): Promise<void> => {
+      view.container.querySelector<HTMLElement>('[data-role="download-source-select"]')?.click();
+      await flush(8);
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => (item.textContent ?? '').trim() === label)
+        ?.click();
+      await flush(16);
+    };
+
+    const mirrorBySource = [`初始=${mirrorChoice() || '隐藏'}`];
+    for (const label of ['官网', '自动', 'GitHub']) {
+      await chooseSource(label);
+      mirrorBySource.push(`${label}=${mirrorChoice() || '隐藏'}`);
+    }
+    check(
+      '只有来源选 GitHub 时显示镜像项',
+      mirrorBySource.join(' ') === `初始=隐藏 官网=隐藏 自动=隐藏 GitHub=${githubMirrorAuto}`,
+      mirrorBySource.join(' '),
+    );
+
+    mirrorSelect()?.click();
+    await flush(8);
+    const mirrorOptions = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    const mirrorLabels = mirrorOptions.map((item) => (item.textContent ?? '').trim());
+    check(
+      '镜像选项为自动、直连、线路清单里的镜像与自定义地址',
+      mirrorLabels.join('/') === [githubMirrorAuto, githubMirrorDirect, ...listed.map((mirror) => mirror.name), githubMirrorCustom].join('/'),
+      mirrorLabels.join('/'),
+    );
+    mirrorOptions[0]?.click();
+    await flush(16);
 
     check(
-      'GitHub 镜像默认直连，不显示地址输入框',
-      mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      'GitHub 镜像默认自动，不显示地址输入框',
+      mirrorChoice() === githubMirrorAuto && mirrorInput() === null && ['', 'auto'].includes(await storedMirror()),
       await mirrorState(),
     );
 
-    const pickedListed = await chooseMirror(mirrorHost(firstMirror));
+    await chooseMirror(githubMirrorCustom);
+    check(
+      'GitHub 镜像从自动改选「自定义地址」后，输入框留空，没填前不保存',
+      mirrorChoice() === githubMirrorCustom &&
+        mirrorInput()?.value === '' &&
+        (await mirrorStore.readMeta('github_mirror')) === undefined,
+      await mirrorState(),
+    );
+
+    const pickedListed = await chooseMirror(firstMirror.name);
     check(
       '选内置 GitHub 镜像后直接保存，不显示地址输入框',
       pickedListed &&
-        mirrorChoice() === mirrorHost(firstMirror) &&
+        mirrorChoice() === firstMirror.name &&
         mirrorInput() === null &&
-        (await storedMirror()) === firstMirror,
+        (await storedMirror()) === firstMirror.id,
       await mirrorState(),
     );
 
     const pickedCustom = await chooseMirror(githubMirrorCustom);
     check(
-      'GitHub 镜像从内置改选「自定义地址」后，输入框里是正在用的地址',
-      pickedCustom && mirrorChoice() === githubMirrorCustom && mirrorInput()?.value === firstMirror && mirrorAlert() === '',
+      'GitHub 镜像从清单里的改选「自定义地址」后，输入框留空，没填前不改已存的',
+      pickedCustom && mirrorChoice() === githubMirrorCustom && mirrorInput()?.value === '' && mirrorAlert() === '' && (await storedMirror()) === firstMirror.id,
       await mirrorState(),
     );
 
@@ -4319,7 +4413,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
       'GitHub 镜像填 http 地址时显示错误且不保存',
       mirrorAlert().includes('https://') &&
         mirrorInput()?.value === 'http://mirror.example.com' &&
-        (await storedMirror()) === firstMirror,
+        (await storedMirror()) === firstMirror.id,
       await mirrorState(),
     );
 
@@ -4337,14 +4431,14 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     // 输入框卸载时会补存草稿，非法草稿不能盖掉刚选的内置镜像
     await enterMirror('http://draft.example.com');
     const draftKept = mirrorInput()?.value === 'http://draft.example.com' && mirrorAlert() !== '';
-    const pickedOverDraft = await chooseMirror(mirrorHost(lastMirror));
+    const pickedOverDraft = await chooseMirror(lastMirror.name);
     check(
       '留着非法草稿切到内置 GitHub 镜像，保存的是内置镜像',
       draftKept &&
         pickedOverDraft &&
-        mirrorChoice() === mirrorHost(lastMirror) &&
+        mirrorChoice() === lastMirror.name &&
         mirrorInput() === null &&
-        (await storedMirror()) === lastMirror,
+        (await storedMirror()) === lastMirror.id,
       `草稿=${draftKept} ${await mirrorState()}`,
     );
 
@@ -4353,19 +4447,28 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     const unsavedBox = mirrorInput();
     if (unsavedBox !== null) setInputValue(unsavedBox, 'https://unsaved.example.com');
     await flush(6);
-    await chooseMirror(mirrorHost(firstMirror));
+    await chooseMirror(firstMirror.name);
     check(
       '合法草稿未保存时切到内置 GitHub 镜像，保存的是内置镜像',
-      unsavedBox !== null && mirrorChoice() === mirrorHost(firstMirror) && (await storedMirror()) === firstMirror,
+      unsavedBox !== null && mirrorChoice() === firstMirror.name && (await storedMirror()) === firstMirror.id,
       await mirrorState(),
     );
 
     const pickedDirect = await chooseMirror(githubMirrorDirect);
     check(
-      'GitHub 镜像选直连后清空已存地址',
-      pickedDirect && mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === '',
+      'GitHub 镜像可选直连',
+      pickedDirect && mirrorChoice() === githubMirrorDirect && mirrorInput() === null && (await storedMirror()) === 'direct',
       await mirrorState(),
     );
+
+    const pickedAuto = await chooseMirror(githubMirrorAuto);
+    check(
+      'GitHub 镜像可改回自动',
+      pickedAuto && mirrorChoice() === githubMirrorAuto && mirrorInput() === null && (await storedMirror()) === 'auto',
+      await mirrorState(),
+    );
+
+    await chooseSource('自动');
     updatePrimary?.click();
     await waitFor(() => updateTaskSnapshot().status === 'failed', 40);
     await flush(6);
@@ -4563,7 +4666,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     available: true,
     error: null,
     feed: 'release',
-    source: 'gitee',
+    source: 'site',
     fallbackFrom: 'github',
     current: appVersion(),
     latest: '0.5.3',
@@ -4573,7 +4676,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     platform: 'windows',
     installKind: 'installed',
     host: slowUpdateHost,
-    source: 'gitee',
+    source: 'site',
   });
   requestUpdatePrompt(backgroundPrompt);
   await flush(2);
@@ -4604,7 +4707,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     backgroundDetail || backgroundTask?.textContent?.trim() || '(无)',
   );
   const backgroundSource = backgroundTask?.querySelector('[data-role="update-task-source"]')?.textContent ?? '';
-  check('后台任务显示下载来源（Gitee）', backgroundSource.includes('来源 Gitee'), backgroundSource || '(无)');
+  check('后台任务显示下载来源（官网）', backgroundSource.includes('来源 官网'), backgroundSource || '(无)');
   (releaseSlowChunk as (() => void) | null)?.();
   await flush(8);
   check(
@@ -8013,7 +8116,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
     filteredEntries.length >= 1 &&
       filteredEntries.length < helpEntries.length &&
       filteredCount.includes('找到') &&
-      filteredEntries.some((entry) => (entry.textContent ?? '').includes('下载源')),
+      filteredEntries.some((entry) => (entry.textContent ?? '').includes('更新来源与镜像')),
     `${filteredCount.trim()} / 命中 ${filteredEntries.length} 条`,
   );
   if (helpSearch !== null) setInputValue(helpSearch, '绝对不存在的帮助关键词zzz');

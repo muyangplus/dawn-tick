@@ -36,15 +36,18 @@ const PRODUCTS = [
   `${PREFIX}-web.zip`,
 ];
 
-/** 造一份与 out/ 实际文件一致的 v2 version.json；可额外塞入 mirror.json 验证它被忽略。 */
-function seed({ channel = CHANNEL, omit = [], extra = [] } = {}) {
+/**
+ * 造一份与 out/ 实际文件一致的 v2 version.json；可额外塞入 mirror.json 验证它被忽略。
+ * `arm32: false` 是停发 32 位包后的产物；`omit` 在写完清单后才删文件。
+ */
+function seed({ channel = CHANNEL, omit = [], extra = [], arm32 = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'publish-assets-'));
   const prefix = `DawnTick-${VERSION}-${channel}`;
   const names = [
     `${prefix}-windows-x64-setup.exe`,
     `${prefix}-windows-x64-portable.zip`,
     `${prefix}-android-arm64.apk`,
-    `${prefix}-android-arm32.apk`,
+    ...(arm32 ? [`${prefix}-android-arm32.apk`] : []),
     `${prefix}-web.zip`,
   ];
   for (const name of names) writeFileSync(join(dir, name), `内容：${name}\n`);
@@ -166,6 +169,38 @@ test('loadVersionJson：缺文件 / 哈希或体积不符 / schema 不是 2 都�
     assert.throws(() => loadVersionJson(noVersion), /缺少 version\.json/);
   } finally {
     rmSync(noVersion, { recursive: true, force: true });
+  }
+});
+
+test('没有 32 位安装包的清单：校验与推送照常，README 不列 32 位一行', () => {
+  const dir = seed({ arm32: false });
+  try {
+    const manifest = loadVersionJson(dir);
+    assert.deepEqual(Object.keys(manifest.files), ['windowsSetup', 'windowsPortable', 'android', 'web']);
+    const result = publishAssets({ outDir: dir, channel: CHANNEL, tag: TAG, dryRun: true, publicKeys: [] });
+    assert.equal(result.files, 6, '4 个产物 + SHA256SUMS.txt + version.json');
+
+    const readme = renderReadme(manifest);
+    assert.match(readme, /\| Android arm64-v8a \|/);
+    assert.doesNotMatch(readme, /armeabi-v7a|32 位|undefined|null/);
+
+    const { web: _web, ...withoutWeb } = manifest.files;
+    assert.throws(
+      () => validateVersionJson({ ...manifest, files: withoutWeb }, selectAssets(dir)),
+      /缺少发布产物：web（/,
+      '必需产物仍不能缺',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('清单写了 android32 但文件缺失时报错', () => {
+  const dir = seed({ omit: [`${PREFIX}-android-arm32.apk`] });
+  try {
+    assert.throws(() => loadVersionJson(dir), /缺少发布产物：android32（/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

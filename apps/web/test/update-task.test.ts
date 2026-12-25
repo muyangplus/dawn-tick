@@ -16,6 +16,7 @@ import {
   subscribeUpdateTask,
   updateTaskSnapshot,
 } from '../src/lib/update-task.ts';
+import { LINE_LIST_URL } from '../src/lib/download-line-store.ts';
 import { setWindowsInstallKindForTests } from '../src/lib/update-install.ts';
 
 const CONTENT = new TextEncoder().encode('dawn-tick background update payload');
@@ -77,11 +78,15 @@ interface HostCalls {
 
 function fakeHost(options: HostOptions = {}): { host: UpdateDownloadHost; calls: HostCalls } {
   const calls: HostCalls = { writes: [], installs: [], portables: [], exits: 0 };
-  let fetchCount = 0;
+  let failNext = options.failFirst === true;
   const host: UpdateDownloadHost = {
-    fetchImpl: async () => {
-      fetchCount += 1;
-      if (options.failFirst === true && fetchCount === 1) throw new Error('offline');
+    fetchImpl: async (url) => {
+      if (String(url) === LINE_LIST_URL) return new Response(null, { status: 404 });
+      if (failNext) {
+        failNext = false;
+        // 404 不重试，任务直接失败
+        return new Response(null, { status: 404 });
+      }
       return new Response(CONTENT, {
         status: 200,
         headers: { 'content-length': String(CONTENT.length) },
@@ -380,7 +385,7 @@ test('失败可重试：沿用同一份清单与出口，重试后 ready', async
   const { host, calls } = fakeHost({ failFirst: true });
   const failed = await startBackgroundUpdate(manifest(), { ...WINDOWS, host });
   assert.equal(failed.status, 'failed');
-  assert.match(String(failed.error), /offline/);
+  assert.match(String(failed.error), /404/);
   assert.equal(isUpdateTaskBusy(failed.status), false);
 
   const retried = await retryUpdateTask();

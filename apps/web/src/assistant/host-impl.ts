@@ -31,11 +31,11 @@ import { readWebdavPassword } from '../lib/credentials.ts';
 import { buildIcsExport } from '../lib/ics-export.ts';
 import { buildSemesterStats } from '../lib/semester-stats.ts';
 import { semesterReportCsv, semesterReportFileName } from '../lib/semester-report.ts';
+import { checkWithSettings } from '../lib/update-check.ts';
 import { updateFetch } from '../lib/update-fetch.ts';
 import { registerPendingRestart } from '../pending-restart.ts';
 import { saveText } from '../screens/settings/file-export.ts';
 import { formatBytes } from '../screens/settings/format.ts';
-import { checkForUpdate, resolveReceiveBeta } from '../update.ts';
 import { davConfigured, downloadAndApply, uploadPackage, type DavSettings } from '../webdav.ts';
 import { canUseWidget, showWidget } from '../widget-window.ts';
 import type { AssistantHost, AssistantNavTarget } from './host.ts';
@@ -220,16 +220,7 @@ export function createAssistantHost(deps: AssistantHostDeps): AssistantHost {
     },
 
     async checkUpdate() {
-      const settings = deps.settings();
-      const status = await checkForUpdate({
-        channel: CHANNEL,
-        receiveBeta: resolveReceiveBeta(settings.receiveBeta, CHANNEL),
-        currentVersion: appVersion(),
-        fetchImpl: updateFetch(),
-        mirror: settings.githubMirror,
-        ...(settings.downloadSource === 'auto' ? {} : { source: settings.downloadSource }),
-        fallback: true,
-      });
+      const status = await checkWithSettings(deps.settings(), updateFetch());
       if (status.error !== null) throw fail(copy.updateFailed, status.error);
       return {
         available: status.available,

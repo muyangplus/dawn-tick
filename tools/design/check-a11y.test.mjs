@@ -77,7 +77,7 @@ test('soft 的背景没有高光，glass 的高光与底色不同', () => {
   }
 });
 
-test('styles.css 的默认颜色与青春活力浅色 soft 一致', () => {
+test('styles.css 的默认颜色与清爽学院浅色 soft 一致', () => {
   assert.deepEqual(checkRootColors(styles), []);
 });
 

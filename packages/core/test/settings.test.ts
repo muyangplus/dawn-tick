@@ -14,6 +14,8 @@ import {
   WAL_MODES,
   WIDGET_STYLE_LABEL,
   WIDGET_STYLES,
+  WIDGET_TODO_EXAMS,
+  WIDGET_TODO_EXAMS_LABEL,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   readSettings,
@@ -30,6 +32,15 @@ test('周视图天数可选 1–7 天', async () => {
     assert.equal(settings.viewDays, days);
   }
   assert.equal((await readSettings(storage)).viewDays, 7);
+});
+
+test('默认配色为清爽学院，选过的配色保持不变', async () => {
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).themePreset, 'fresh');
+
+  await writeSettings(storage, { themePreset: 'vivid' });
+  assert.equal(await storage.readMeta('theme_preset'), 'vivid');
+  assert.equal((await readSettings(storage)).themePreset, 'vivid');
 });
 
 test('周视图天数超出范围被拒绝', async () => {
@@ -171,18 +182,18 @@ test('旧库悬浮窗样式读取兼容，未知值回退 bar', async () => {
   assert.equal(await storage.readMeta('widget_variant'), 'exam-future');
 });
 
-test('下载源默认自动检测，可切国内 / 国际并持久化', async () => {
-  assert.deepEqual([...DOWNLOAD_SOURCE_CHOICES], ['auto', 'gitee', 'github']);
+test('更新来源默认自动，可切官网 / GitHub 并持久化', async () => {
+  assert.deepEqual([...DOWNLOAD_SOURCE_CHOICES], ['auto', 'site', 'github']);
   const storage = createStorage();
-  assert.equal((await readSettings(storage)).downloadSource, 'auto', '新装默认自动检测');
-  const saved = await writeSettings(storage, { downloadSource: 'gitee' });
-  assert.equal(saved.downloadSource, 'gitee');
-  assert.equal(await storage.readMeta('download_source'), 'gitee');
-  assert.equal((await readSettings(storage)).downloadSource, 'gitee');
+  assert.equal((await readSettings(storage)).downloadSource, 'auto', '新装默认自动');
+  const saved = await writeSettings(storage, { downloadSource: 'site' });
+  assert.equal(saved.downloadSource, 'site');
+  assert.equal(await storage.readMeta('download_source'), 'site');
+  assert.equal((await readSettings(storage)).downloadSource, 'site');
   assert.equal((await writeSettings(storage, { downloadSource: 'github' })).downloadSource, 'github');
 });
 
-test('旧库缺少 download_source 时按自动检测读取，非法值被拒', async () => {
+test('旧库缺少 download_source 时按自动读取，非法值被拒', async () => {
   const storage = createStorage();
   // 只写旧版本已有的键：download_source 缺失，模拟从旧版本升上来的库
   await storage.writeMeta('view_days', '7');
@@ -194,10 +205,20 @@ test('旧库缺少 download_source 时按自动检测读取，非法值被拒', 
   assert.equal((await readSettings(storage)).downloadSource, 'auto');
 
   await assert.rejects(
-    () => writeSettings(storage, { downloadSource: 'gitlab' as unknown as 'gitee' }),
+    () => writeSettings(storage, { downloadSource: 'gitlab' as unknown as 'site' }),
     /下载源/,
   );
   assert.equal(await storage.readMeta('download_source'), 'gitlab', '非法值不落库');
+});
+
+test('旧值 gitee 读出来是自动，不能再写入，改选后覆盖', async () => {
+  const storage = createStorage();
+  await storage.writeMeta('download_source', 'gitee');
+  assert.equal((await readSettings(storage)).downloadSource, 'auto');
+  assert.equal((await writeSettings(storage, { viewDays: 5 })).downloadSource, 'auto', '改别的设置不受影响');
+  await assert.rejects(() => writeSettings(storage, { downloadSource: 'gitee' as unknown as 'site' }), /下载源/);
+  await writeSettings(storage, { downloadSource: 'site' });
+  assert.equal(await storage.readMeta('download_source'), 'site');
 });
 
 test('一次写入里有一项不合法时整批不写', async () => {
@@ -285,6 +306,32 @@ test('小组件样式非法值拒写，库里写坏时回退跟随界面风格',
 
   await storage.writeMeta('widget_style', 'neon');
   assert.equal((await readSettings(storage)).widgetStyle, 'follow');
+});
+
+test('待办小组件里的考试默认按日期混排，三种都可保存并读回，随备份导出', async () => {
+  assert.equal(DEFAULT_SETTINGS.widgetTodoExams, 'date');
+  assert.deepEqual([...WIDGET_TODO_EXAMS], ['date', 'first', 'hidden']);
+  assert.deepEqual(WIDGET_TODO_EXAMS.map((mode) => WIDGET_TODO_EXAMS_LABEL[mode]), ['按日期混排', '最近一场置顶', '不显示']);
+  assert.ok(SETTING_META_KEYS.includes('widget_todo_exams'));
+  assert.ok(!EXPORT_EXCLUDED_KEYS.includes('widget_todo_exams'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).widgetTodoExams, 'date');
+  assert.equal(await storage.readMeta('widget_todo_exams'), undefined, '读取默认值不写库');
+  for (const mode of [...WIDGET_TODO_EXAMS].reverse()) {
+    assert.equal((await writeSettings(storage, { widgetTodoExams: mode })).widgetTodoExams, mode);
+    assert.equal(await storage.readMeta('widget_todo_exams'), mode);
+    assert.equal((await readSettings(storage)).widgetTodoExams, mode);
+  }
+});
+
+test('待办小组件里的考试非法值拒写，库里写坏时回退按日期混排', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { widgetTodoExams: 'hidden' });
+  await assert.rejects(writeSettings(storage, { widgetTodoExams: 'last' as never }), /待办小组件里的考试/);
+  assert.equal(await storage.readMeta('widget_todo_exams'), 'hidden', '非法值不落库');
+
+  await storage.writeMeta('widget_todo_exams', 'last');
+  assert.equal((await readSettings(storage)).widgetTodoExams, 'date');
 });
 
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {

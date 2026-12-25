@@ -59,8 +59,8 @@ test('倒计时：刚勾完的那一次当天仍显示，次日换成下一次�
 
 test('顶部待办数：重复条目每周算一次，只计到本周', () => {
   const todos = [...weekly([4]), eventRowOf({ id: 'later', on_date: '2026-12-30' })];
-  assert.equal(countTodos({ todos, semester, week: 6 }), 4);
-  assert.equal(countTodos({ todos, semester, week: 3 }), 1);
+  assert.equal(countTodos({ exams: [], todos, semester, week: 6, timeZone: TIME_ZONE }, FIXED_NOW), 4);
+  assert.equal(countTodos({ exams: [], todos, semester, week: 3, timeZone: TIME_ZONE }, FIXED_NOW), 1);
 });
 
 /** 每天 08:00 的日程，2026-10-10 到 10-16；现在是 10-13 10:30。 */
@@ -96,7 +96,32 @@ test('按日期重复且要手动确认：过期的只留最近一次未完成�
 
 test('顶部待办数：按日期重复的日程整条算一次，不看学期与周次', () => {
   const todos = [...daily(), ...weekly([4]), ...daily({ id: 'read' })];
-  assert.equal(countTodos({ todos, semester, week: 6 }), 5);
-  assert.equal(countTodos({ todos, semester, week: 3 }), 2);
-  assert.equal(countTodos({ todos: daily(), semester: null, week: 1 }), 1);
+  assert.equal(countTodos({ exams: [], todos, semester, week: 6, timeZone: TIME_ZONE }, FIXED_NOW), 5);
+  assert.equal(countTodos({ exams: [], todos, semester, week: 3, timeZone: TIME_ZONE }, FIXED_NOW), 2);
+  assert.equal(countTodos({ exams: [], todos: daily(), semester: null, week: 1, timeZone: TIME_ZONE }, FIXED_NOW), 1);
+});
+
+test('顶部待办数：考试只计没考完且没勾选完成的，不看周次', () => {
+  const exam = (id: string, overrides: Partial<EventRow>): EventRow => eventRowOf({ id, type: 'exam', ...overrides });
+  const count = (exams: EventRow[], todos: EventRow[] = [], now = FIXED_NOW): number =>
+    countTodos({ exams, todos, semester, week: 6, timeZone: TIME_ZONE }, now);
+  const start = FIXED_NOW + 1000;
+  const end = FIXED_NOW + 2000;
+
+  assert.equal(count([exam('a', { start_at: start }), exam('b', { start_at: start, end_at: end })]), 2);
+  assert.equal(count([exam('later', { on_date: '2027-01-05', start_at: dateWallClockToEpoch('2027-01-05', '09:00', TIME_ZONE) })]), 1);
+  assert.equal(count([exam('done', { start_at: start, done: 1, updated_at: FIXED_NOW })]), 0);
+
+  const timed = [exam('b', { start_at: start, end_at: end, manual_done: 1 })];
+  assert.deepEqual([start, end - 1, end].map((now) => count(timed, [], now)), [1, 1, 0]);
+  const startOnly = [exam('a', { start_at: start })];
+  assert.deepEqual([start - 1, start].map((now) => count(startOnly, [], now)), [1, 0]);
+
+  const over = dateWallClockToEpoch('2026-10-14', '00:00', TIME_ZONE);
+  const dateOnly = [exam('day', { on_date: '2026-10-13' })];
+  assert.deepEqual([over - 1, over].map((now) => count([], dateOnly, now)), [1, 0]);
+  assert.equal(count([], [exam('open', {})]), 1);
+  assert.equal(count([], [exam('open', { done: 1 })]), 0);
+
+  assert.equal(count([exam('a', { start_at: start })], weekly([4])), 4);
 });

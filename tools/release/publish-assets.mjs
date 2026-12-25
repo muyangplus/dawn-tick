@@ -11,7 +11,6 @@
  *   DawnTick-<版本>-<渠道>-windows-x64-setup.exe（`-beta.N` 标签的渠道段为 `beta.N`）
  *   DawnTick-<版本>-<渠道>-windows-x64-portable.zip
  *   DawnTick-<版本>-<渠道>-android-arm64.apk
- *   DawnTick-<版本>-<渠道>-android-arm32.apk
  *   DawnTick-<版本>-<渠道>-web.zip
  *   SHA256SUMS.txt（发布步骤已生成）
  *   README.md（本脚本生成，说明文件用途与下载入口）
@@ -41,6 +40,7 @@ import { join } from 'node:path';
 import { readPublicKeys, verifySignedManifest } from './sign-manifest.mjs';
 import {
   CHECKSUMS_FILE,
+  OPTIONAL_PLATFORM_KEYS,
   PLATFORM_KEYS,
   PLATFORM_SUFFIXES,
   SIGNED_VERSION_FILE,
@@ -105,7 +105,7 @@ function asRecord(value) {
 
 /**
  * 校验 version.json v2 与 out/ 中的实际文件一致：
- * schema=2、五个产物齐全（Android 两个 ABI 包）、名字后缀对应平台、体积与 SHA256
+ * schema=2、必需产物齐全、名字后缀对应平台、体积与 SHA256
  * 和本地文件相同、校验清单存在。返回归一化后的清单（供调用方读 version / tag）。
  */
 export function validateVersionJson(manifest, files) {
@@ -127,6 +127,7 @@ export function validateVersionJson(manifest, files) {
   const normalized = {};
   const missing = [];
   for (const key of PLATFORM_KEYS) {
+    if (filesRecord[key] === undefined && OPTIONAL_PLATFORM_KEYS.includes(key)) continue;
     const entry = asRecord(filesRecord[key]);
     if (entry === null) {
       missing.push(key);
@@ -231,7 +232,9 @@ export function renderReadme(manifest) {
     `| Windows 安装包 | \`${file('windowsSetup')}\` |`,
     `| Windows 便携包 | \`${file('windowsPortable')}\` |`,
     `| Android arm64-v8a | \`${file('android')}\` |`,
-    `| Android armeabi-v7a（32 位） | \`${file('android32')}\` |`,
+    ...(manifest.files.android32 === undefined
+      ? []
+      : [`| Android armeabi-v7a（32 位） | \`${file('android32')}\` |`]),
     `| Web 静态包 | \`${file('web')}\` |`,
     '',
     `- \`${VERSION_FILE}\` 供应用检查更新，\`${CHECKSUMS_FILE}\` 是各文件的 SHA256。`,

@@ -43,12 +43,19 @@ export function countdownRows(rows: readonly EventRow[], now: number, timeZone: 
   return visible.filter((row) => picked.has(row));
 }
 
-/** 顶部统计的待办数：每周重复的每周算一次，只计到本周为止；按日期重复的日程整条算一次。 */
-export function countTodos(data: Pick<AppData, 'todos' | 'semester' | 'week'>): number {
+/**
+ * 顶部统计的待办数：每周重复的每周算一次，只计到本周为止；按日期重复的日程整条算一次。
+ * 考试只计还没考、没勾选完成的。
+ */
+export function countTodos(
+  data: Pick<AppData, 'exams' | 'todos' | 'semester' | 'week' | 'timeZone'>,
+  now: number,
+): number {
   const { semester } = data;
   const counted = new Set<string>();
   const first = (id: string): boolean => !counted.has(id) && counted.add(id).size > 0;
-  return data.todos.filter((row) => {
+  return [...data.exams, ...data.todos].filter((row) => {
+    if (row.type === 'exam') return row.done !== 1 && isCountdownVisible(row, now, data.timeZone);
     if (isDateRepeat(row)) return first(row.id);
     return (
       !isRepeating(row) ||

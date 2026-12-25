@@ -343,6 +343,20 @@ test('update_settings 的 widgetStyle 只接受四种样式', async () => {
   await assert.rejects(parse('update_settings', { widgetStyle: 1 }, fakeHost()), argError(/widgetStyle 应为文本/));
 });
 
+test('update_settings 的 widgetTodoExams 只接受三种位置', async () => {
+  for (const widgetTodoExams of ['first', 'hidden']) {
+    assert.deepEqual(await parse('update_settings', { widgetTodoExams }, fakeHost()), { widgetTodoExams });
+  }
+  assert.deepEqual(
+    await parse('update_settings', { widgetTodoExams: 'date' }, fakeHost({ settings: { widgetTodoExams: 'first' } })),
+    { widgetTodoExams: 'date' },
+  );
+  await assert.rejects(parse('update_settings', { widgetTodoExams: 'last' }, fakeHost()), argError(/widgetTodoExams 只能是 date \/ first \/ hidden/));
+  await assert.rejects(parse('update_settings', { widgetTodoExams: false }, fakeHost()), argError(/widgetTodoExams 应为文本/));
+  const current = (await invoke('get_settings', {}, fakeHost())) as Record<string, unknown>;
+  assert.equal(current['widgetTodoExams'], 'date');
+});
+
 test('update_settings 拒绝未知设置项', async () => {
   await assert.rejects(parse('update_settings', { fontFamily: 'serif' }, fakeHost()), argError(/没有设置项 fontFamily/));
 });
@@ -401,7 +415,7 @@ test('update_settings 拒绝 AI 接口地址与 WebDAV 地址、用户名，参�
 
 test('update_settings 先去掉首尾空白再校验时区与枚举', async () => {
   assert.deepEqual(await parse('update_settings', { timeZone: ' Asia/Tokyo ' }, fakeHost()), { timeZone: 'Asia/Tokyo' });
-  assert.deepEqual(await parse('update_settings', { theme: ' dark ', downloadSource: '\tgitee\n' }, fakeHost()), { theme: 'dark', downloadSource: 'gitee' });
+  assert.deepEqual(await parse('update_settings', { theme: ' dark ', downloadSource: '\tsite\n' }, fakeHost()), { theme: 'dark', downloadSource: 'site' });
   // 去空白后与当前相同也算没改
   await assert.rejects(parse('update_settings', { theme: ' system ' }, fakeHost()), argError(/没有要改的设置/));
   await assert.rejects(parse('update_settings', { timeZone: ' Mars/Olympus ' }, fakeHost()), argError(/无效的时区/));

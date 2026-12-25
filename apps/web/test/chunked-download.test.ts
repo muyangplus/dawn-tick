@@ -221,7 +221,7 @@ test('单片重试后成功：只重试失败的那一片，退避 300ms / 900ms
   assert.equal(attempts.get('bytes=262144-524287'), 2);
 });
 
-test('重试耗尽：三次都失败后整体报错，其它片已经跑完', async () => {
+test('重试耗尽：三次都失败后整体报错', async () => {
   const total = MIN_CHUNK_BYTES * 3;
   const full = bytesOf(total);
   const attempts = new Map<string, number>();
@@ -247,7 +247,7 @@ test('重试耗尽：三次都失败后整体报错，其它片已经跑完', as
   );
   assert.deepEqual(waits, [...CHUNK_RETRY_DELAYS_MS], '重试 2 次，退避 300/900');
   assert.equal(attempts.get('bytes=262144-524287'), 3, '首试 + 重试 2 次');
-  assert.equal(attempts.size, 3, '其它片照常请求');
+  assert.equal(attempts.size, 3, '重试期间其它片照常请求');
 });
 
 test('服务器不支持 Range（返回 200）：回退单流，进度不丢', async () => {

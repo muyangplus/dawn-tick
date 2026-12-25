@@ -22,18 +22,22 @@ export const updateSettingsCopy = {
   autoDownloadNeedsCheck: '开启「自动检查版本更新」后生效',
   releaseNotesLabel: '更新后显示新版本内容',
   releaseNotesDescription: '升级后首次打开时弹出更新内容',
-  downloadSourceLabel: '下载源',
-  downloadSourceHelp: '自动检测同时探测 Gitee 与 GitHub，选响应快的。某个源不可用或还没发布时，自动换另一个源。',
-  githubMirrorLabel: 'GitHub 镜像加速',
+  downloadSourceLabel: '来源',
+  downloadSourceHelp:
+    '自动时在官网、GitHub 与各镜像里选最快的，中断或太慢时换下一条。选定官网或 GitHub 后只用它。开发版只能从 GitHub 更新。',
+  githubMirrorAuto: '自动',
+  githubMirrorLabel: '镜像',
   githubMirrorHelp:
-    '镜像由第三方提供，可能限速或停用。更新清单与安装包经过镜像，不可用或签名、校验不符时改为直连。预设更新不经过镜像。',
-  githubMirrorDirect: '不使用（直连）',
+    '镜像由第三方提供，可能限速或停用。选定一条后只用它下载，连不上时请改回自动。预设更新不经过镜像。',
+  githubMirrorDirect: '直连',
+  githubMirrorGone: (id: string) => `${id}（已停用）`,
   githubMirrorCustom: '自定义地址',
   githubMirrorAddressLabel: '镜像地址',
   githubMirrorAddressHint: '需支持在后面接 GitHub 原始地址',
   githubMirrorPlaceholder: 'https://mirror.example.com',
-  redetectAria: '重新检测下载源',
-  redetectButton: '重新检测',
+  redetectAria: '测试各线路的速度',
+  redetectButton: '测速',
+  measureFailed: (reason: string) => fail('测速', reason, '请稍后再试'),
   ignoredVersion: (version: string) => `已忽略的版本：${version}`,
   unignoreAria: '取消忽略版本',
   unignoreButton: '取消忽略',
@@ -50,7 +54,7 @@ export const updateSettingsCopy = {
   checkingLabel: '正在检查更新…',
   checkFailed: { what: '检查更新', next: '请稍后再试' },
   checkFailedText: (reason: string) => fail('检查更新', reason, '请稍后再试'),
-  /** 来源说明：`正式版，来源 GitHub`，回退时追加 `；Gitee 不可用，已回退` */
+  /** 来源说明：`正式版，来源 GitHub`，回退时追加 `；官网 不可用，已回退` */
   checkSource: (channel: string, source: string, fallbackFrom?: string) =>
     fallbackFrom === undefined
       ? `${channel}，来源 ${source}`

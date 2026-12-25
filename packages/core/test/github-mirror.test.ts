@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GITHUB_MIRRORS, checkGithubMirror, normalizeGithubMirror } from '../src/github-mirror.ts';
+import {
+  GITHUB_MIRROR_AUTO,
+  GITHUB_MIRROR_DIRECT,
+  checkGithubMirror,
+  checkGithubMirrorSetting,
+  isCustomGithubMirror,
+  normalizeGithubMirror,
+  normalizeGithubMirrorSetting,
+} from '../src/github-mirror.ts';
 import { DEFAULT_SETTINGS, readSettings, writeSettings } from '../src/settings.ts';
 import { createStorage } from './kit/index.ts';
 
@@ -12,7 +20,6 @@ const INVALID: ReadonlyArray<[value: string, reason: RegExp]> = [
   ['https:/mirror.example.com', /https:\/\//],
   ['ftp://mirror.example.com', /https:\/\//],
   ['javascript:alert(1)', /https:\/\//],
-  ['mirror.example.com', /格式不对/],
   ['https://', /格式不对/],
   ['https://user@mirror.example.com', /用户名或密码/],
   ['https://user:pass@mirror.example.com', /用户名或密码/],
@@ -43,30 +50,71 @@ test('镜像地址校验：协议、账号、查询串与片段不合法时给�
   }
 });
 
-test('内置镜像列表非空、不重复，每条都是规范化后的合法地址', () => {
-  assert.ok(GITHUB_MIRRORS.length > 0);
-  assert.equal(new Set(GITHUB_MIRRORS).size, GITHUB_MIRRORS.length);
-  for (const mirror of GITHUB_MIRRORS) {
-    // 空串也能通过校验，但它表示直连，不能进列表
-    assert.notEqual(mirror, '');
-    assert.equal(checkGithubMirror(mirror), null, mirror);
-    assert.equal(normalizeGithubMirror(mirror), mirror);
+test('不带协议的域名是镜像代号，不是镜像地址', () => {
+  assert.match(String(checkGithubMirror('mirror.example.com')), /格式不对/);
+  assert.equal(checkGithubMirrorSetting('mirror.example.com'), null);
+  assert.equal(isCustomGithubMirror('mirror.example.com'), false);
+  assert.equal(isCustomGithubMirror('https://mirror.example.com'), true);
+  for (const value of ['Mirror.example.com', '-mirror', 'a b', 'a/b', 'a'.repeat(81)]) {
+    assert.notEqual(checkGithubMirrorSetting(value), null, value);
   }
 });
 
-test('GitHub 镜像默认留空，保存时规范化，可清空', async () => {
-  assert.equal(DEFAULT_SETTINGS.githubMirror, '');
+test('旧值迁移：空串改为直连，内置镜像地址改为代号，其他地址保留', () => {
+  for (const [old, now] of [
+    ['', GITHUB_MIRROR_DIRECT],
+    ['https://gh-proxy.com', 'gh-proxy.com'],
+    ['https://gh-proxy.com/', 'gh-proxy.com'],
+    ['https://ghfast.top', 'https://ghfast.top'],
+    ['https://mirror.example.com/gh/', 'https://mirror.example.com/gh'],
+    [GITHUB_MIRROR_AUTO, GITHUB_MIRROR_AUTO],
+    [GITHUB_MIRROR_DIRECT, GITHUB_MIRROR_DIRECT],
+    ['ghproxy.net', 'ghproxy.net'],
+  ] as const) {
+    assert.equal(normalizeGithubMirrorSetting(old), now, old);
+  }
+});
+
+test('与对象内置属性同名的镜像代号照常处理', () => {
+  assert.equal(normalizeGithubMirrorSetting('constructor'), 'constructor');
+  assert.equal(checkGithubMirrorSetting('constructor'), null);
+});
+
+test('镜像设置项：自动、直连与合法地址通过，auto 本身不是镜像地址', () => {
+  for (const value of [GITHUB_MIRROR_AUTO, GITHUB_MIRROR_DIRECT, '', 'https://mirror.example.com']) {
+    assert.equal(checkGithubMirrorSetting(value), null, value);
+  }
+  for (const [value, reason] of INVALID) assert.match(String(checkGithubMirrorSetting(value)), reason, value);
+  assert.notEqual(checkGithubMirror(GITHUB_MIRROR_AUTO), null);
+});
+
+test('GitHub 镜像默认自动，保存时规范化', async () => {
+  assert.equal(DEFAULT_SETTINGS.githubMirror, GITHUB_MIRROR_AUTO);
   const storage = createStorage();
-  assert.equal((await readSettings(storage)).githubMirror, '');
+  assert.equal((await readSettings(storage)).githubMirror, GITHUB_MIRROR_AUTO);
   assert.equal(await storage.readMeta(META_KEY), undefined, '读取默认值不写库');
 
   const saved = await writeSettings(storage, { githubMirror: ' https://mirror.example.com/gh/ ' });
   assert.equal(saved.githubMirror, 'https://mirror.example.com/gh');
   assert.equal(await storage.readMeta(META_KEY), 'https://mirror.example.com/gh');
+});
 
-  const cleared = await writeSettings(storage, { githubMirror: '' });
-  assert.equal(cleared.githubMirror, '');
-  assert.equal((await readSettings(storage)).githubMirror, '');
+test('GitHub 镜像可改直连与改回自动；库里的旧值读取时换成现在的写法', async () => {
+  const storage = createStorage();
+  for (const [old, now] of [
+    ['', GITHUB_MIRROR_DIRECT],
+    ['https://gh-proxy.com', 'gh-proxy.com'],
+    ['https://ghfast.top', 'https://ghfast.top'],
+  ] as const) {
+    await storage.writeMeta(META_KEY, old);
+    assert.equal((await readSettings(storage)).githubMirror, now, old);
+  }
+
+  for (const value of [GITHUB_MIRROR_AUTO, GITHUB_MIRROR_DIRECT, 'ghproxy.net']) {
+    assert.equal((await writeSettings(storage, { githubMirror: value })).githubMirror, value);
+    assert.equal(await storage.readMeta(META_KEY), value);
+    assert.equal((await readSettings(storage)).githubMirror, value);
+  }
 });
 
 test('非法镜像地址写入报错，同一次的其它设置也不落库', async () => {

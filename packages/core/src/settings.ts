@@ -2,7 +2,7 @@ import { checkQuietHours, DEFAULT_QUIET_HOURS, encodeQuietHours, parseQuietHours
 import { DEFAULT_TIME_ZONE } from './time.ts';
 import { readMetaMany, type Storage } from './storage.ts';
 import { checkGlobalShortcut } from './global-shortcut.ts';
-import { checkGithubMirror, normalizeGithubMirror } from './github-mirror.ts';
+import { GITHUB_MIRROR_AUTO, checkGithubMirrorSetting, normalizeGithubMirrorSetting } from './github-mirror.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ThemePreset = 'vivid' | 'fresh' | 'mono' | 'muted';
@@ -34,6 +34,15 @@ export const WIDGET_STYLE_LABEL: Record<WidgetStyle, string> = {
   block: '课程色块',
 };
 
+/** 考试在安卓待办小组件里的位置：date 与待办按时间混排，first 把最近一场放在第一行，hidden 不列出。 */
+export type WidgetTodoExams = 'date' | 'first' | 'hidden';
+export const WIDGET_TODO_EXAMS: readonly WidgetTodoExams[] = ['date', 'first', 'hidden'];
+export const WIDGET_TODO_EXAMS_LABEL: Record<WidgetTodoExams, string> = {
+  date: '按日期混排',
+  first: '最近一场置顶',
+  hidden: '不显示',
+};
+
 /** 日志级别；dev 渠道默认 trace，其余默认 info。 */
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
@@ -46,13 +55,13 @@ export const TODO_SORTS: readonly TodoSort[] = ['start', 'type', 'priority'];
 export type WalMode = 'auto' | 'on' | 'off';
 export const WAL_MODES: readonly WalMode[] = ['auto', 'on', 'off'];
 
-/** 更新下载源：auto 自动探测延迟，gitee 国内镜像，github 国际源。 */
-export type DownloadSourceChoice = 'auto' | 'gitee' | 'github';
-export const DOWNLOAD_SOURCE_CHOICES: readonly DownloadSourceChoice[] = ['auto', 'gitee', 'github'];
+/** 更新来源：auto 选最快的；site 官网，github 发布仓库。旧值 gitee 读出来按 auto。 */
+export type DownloadSourceChoice = 'auto' | 'site' | 'github';
+export const DOWNLOAD_SOURCE_CHOICES: readonly DownloadSourceChoice[] = ['auto', 'site', 'github'];
 export const DOWNLOAD_SOURCE_CHOICE_LABEL: Record<DownloadSourceChoice, string> = {
-  auto: '自动检测',
-  gitee: '国内（Gitee）',
-  github: '国际（GitHub）',
+  auto: '自动',
+  site: '官网',
+  github: 'GitHub',
 };
 
 /** 界面动效：system 跟随系统「减少动态效果」，full 始终播放，off 全部关闭。 */
@@ -100,6 +109,8 @@ export interface AppSettings {
   widgetBackground: WidgetBackground;
   /** 安卓桌面小组件样式 */
   widgetStyle: WidgetStyle;
+  /** 安卓待办小组件里的考试 */
+  widgetTodoExams: WidgetTodoExams;
   /** 注册开机自启 */
   autoStart: boolean;
   /** 开机自启时隐藏主窗口，仅驻留托盘 */
@@ -150,9 +161,9 @@ export interface AppSettings {
   autoDownloadUpdate: boolean;
   /** 更新到新版本后弹出新版本内容 */
   releaseNotesOnUpdate: boolean;
-  /** 更新下载源：自动探测 / 国内 Gitee / 国际 GitHub；旧库缺键按 auto */
+  /** 更新下载源：自动 / 官网 / GitHub；旧库缺键或存着 gitee 时按 auto */
   downloadSource: DownloadSourceChoice;
-  /** GitHub 源的镜像加速地址；空串为直连 */
+  /** GitHub 来源的镜像：auto 自动选，direct 直连，其余为镜像代号或自定义地址 */
   githubMirror: string;
   /** 待办排序：按开始时间 / 按类型 */
   todoSort: TodoSort;
@@ -202,12 +213,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   /** 新安装默认不显示周末；存量用户显式存过的 0/1 优先 */
   hideWeekends: true,
   theme: 'system',
-  themePreset: 'vivid',
+  themePreset: 'fresh',
   uiStyle: 'soft',
   motion: 'system',
   fontSize: 'standard',
   widgetBackground: 'light',
   widgetStyle: 'follow',
+  widgetTodoExams: 'date',
   autoStart: false,
   startHidden: true,
   globalShortcuts: false,
@@ -234,7 +246,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoDownloadUpdate: true,
   releaseNotesOnUpdate: true,
   downloadSource: 'auto',
-  githubMirror: '',
+  githubMirror: GITHUB_MIRROR_AUTO,
   todoSort: 'start',
   devFeatures: false,
   logEnabled: true,
@@ -373,6 +385,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   fontSize: oneOf('font_size', FONT_SIZE_MODES, '字号'),
   widgetBackground: oneOf('widget_background', WIDGET_BACKGROUNDS, '小组件背景'),
   widgetStyle: oneOf('widget_style', WIDGET_STYLES, '小组件样式'),
+  widgetTodoExams: oneOf('widget_todo_exams', WIDGET_TODO_EXAMS, '待办小组件里的考试'),
   autoStart: flag('auto_start'),
   startHidden: flag('start_hidden'),
   globalShortcuts: flag('global_shortcuts'),
@@ -406,9 +419,9 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
   githubMirror: {
     key: 'github_mirror',
-    parse: (raw, fallback) => (raw !== undefined && checkGithubMirror(raw) === null ? normalizeGithubMirror(raw) : fallback),
-    encode: normalizeGithubMirror,
-    check: checkGithubMirror,
+    parse: (raw, fallback) => (raw !== undefined && checkGithubMirrorSetting(raw) === null ? normalizeGithubMirrorSetting(raw) : fallback),
+    encode: normalizeGithubMirrorSetting,
+    check: checkGithubMirrorSetting,
   },
   todoSort: oneOf('todo_sort', TODO_SORTS, '待办排序'),
   devFeatures: flag('dev_features'),

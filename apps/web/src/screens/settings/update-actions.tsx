@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   DOWNLOAD_SOURCE_CHOICE_LABEL,
   DOWNLOAD_SOURCE_CHOICES,
@@ -62,12 +62,6 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
   /** 回滚复用安装链路：Web 只能刷新页面，不提供回滚入口 */
   const rollbackVisible =
     platform !== 'web' && canRollbackToStable({ current, channel: CHANNEL, latestStable: update.latestStable });
-
-  // 打开「更新」分组时解析下载源：自动模式探测一次并缓存 10 分钟，手动模式不探测
-  useEffect(() => {
-    void update.ensureSource();
-    // 只在下载源设置变化时重新解析；update 每次渲染都是新对象，不做依赖
-  }, [settings.downloadSource, settings.githubMirror]);
 
   async function unignore(): Promise<void> {
     try {
@@ -167,7 +161,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           onCheckedChange={(checked) => void onPatch({ releaseNotesOnUpdate: checked })}
           ariaLabel={updateSettingsCopy.releaseNotesLabel}
         />
-        {/* 下载源：自动探测 Gitee / GitHub 的 version.json，选完成快的；也可手动指定 */}
+        {/* 来源与镜像：自动时选最快的线路；镜像只用于 GitHub */}
         <div className="flex flex-col gap-2" data-role="download-source-group">
           <Field
             label={updateSettingsCopy.downloadSourceLabel}
@@ -190,18 +184,18 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
             </Select>
           </Field>
           {/* Web 端由浏览器限制跨域且不下载安装包，镜像用不上 */}
-          {platform !== 'web' && settings.downloadSource !== 'gitee' && (
+          {platform !== 'web' && settings.downloadSource === 'github' && (
             <GithubMirrorField value={settings.githubMirror} onSave={(githubMirror) => onPatch({ githubMirror })} />
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <StatusLine dataRole="download-source-result">{update.sourceLine}</StatusLine>
+            <StatusLine dataRole="download-source-result">{update.linesText}</StatusLine>
             <Button
               size="sm"
               variant="secondary"
               aria-label={updateSettingsCopy.redetectAria}
               data-role="redetect-download-source"
-              loading={update.sourceBusy}
-              onClick={() => void update.refreshSource()}
+              loading={update.linesBusy}
+              onClick={() => void update.measureLines()}
             >
               {updateSettingsCopy.redetectButton}
             </Button>
@@ -262,7 +256,7 @@ export function UpdateActions({ storage, settings, onPatch, update }: UpdateActi
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <RollbackDialog open={rollbackOpen} onClose={() => setRollbackOpen(false)} platform={platform} current={current} mirror={settings.githubMirror} />
+      <RollbackDialog open={rollbackOpen} onClose={() => setRollbackOpen(false)} platform={platform} current={current} />
     </>
   );
 }

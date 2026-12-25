@@ -25,7 +25,7 @@ export const diagnosticsInfoCopy = {
   storage: '存储',
   schema: '数据库版本',
   preset: '预设版本',
-  downloadSource: '下载源',
+  downloadSource: '更新来源',
   log: '日志',
   logValue: (enabled: boolean, level: string) => `${enabled ? '开' : '关'}，级别 ${level}`,
   unknown: '未知',

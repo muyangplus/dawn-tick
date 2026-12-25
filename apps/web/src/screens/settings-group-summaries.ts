@@ -39,7 +39,7 @@ const WIDGET_BACKGROUND_LABEL: Record<WidgetBackground, string> = settingsSummar
  * 设置页分组清单的一行摘要（纯函数）。
  *
  * 摘要只描述「现在是什么」，不负责跳转或落库；组件只把它塞进 `SettingsGroup.summary`，
- * 从而避免在 JSX 里堆一层层三元。示例：`青春活力 · 跟随系统`、`5 天 · 隐藏周末`。
+ * 从而避免在 JSX 里堆一层层三元。示例：`清爽学院 · 跟随系统`、`5 天 · 隐藏周末`。
  */
 export function summarizeSettings(input: SettingsSummaryInput): SettingsGroupSummaries {
   const { settings, semesters, activeSemesterId, slots, aiMissing } = input;

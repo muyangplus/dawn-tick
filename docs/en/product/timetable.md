@@ -15,6 +15,11 @@ Describes the rules for semesters, the week and day views, rescheduling, cancell
 
 ## Week and day views
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/week-dark.png">
+  <img src="../../images/week-light.png" width="820" alt="Week view on a computer">
+</picture>
+
 - The week view shows 1–7 days. Narrow screens compress the columns instead of scrolling horizontally. Row height is 56–96 px, depending on the card content.
 - When 「今天为第一天」 (Start from today) is off, the view starts on this week's Monday. 「始终不显示周末」 (Always hide weekends) skips Saturday and Sunday without changing the number of columns. A weekend day with make-up classes is still shown, in an extra column.
 - Classes that overlap in time are shown side by side.

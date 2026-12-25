@@ -87,7 +87,7 @@ test('空查询返回全部；无命中返回空分类与 0 条', () => {
 test('内容覆盖产品要求的关键主题', () => {
   const expectations: ReadonlyArray<readonly [string, string]> = [
     ['下载源', 'update-source'],
-    ['Gitee', 'update-source'],
+    ['官网', 'update-source'],
     ['扫码配对', 'lan-pair'],
     ['导出诊断日志', 'about-diagnostics'],
     ['恢复快照', 'backup-snapshot'],

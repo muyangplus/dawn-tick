@@ -44,7 +44,7 @@ export class DownloadCancelledError extends Error {
 }
 
 /** 服务器在分片过程中才暴露「不支持 Range」：内部信号，外层据此整体回退单流。 */
-class RangeUnsupportedError extends Error {
+export class RangeUnsupportedError extends Error {
   constructor() {
     super(appUpdateCopy.download.rangeUnsupported);
     this.name = 'RangeUnsupportedError';
@@ -97,7 +97,7 @@ export function planChunks(totalBytes: number | null | undefined, concurrency?: 
 }
 
 /** 进度聚合的时钟：优先单调时钟（`performance.now()`），避免系统时间被回拨或冻结时速度变成 0。 */
-function defaultNow(): number {
+export function defaultNow(): number {
   const perf = globalThis.performance;
   return typeof perf?.now === 'function' ? perf.now() : Date.now();
 }
@@ -113,7 +113,7 @@ export function progressOf(received: number, total: number | null, elapsedMs: nu
   return { received: safeReceived, total, percent, speedBytesPerSec: speed, etaSeconds: eta };
 }
 
-/** 并发执行但限制在途数量：一片失败不会取消其它片，等全部落定后再抛第一个失败。 */
+/** 并发执行但限制在途数量：等在途的全部落定后再抛第一个失败。 */
 export async function runWithConcurrency<T>(
   tasks: ReadonlyArray<() => Promise<T>>,
   limit = DEFAULT_CHUNK_CONCURRENCY,
@@ -140,7 +140,7 @@ function isCancelled(signal: AbortSignal | undefined): boolean {
 }
 
 /** 丢弃不用的响应体：服务器忽略 Range 但没被采用的 200 响应要及时关掉，别占着连接。 */
-function discardResponse(response: Response): void {
+export function discardResponse(response: Response): void {
   void response.body?.cancel().catch(() => undefined);
 }
 
@@ -157,7 +157,7 @@ function normalizeHeaderTotal(value: string | null | undefined): number | null {
  * 一次请求的生命周期：外层取消或超时都会中止底层请求，放弃的请求不再占连接、也不再计进度。
  * `within` 给一步操作限时；到点即中止并以 `message` 失败。
  */
-class Attempt {
+export class Attempt {
   private readonly controller = new AbortController();
   private readonly outer: AbortSignal | undefined;
   private readonly onOuterAbort = (): void => this.controller.abort();
@@ -216,7 +216,7 @@ class Attempt {
 }
 
 /** 发请求并限时等响应头；超时后才到的响应直接丢弃。 */
-async function openResponse(
+export async function openResponse(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
@@ -239,32 +239,37 @@ async function openResponse(
   }
 }
 
-/** 读响应体：逐块回调字节数，超过 `IDLE_TIMEOUT_MS` 没有新字节即失败；取消或失败都会关流。 */
-async function readBody(response: Response, onBytes: (bytes: number) => void, attempt: Attempt): Promise<Uint8Array> {
+/** 逐块读响应体，超过 `IDLE_TIMEOUT_MS` 没有新字节即失败；取消或失败都会关流。读不到流的平台一次给出整包。 */
+export async function readChunks(response: Response, attempt: Attempt, onChunk: (chunk: Uint8Array) => void): Promise<void> {
   const reader =
     response.body !== null && typeof response.body?.getReader === 'function' ? response.body.getReader() : null;
   if (reader === null) {
-    const bytes = new Uint8Array(
-      await attempt.within(response.arrayBuffer(), WHOLE_BODY_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout),
+    onChunk(
+      new Uint8Array(await attempt.within(response.arrayBuffer(), WHOLE_BODY_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout)),
     );
-    onBytes(bytes.length);
-    return bytes;
+    return;
   }
-  const chunks: Uint8Array[] = [];
-  let received = 0;
   try {
     for (;;) {
       const { done, value } = await attempt.within(reader.read(), IDLE_TIMEOUT_MS, appUpdateCopy.download.bodyTimeout);
       if (done) break;
-      if (value === undefined) continue;
-      chunks.push(value);
-      received += value.length;
-      onBytes(value.length);
+      if (value !== undefined) onChunk(value);
     }
   } catch (cause: unknown) {
     void reader.cancel().catch(() => undefined);
     throw cause;
   }
+}
+
+/** 读完整个响应体并回调每块的字节数。 */
+async function readBody(response: Response, onBytes: (bytes: number) => void, attempt: Attempt): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  await readChunks(response, attempt, (chunk) => {
+    chunks.push(chunk);
+    received += chunk.length;
+    onBytes(chunk.length);
+  });
   const bytes = new Uint8Array(received);
   let offset = 0;
   for (const chunk of chunks) {
@@ -321,10 +326,11 @@ interface EngineContext {
   url: string;
   signal: AbortSignal | undefined;
   wait: (ms: number) => Promise<void>;
+  retryDelaysMs: readonly number[];
   onBytes: (bytes: number) => void;
 }
 
-/** 单片重试：退避 300ms/900ms，重试前把这一片已读的字节从进度里退回，避免重复计数。 */
+/** 单片重试：默认退避 300ms/900ms，重试前把这一片已读的字节从进度里退回，避免重复计数。 */
 async function fetchRangeWithRetry(
   fetchImpl: typeof fetch,
   range: ChunkRange,
@@ -342,8 +348,8 @@ async function fetchRangeWithRetry(
       if (attemptBytes > 0) context.onBytes(-attemptBytes);
       if (cause instanceof DownloadCancelledError || cause instanceof RangeUnsupportedError) throw cause;
       if (isCancelled(context.signal)) throw cancelled();
-      if (attempt >= CHUNK_RETRY_DELAYS_MS.length) throw cause;
-      await context.wait(CHUNK_RETRY_DELAYS_MS[attempt]!);
+      if (attempt >= context.retryDelaysMs.length) throw cause;
+      await context.wait(context.retryDelaysMs[attempt]!);
       if (isCancelled(context.signal)) throw cancelled();
     }
   }
@@ -445,44 +451,62 @@ export async function downloadChunked(request: ChunkedDownloadRequest): Promise<
   const report = (): void => {
     request.onProgress?.(progressOf(received, total, Math.max(0, now() - startedAt)));
   };
+  // 有一片彻底失败时中止其余分片：整包已经用不上，别让限速的线路把它们读完
+  const group = new AbortController();
+  const onOuterAbort = (): void => group.abort();
+  if (request.signal?.aborted === true) group.abort();
+  else request.signal?.addEventListener('abort', onOuterAbort, { once: true });
+  let failure: { cause: unknown } | null = null;
   const context: EngineContext = {
     url: request.url,
-    signal: request.signal,
+    signal: group.signal,
     wait,
+    retryDelaysMs: CHUNK_RETRY_DELAYS_MS,
     onBytes: (size) => {
       received += size;
       report();
     },
   };
 
-  const first = plan.chunks[0]!;
-  const probe = await fetchRangeWithRetry(fetchImpl, first, context);
-  if (probe.kind === 'full') {
-    // 常见的不支持 Range 场景：探测片就返回 200，直接消费这个响应，进度与总长都不丢。
-    try {
-      return await readFullResponse(request, probe.response, probe.attempt, total, startedAt);
-    } finally {
-      probe.attempt.release();
-    }
-  }
-  parts[first.index] = probe.bytes;
-
-  const rest = plan.chunks.slice(1).map((chunk) => async () => {
-    const outcome = await fetchRangeWithRetry(fetchImpl, chunk, context);
-    if (outcome.kind === 'full') {
-      discardResponse(outcome.response);
-      outcome.attempt.abort();
-      outcome.attempt.release();
-      throw new RangeUnsupportedError();
-    }
-    parts[chunk.index] = outcome.bytes;
-  });
   try {
-    await runWithConcurrency(rest, clampConcurrency(request.concurrency));
-  } catch (cause: unknown) {
-    if (!(cause instanceof RangeUnsupportedError)) throw cause;
-    // 中途才发现服务器在说谎：已读分片作废，重新按单流拉全量（总长不变，进度从头累计）。
-    return downloadSingleStream(request, fetchImpl, total, startedAt);
+    const first = plan.chunks[0]!;
+    const probe = await fetchRangeWithRetry(fetchImpl, first, context);
+    if (probe.kind === 'full') {
+      // 常见的不支持 Range 场景：探测片就返回 200，直接消费这个响应，进度与总长都不丢。
+      try {
+        return await readFullResponse(request, probe.response, probe.attempt, total, startedAt);
+      } finally {
+        probe.attempt.release();
+      }
+    }
+    parts[first.index] = probe.bytes;
+
+    const tasks = plan.chunks.slice(1).map((chunk) => async () => {
+      try {
+        const outcome = await fetchRangeWithRetry(fetchImpl, chunk, context);
+        if (outcome.kind === 'full') {
+          discardResponse(outcome.response);
+          outcome.attempt.abort();
+          outcome.attempt.release();
+          throw new RangeUnsupportedError();
+        }
+        parts[chunk.index] = outcome.bytes;
+      } catch (cause: unknown) {
+        failure ??= { cause };
+        group.abort();
+        throw cause;
+      }
+    });
+    try {
+      await runWithConcurrency(tasks, clampConcurrency(request.concurrency));
+    } catch (cause: unknown) {
+      const reason: unknown = (failure as { cause: unknown } | null)?.cause ?? cause;
+      if (!(reason instanceof RangeUnsupportedError)) throw reason;
+      // 中途才发现服务器在说谎：已读分片作废，重新按单流拉全量（总长不变，进度从头累计）。
+      return await downloadSingleStream(request, fetchImpl, total, startedAt);
+    }
+    return assembleRanged(parts, total);
+  } finally {
+    request.signal?.removeEventListener('abort', onOuterAbort);
   }
-  return assembleRanged(parts, total);
 }

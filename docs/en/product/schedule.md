@@ -67,8 +67,13 @@ When editing an exam, click 「安排复习」 (Plan revision) to generate revis
 
 ## Timeline and lists
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/phone-agenda-dark.png">
+  <img src="../../images/phone-agenda-light.png" width="300" alt="The day's agenda on a phone">
+</picture>
+
 - Events and exams are sorted by start time, homework by deadline.
-- Each occurrence of a repeating item is listed separately. In the to-do count at the top, repeating homework and labs count once per week, up to the current week; a repeating event counts once.
+- Each occurrence of a repeating item is listed separately. In the to-do count at the top, repeating homework and labs count once per week, up to the current week; a repeating event counts once. Exams count only if they are still to come and not marked as done.
 - An item with only a start time is not marked as done automatically when that time arrives.
 - The to-do list is grouped and can be sorted by start time, type or priority. Labs are listed first with classes, by time, and are not affected by sorting by type or priority.
 

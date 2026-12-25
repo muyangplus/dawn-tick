@@ -6,12 +6,14 @@ import {
   ASSETS_VERSION_FILE,
   CHECKSUMS_FILE,
   assetsFileUrl,
+  assetsSignedVersionUrl,
   assetsVersionUrl,
   manifestFromAssetsVersion,
   parseAssetsVersion,
 } from '../src/lib/assets-mirror.ts';
 import { planUpdateDownload } from '../src/lib/update-download.ts';
 import { setAndroidAbiForTests } from '../src/lib/android-abi.ts';
+import { updateTaskCopy } from '../src/copy/update-task.ts';
 
 const SHA = 'a'.repeat(64);
 
@@ -61,10 +63,10 @@ test('v2 契约常量与渠道分支：三条分支 dev / beta / release', () =>
     'https://raw.githubusercontent.com/muyangplus/dawn-tick-assets/dev/version.json',
   );
   assert.equal(
-    assetsVersionUrl('gitee', 'beta'),
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/version.json',
+    assetsSignedVersionUrl('site', 'beta'),
+    'https://www.muyangplus.top/dl/dawn-tick/beta/version.signed.json',
   );
-  assert.equal(assetsFileUrl('gitee', 'beta', 'x.zip'), 'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/x.zip');
+  assert.equal(assetsFileUrl('site', 'beta', 'x.zip'), 'https://www.muyangplus.top/dl/dawn-tick/beta/x.zip');
 });
 
 test('parseAssetsVersion：完整 v2 清单通过，渠道 / 版本 / 文件表齐全', () => {
@@ -130,8 +132,8 @@ test('parseAssetsVersion：只有部分平台产物时仍可用（缺的平台�
   assert.equal(manifest.checksums, CHECKSUMS_FILE, '清单没写 checksums 时默认 SHA256SUMS.txt');
 });
 
-test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指向同源 raw', () => {
-  const manifest = manifestFromAssetsVersion(parseOk(versionJson()), 'gitee');
+test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指向同一个源', () => {
+  const manifest = manifestFromAssetsVersion(parseOk(versionJson()), 'site');
   assert.equal(manifest.channel, 'beta');
   assert.equal(manifest.version, '0.6.6');
   assert.equal(manifest.commit, 'abcdef1');
@@ -140,21 +142,21 @@ test('manifestFromAssetsVersion：版本 / 渠道 / 说明来自清单，URL 指
   assert.deepEqual(Object.keys(manifest.assets ?? {}), ['windows', 'windowsPortable', 'android', 'web']);
   assert.equal(
     manifest.assets?.windows?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-windows-x64-setup.exe',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-windows-x64-setup.exe',
     'windows 默认给安装包',
   );
   assert.equal(
     manifest.assets?.windowsPortable?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-windows-x64-portable.zip',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-windows-x64-portable.zip',
   );
   assert.equal(
     manifest.assets?.android?.url,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/DawnTick-0.6.6-beta-android-arm64.apk',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/DawnTick-0.6.6-beta-android-arm64.apk',
     '默认（arm64）拿 android 键',
   );
   assert.equal(
     manifest.checksumsUrl,
-    'https://gitee.com/muyangplus/dawn-tick-assets/raw/beta/SHA256SUMS.txt',
+    'https://www.muyangplus.top/dl/dawn-tick/beta/SHA256SUMS.txt',
     '校验文件指向同一分支',
   );
   assert.equal(manifest.assets?.windows?.sha256, SHA, '清单直接给摘要，下载后不必先拉 SHA256SUMS');
@@ -188,14 +190,26 @@ test('manifestFromAssetsVersion：Android 按设备 ABI 选包，android32 不�
   }
 });
 
-test('manifestFromAssetsVersion：老清单只有 android 时 v7 设备也退回 arm64 包', () => {
+test('manifestFromAssetsVersion：清单没有 android32 时 v7 设备不退回 arm64 包', () => {
   const files = versionJson().files as Record<string, unknown>;
   const withoutAndroid32 = { ...files };
   delete withoutAndroid32['android32'];
+  const read = () => manifestFromAssetsVersion(parseOk(versionJson({ files: withoutAndroid32 })), 'github');
   try {
     setAndroidAbiForTests('armeabi-v7a');
-    const manifest = manifestFromAssetsVersion(parseOk(versionJson({ files: withoutAndroid32 })), 'github');
-    assert.match(String(manifest.assets?.android?.url), /-android-arm64\.apk$/);
+    const v7 = read();
+    assert.equal(v7.assets?.android, undefined);
+    assert.match(String(v7.assets?.windows?.url), /-windows-x64-setup\.exe$/, '其它平台不受影响');
+    assert.deepEqual(planUpdateDownload(v7, 'android'), {
+      kind: 'unavailable',
+      reason: updateTaskCopy.android32Unsupported,
+      unsupported: true,
+    });
+
+    setAndroidAbiForTests('arm64-v8a');
+    const arm64 = read();
+    assert.match(String(arm64.assets?.android?.url), /-android-arm64\.apk$/);
+    assert.equal(planUpdateDownload(arm64, 'android').kind, 'download');
   } finally {
     setAndroidAbiForTests(null);
   }
@@ -244,7 +258,7 @@ test('往期说明：history 原样带进更新清单', () => {
   ];
   const parsed = parseOk(versionJson({ history }));
   assert.deepEqual(parsed.history, history);
-  assert.deepEqual(manifestFromAssetsVersion(parsed, 'gitee').history, history);
+  assert.deepEqual(manifestFromAssetsVersion(parsed, 'site').history, history);
 });
 
 test('往期说明：缺失或损坏不影响清单，坏条目丢掉', () => {

@@ -23,8 +23,8 @@
 
 | 主题 | 标识 | 主色 |
 |---|---|---|
-| 青春活力（默认） | `vivid` | 珊瑚橙 |
-| 清爽学院 | `fresh` | 蓝 |
+| 青春活力 | `vivid` | 珊瑚橙 |
+| 清爽学院（默认） | `fresh` | 蓝 |
 | 极简墨色 | `mono` | 墨黑 |
 | 莫兰迪柔光 | `muted` | 灰绿 |
 
@@ -46,6 +46,7 @@
 - 样式由设置 `widgetStyle` 决定：`soft`、`glass`、`block`（课程色块），`follow` 取当前界面风格。
 - 颜色在 `apps/web/src/widget-snapshot.ts` 按主题算好写入快照，原生侧只着色，不自行计算。新增颜色时两侧一起加。
 - 白色形状由 `WidgetPaint` 着色，不为每种颜色建资源文件。
+- 考试在待办小组件里的位置由设置 `widgetTodoExams` 决定：`date`、`first`（最近一场置顶）、`hidden`。置顶由原生侧按显示时刻挑选，考完即换下一场。
 - 版面按启动器给出的尺寸取舍内容，放不下的整行不画，不显示省略号。
 
 ### 深浅与课程色
@@ -78,6 +79,8 @@
 | 默认 | 小于 768px | 单列，为底栏与悬浮按钮留白 |
 | `tablet` | 768px 起 | 卡片可以并排 |
 | `desktop` | 1024px 起 | 主区与侧列并排 |
+
+AI 助手在 900px 及以上停靠在右侧，宽度取 `--dt-dock`，更窄时占满全屏。停靠时贴窗口右侧的固定元素按 `--dt-dock` 让位。1440px 以下临时折叠侧栏，课程详情改用覆盖层。
 
 外壳固定占满窗口，只有主区和对话框正文可以滚动。周视图在任何宽度下都不横向滚动。
 
@@ -136,6 +139,10 @@ Esc 与 Android 返回键按以下顺序处理：
 |---|---|
 | `Button` | 按钮，`loading` 时自动禁用 |
 | `Field` | 带标签、提示与帮助的表单项 |
+| `NumberInput` | 数字框，可清空后重新输入，未填时离开恢复原值 |
+| `PasswordInput` | 密码与密钥，可点「眼睛」查看正在输入的内容 |
+| `SuggestInput` | 可直接输入，也可从用过的内容里选，如教师与地点 |
+| `Combobox` | 可搜索的下拉框 |
 | `HelpHint` | 「?」弹层，放较长的说明 |
 | `Dialog`、`Sheet` | 对话框与移动端底部面板 |
 | `ConfirmDialog` | 二次确认 |
@@ -143,6 +150,7 @@ Esc 与 Android 返回键按以下顺序处理：
 | `BusyOverlay` | 全屏等待蒙版 |
 | `EmptyState`、`InlineError`、`StatusLine` | 空状态、错误与状态提示 |
 
+- 选择起止节次使用 `apps/web/src/components/period-select.tsx` 的 `PeriodRangeFields`，选项带上课时间。
 - 焦点管理与读屏语义由 Radix 负责，不自行实现弹窗。
 - 图标来自 `lucide-react`。
 - 变体使用 `class-variance-authority`，合并类名使用 `lib/cn.ts`。

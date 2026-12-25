@@ -49,6 +49,8 @@ export function AppSidebar({
   appName,
   subtitle,
   onAssistant,
+  assistantOpen = false,
+  tight = false,
   onShortcuts,
   badges = {},
 }: {
@@ -56,16 +58,20 @@ export function AppSidebar({
   onSelect: (id: NavId) => void;
   appName: string;
   subtitle: string;
-  /** 打开 AI 助手；null 表示当前渠道不提供 */
+  /** 打开或收起 AI 助手；null 表示当前渠道不提供 */
   onAssistant: (() => void) | null;
+  assistantOpen?: boolean;
+  /** 横向空间不够：临时按折叠显示，不改用户的选择 */
+  tight?: boolean;
   onShortcuts: () => void;
   badges?: NavBadges;
 }) {
   // 折叠状态按设备记在本地，不进数据库与同步
-  const [collapsed, setCollapsed] = useState(() => isCollapsed('sidebar'));
+  const [folded, setFolded] = useState(() => isCollapsed('sidebar'));
+  const collapsed = folded || tight;
   const toggle = (): void => {
-    const next = !collapsed;
-    setCollapsed(next);
+    const next = !folded;
+    setFolded(next);
     rememberCollapsed('sidebar', next);
   };
   return (
@@ -84,19 +90,21 @@ export function AppSidebar({
             <span className="truncate text-xs text-muted">{subtitle}</span>
           </div>
         )}
-        <button
-          type="button"
-          aria-label={collapsed ? appShellCopy.nav.expandSidebar : appShellCopy.nav.collapseSidebar}
-          aria-expanded={!collapsed}
-          onClick={toggle}
-          className="dt-nav-item flex size-tap shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-muted"
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="size-4" aria-hidden />
-          ) : (
-            <PanelLeftClose className="size-4" aria-hidden />
-          )}
-        </button>
+        {!tight && (
+          <button
+            type="button"
+            aria-label={collapsed ? appShellCopy.nav.expandSidebar : appShellCopy.nav.collapseSidebar}
+            aria-expanded={!collapsed}
+            onClick={toggle}
+            className="dt-nav-item flex size-tap shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-muted"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4" aria-hidden />
+            ) : (
+              <PanelLeftClose className="size-4" aria-hidden />
+            )}
+          </button>
+        )}
       </div>
       <nav className={cn('flex w-full flex-col gap-1', collapsed && 'items-center')} aria-label={appShellCopy.nav.mainAria}>
         {DESKTOP_NAV.map((item) => {
@@ -128,6 +136,7 @@ export function AppSidebar({
             type="button"
             data-role="open-assistant"
             aria-label={collapsed ? appShellCopy.nav.assistant : undefined}
+            aria-expanded={assistantOpen}
             onClick={onAssistant}
             className={cn(
               'dt-nav-item flex min-h-tap items-center gap-3 rounded-md px-3 text-sm text-ink hover:bg-surface-muted',
@@ -169,7 +178,7 @@ export function BottomNav({
   const currentIndex = MOBILE_NAV.findIndex((item) => item.id === current);
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] dt-rail dt-rail-floating border-t border-line pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 left-0 right-[var(--dt-dock)] z-30 flex h-[calc(var(--dt-bottom-nav)+env(safe-area-inset-bottom))] dt-rail dt-rail-floating border-t border-line pb-[env(safe-area-inset-bottom)]"
       aria-label={appShellCopy.nav.mainAria}
       data-role="bottom-nav"
     >

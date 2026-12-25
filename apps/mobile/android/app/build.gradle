@@ -38,8 +38,8 @@ android {
         applicationId "com.dawntick.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1500
-        versionName "0.15.0"
+        versionCode 1600
+        versionName "0.16.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 只处理真机 ABI（x86/x86_64 只有模拟器用）：ABI 过滤与拆包统一由下面的
         // android.splits.abi.include 负责；两处同时配置会被 AGP 判为冲突。
@@ -58,13 +58,12 @@ android {
     if (dtVersionCode != null && !dtVersionCode.trim().isEmpty()) {
         defaultConfig.versionCode = dtVersionCode.trim().toInteger()
     }
-    // 按 ABI 拆包：只发 arm64-v8a（现代真机）与 armeabi-v7a（32 位老设备）两个包，
-    // 不发 universal。客户端按设备首选 ABI 下载对应包（见 apps/web/src/lib/android-abi.ts）。
+    // 只发 arm64-v8a 包，不发 universal 与 32 位包。发布流程按产物名里的 ABI 取包，因此仍走拆包。
     splits {
         abi {
             enable true
             reset()
-            include 'arm64-v8a', 'armeabi-v7a'
+            include 'arm64-v8a'
             universalApk false
         }
     }
