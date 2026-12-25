@@ -47,12 +47,12 @@
     <img src="docs/images/phone-agenda-light.png" width="240" alt="手机当天日程">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta-phone-widgets-dark.png">
-    <img src="docs/images/beta-phone-widgets-light.png" width="210" alt="Android 小组件">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-widgets-dark.png">
+    <img src="docs/images/phone-widgets-light.png" width="210" alt="Android 小组件">
   </picture>
 </p>
 
-依次为电脑周课表、手机周课表、手机日程和 Android 小组件，小组件取自 0.15.0 测试版。图中均为模拟数据。
+依次为电脑周课表、手机周课表、手机日程和 Android 小组件。图中均为模拟数据。
 
 ## 安装
 
