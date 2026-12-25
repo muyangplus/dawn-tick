@@ -1,6 +1,11 @@
 package com.dawntick.app.widget
 
 import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import com.dawntick.app.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,6 +51,28 @@ object WidgetText {
         return listOf(if (isOverdue(todo, now)) context.getString(R.string.widget_todo_overdue) else "", at)
             .filter { it.isNotEmpty() }
             .joinToString(" · ")
+    }
+
+    /**
+     * 考试的剩余天数与时间：3 天 · 12月28日 09:00，剩余天数用 [accent] 突出。
+     * 今天和明天不另写天数；[compact] 时两天及以后只写天数。没填日期的为空。
+     */
+    fun todoExam(
+        context: Context,
+        todo: WidgetTodo,
+        zone: TimeZone,
+        now: Long,
+        compact: Boolean,
+        accent: Int,
+    ): CharSequence {
+        val at = if (todo.at > 0) todo.at else WidgetClock.startOfDate(todo.date, zone) ?: return ""
+        val days = daysLeft(at, zone, now)
+        val left = if (days < 2) todoTime(context, todo, zone, now) else context.getString(R.string.widget_exam_days, days)
+        val rest = if (days < 2 || compact) "" else " · " + todoTime(context, todo, zone, now)
+        return SpannableString(left + rest).apply {
+            setSpan(ForegroundColorSpan(accent), 0, left.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), 0, left.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     fun isOverdue(todo: WidgetTodo, now: Long): Boolean = todo.overdueAt in 1..now

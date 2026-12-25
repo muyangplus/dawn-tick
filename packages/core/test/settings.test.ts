@@ -14,6 +14,8 @@ import {
   WAL_MODES,
   WIDGET_STYLE_LABEL,
   WIDGET_STYLES,
+  WIDGET_TODO_EXAMS,
+  WIDGET_TODO_EXAMS_LABEL,
   WIDGET_VARIANT_LABEL,
   WIDGET_VARIANTS,
   readSettings,
@@ -295,6 +297,32 @@ test('小组件样式非法值拒写，库里写坏时回退跟随界面风格',
 
   await storage.writeMeta('widget_style', 'neon');
   assert.equal((await readSettings(storage)).widgetStyle, 'follow');
+});
+
+test('待办小组件里的考试默认按日期混排，三种都可保存并读回，随备份导出', async () => {
+  assert.equal(DEFAULT_SETTINGS.widgetTodoExams, 'date');
+  assert.deepEqual([...WIDGET_TODO_EXAMS], ['date', 'first', 'hidden']);
+  assert.deepEqual(WIDGET_TODO_EXAMS.map((mode) => WIDGET_TODO_EXAMS_LABEL[mode]), ['按日期混排', '最近一场置顶', '不显示']);
+  assert.ok(SETTING_META_KEYS.includes('widget_todo_exams'));
+  assert.ok(!EXPORT_EXCLUDED_KEYS.includes('widget_todo_exams'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).widgetTodoExams, 'date');
+  assert.equal(await storage.readMeta('widget_todo_exams'), undefined, '读取默认值不写库');
+  for (const mode of [...WIDGET_TODO_EXAMS].reverse()) {
+    assert.equal((await writeSettings(storage, { widgetTodoExams: mode })).widgetTodoExams, mode);
+    assert.equal(await storage.readMeta('widget_todo_exams'), mode);
+    assert.equal((await readSettings(storage)).widgetTodoExams, mode);
+  }
+});
+
+test('待办小组件里的考试非法值拒写，库里写坏时回退按日期混排', async () => {
+  const storage = createStorage();
+  await writeSettings(storage, { widgetTodoExams: 'hidden' });
+  await assert.rejects(writeSettings(storage, { widgetTodoExams: 'last' as never }), /待办小组件里的考试/);
+  assert.equal(await storage.readMeta('widget_todo_exams'), 'hidden', '非法值不落库');
+
+  await storage.writeMeta('widget_todo_exams', 'last');
+  assert.equal((await readSettings(storage)).widgetTodoExams, 'date');
 });
 
 test('接收测试版没设置过时为 null，写 null 不落库', async () => {

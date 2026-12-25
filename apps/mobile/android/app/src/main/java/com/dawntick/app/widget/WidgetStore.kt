@@ -61,12 +61,14 @@ data class WidgetTodo(
     /** 条目日期 `YYYY-MM-DD`，没有为空串。 */
     val date: String,
     val title: String,
+    /** 考试：不能勾选，显示剩余天数。 */
+    val exam: Boolean,
     val repeats: Boolean,
     /** 显示的时刻，没有为 0。 */
     val at: Long,
     /** 过后标为已过期的截止时刻，没有为 0。 */
     val overdueAt: Long,
-    /** 到点自动完成的时刻，没有为 0。 */
+    /** 到点自动完成或考完的时刻，没有为 0。 */
     val hideAt: Long,
 )
 
@@ -87,6 +89,7 @@ data class WidgetColors(
     val line: String,
     val outline: String,
     val selected: String,
+    val onSelected: String,
     val surfaceFrom: String,
     val surfaceTo: String,
     val heroFrom: String,
@@ -121,6 +124,8 @@ data class WidgetSnapshot(
     val exams: List<WidgetExam>,
     /** 没完成的条目，按时间升序；旧快照没有，为空。 */
     val todos: List<WidgetTodo>,
+    /** 最近一场考试放在待办的第一行。 */
+    val examFirst: Boolean,
 )
 
 /**
@@ -331,6 +336,7 @@ object WidgetStore {
                         id = item.optString("id"),
                         date = item.optString("date"),
                         title = item.optString("title"),
+                        exam = item.optBoolean("exam", false),
                         repeats = item.optBoolean("repeats", false),
                         at = item.optLong("at"),
                         overdueAt = item.optLong("overdueAt"),
@@ -357,6 +363,7 @@ object WidgetStore {
             nextGrid = parseGrid(root.optJSONArray("nextGrid")),
             exams = exams,
             todos = todos,
+            examFirst = root.optBoolean("examFirst", false),
         )
     }
 
@@ -405,6 +412,7 @@ object WidgetStore {
         line = item.optString("line"),
         outline = item.optString("outline"),
         selected = item.optString("selected"),
+        onSelected = item.optString("onSelected"),
         surfaceFrom = item.optString("surfaceFrom"),
         surfaceTo = item.optString("surfaceTo"),
         heroFrom = item.optString("heroFrom"),

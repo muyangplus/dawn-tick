@@ -10,6 +10,7 @@ import { defineCard, type ScheduleCardContext } from './registry.ts';
 import { dateLabel } from './timeline.ts';
 import { MAX_HOLIDAY_RANGE_DAYS } from './use-schedule-actions.ts';
 import { countTodos } from '../../lib/repeats.ts';
+import { useNowTick } from '../../lib/use-now.ts';
 import { useBreakpoint } from '../../lib/use-media.ts';
 import { appShellCopy } from '../../copy/app-shell.ts';
 import { monthCopy } from '../../copy/home-month.ts';
@@ -31,6 +32,7 @@ function ScheduleActions(ctx: ScheduleCardContext) {
   // 「添加」菜单与桌面工具栏、移动 FAB 同源：只派发动作，表单仍由 App 打开
   const addActions = useAddActions();
   const isDesktop = useBreakpoint() === 'desktop';
+  const now = useNowTick(60_000);
   const addItems =
     addActions === null
       ? [{ label: scheduleCopy.addTodoFallback, onSelect: ctx.onAddTodo }]
@@ -92,7 +94,7 @@ function ScheduleActions(ctx: ScheduleCardContext) {
 
         {/* 统计并入顶部日期行：不再放页脚，也不提供手动刷新（数据变化本来就会自动刷新） */}
         <span className="min-w-0 flex-1 text-right text-xs text-muted" data-role="schedule-stats">
-          {scheduleCopy.stats(data.week, data.todayLessons.length, countTodos(data))}
+          {scheduleCopy.stats(data.week, data.todayLessons.length, countTodos(data, now))}
         </span>
 
         <Button size="icon" variant="ghost" aria-label={appShellCopy.toolbar.searchAria} aria-keyshortcuts="/" onClick={ctx.onSearch}>

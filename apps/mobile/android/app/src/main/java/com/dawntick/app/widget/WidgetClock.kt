@@ -1,5 +1,6 @@
 package com.dawntick.app.widget
 
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -65,9 +66,12 @@ object WidgetClock {
     fun isStale(snapshot: WidgetSnapshot, now: Long): Boolean =
         today(snapshot, now) == null && current(snapshot, now) == null && next(snapshot, now) == null
 
-    /** 此刻该列出的待办：到点自动完成的去掉。 */
-    fun todos(snapshot: WidgetSnapshot, now: Long): List<WidgetTodo> =
-        snapshot.todos.filter { it.hideAt <= 0L || it.hideAt > now }
+    /** 此刻该列出的待办：到点自动完成与考完的去掉，按设置把最近一场考试放到第一行。 */
+    fun todos(snapshot: WidgetSnapshot, now: Long): List<WidgetTodo> {
+        val todos = snapshot.todos.filter { it.hideAt <= 0L || it.hideAt > now }
+        val first = if (snapshot.examFirst) todos.firstOrNull { it.exam } else null
+        return if (first == null) todos else listOf(first) + (todos - first)
+    }
 
     /** 课已上了多少，0 到 10000，供进度条使用。 */
     fun progress(lesson: WidgetLesson, now: Long): Int {
@@ -111,6 +115,13 @@ object WidgetClock {
     /** `YYYY-MM-DD`，与快照里的日期同一写法。 */
     fun dateOf(instant: Long, zone: TimeZone): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.format(Date(instant))
+
+    /** `YYYY-MM-DD` 当天零点；不是日期时为 null。 */
+    fun startOfDate(date: String, zone: TimeZone): Long? = try {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.parse(date)?.time
+    } catch (_: ParseException) {
+        null
+    }
 
     fun startOfDay(instant: Long, zone: TimeZone): Long = Calendar.getInstance(zone).apply {
         timeInMillis = instant

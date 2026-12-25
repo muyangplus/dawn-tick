@@ -231,6 +231,7 @@ test('快照携带设计令牌语义色（含卡面底色与强调色）', () =>
     line: PRESETS.vivid.light.border,
     outline: PRESETS.vivid.light.borderStrong,
     selected: PRESETS.vivid.light.selected,
+    onSelected: ensureContrast(PRESETS.vivid.light.primaryStrong, PRESETS.vivid.light.selected),
     surfaceFrom: PRESETS.vivid.light.surface,
     surfaceTo: PRESETS.vivid.light.surface,
     heroFrom: PRESETS.vivid.light.heroFrom,
@@ -438,6 +439,7 @@ test('四套预设、深浅、三种样式下文字与轮廓的对比度达标',
           check(`accent@${name}`, colors.accent, background);
           check(`danger@${name}`, colors.danger, background);
         }
+        check('onSelected@selected', colors.onSelected, colors.selected);
         check('ink@dangerRow', colors.ink, colors.dangerRow);
         check('onDangerRow@dangerRow', colors.onDangerRow, colors.dangerRow);
         check('onHero@heroFrom', colors.onHero, colors.heroFrom);
@@ -672,6 +674,11 @@ const HOUR = 3_600_000;
 const todosOf = (rows: EventRow[], now = TODO_NOW, repeats = new Map<string, EventRow>()): WidgetTodo[] =>
   buildWidgetSnapshot(appData({ todos: rows, repeats }), DEFAULT_SETTINGS, now).todos;
 
+const examOf = (overrides: Partial<EventRow>): EventRow => eventRowOf({ id: 'exam', type: 'exam', ...overrides });
+
+const examTodosOf = (exams: EventRow[], now = TODO_NOW, overrides: Partial<AppSettings> = {}): WidgetTodo[] =>
+  buildWidgetSnapshot(appData({ exams }), settingsOf(overrides), now).todos;
+
 const ids = (todos: readonly WidgetTodo[]): string[] => todos.map((item) => item.id);
 
 test('待办快照：没有待办时为空列表', () => {
@@ -724,8 +731,8 @@ test('待办快照：字段取自条目，没有日期为空串，没定时间�
       eventRowOf({ id: 'memo', title: '买书' }),
     ]),
     [
-      { id: 'exam', date: '2026-10-20', title: '待定考试', repeats: false, at: 0, overdueAt: 0, hideAt: 0 },
-      { id: 'memo', date: '', title: '买书', repeats: false, at: 0, overdueAt: 0, hideAt: 0 },
+      { id: 'exam', date: '2026-10-20', title: '待定考试', exam: true, repeats: false, at: 0, overdueAt: 0, hideAt: Date.parse('2026-10-21T00:00:00+08:00') },
+      { id: 'memo', date: '', title: '买书', exam: false, repeats: false, at: 0, overdueAt: 0, hideAt: 0 },
     ],
   );
 });
@@ -781,4 +788,87 @@ test('待办快照：排序后取前 50 条', () => {
   // 去掉的是时间最晚的 e-0
   assert.equal(todos[0]?.id, `e-${WIDGET_TODO_LIMIT}`);
   assert.equal(todos.at(-1)?.id, 'e-1');
+});
+
+test('待办快照：考试与待办按时间混排，只有日期的按当天零点排', () => {
+  const at = (text: string): number => Date.parse(`${text}+08:00`);
+  const data = appData({
+    exams: [
+      examOf({ id: 'math', title: '高数期末', on_date: '2026-10-14', start_at: at('2026-10-14T09:00:00'), end_at: at('2026-10-14T11:00:00') }),
+      examOf({ id: 'physics', on_date: '2026-10-20', start_at: at('2026-10-20T14:00:00') }),
+    ],
+    todos: [
+      eventRowOf({ id: 'memo' }),
+      eventRowOf({ id: 'early', start_at: at('2026-10-14T08:00:00') }),
+      eventRowOf({ id: 'hw', type: 'homework', due_at: at('2026-10-15T20:00:00') }),
+      examOf({ id: 'day', on_date: '2026-10-20' }),
+      examOf({ id: 'open' }),
+    ],
+  });
+  const { todos } = buildWidgetSnapshot(data, DEFAULT_SETTINGS, TODO_NOW);
+  assert.deepEqual(todos.map((item) => [item.id, item.exam]), [
+    ['early', false], ['math', true], ['hw', false], ['day', true], ['physics', true], ['memo', false], ['open', true],
+  ]);
+  assert.deepEqual(todos.find((item) => item.id === 'math'), {
+    id: 'math',
+    date: '2026-10-14',
+    title: '高数期末',
+    exam: true,
+    repeats: false,
+    at: at('2026-10-14T09:00:00'),
+    overdueAt: 0,
+    hideAt: at('2026-10-14T11:00:00'),
+  });
+});
+
+test('待办快照：考试考完即不列，消失时刻与倒计时一致，手动确认不影响', () => {
+  const start = TODO_NOW + HOUR;
+  const end = TODO_NOW + 2 * HOUR;
+  const cases: Array<[Partial<EventRow>, number]> = [
+    [{ start_at: start, end_at: end }, end],
+    [{ start_at: start }, start],
+    [{ start_at: start, due_at: end }, start],
+    [{ on_date: '2026-10-13' }, Date.parse('2026-10-14T00:00:00+08:00')],
+  ];
+  for (const manual_done of [0, 1]) {
+    for (const [overrides, over] of cases) {
+      const row = examOf({ ...overrides, manual_done });
+      const name = JSON.stringify(row);
+      const [item] = examTodosOf([row]);
+      assert.deepEqual([item?.exam, item?.overdueAt, item?.hideAt], [true, 0, over], name);
+      assert.equal(buildWidgetSnapshot(appData({ exams: [row] }), DEFAULT_SETTINGS, TODO_NOW).exams[0]?.hideAt, over, name);
+      assert.equal(examTodosOf([row], over - 1).length, 1, name);
+      assert.deepEqual(examTodosOf([row], over), [], name);
+    }
+  }
+  assert.equal(examTodosOf([examOf({})])[0]?.hideAt, 0);
+});
+
+test('待办快照：勾选完成的考试当天就不列', () => {
+  const row = examOf({ start_at: TODO_NOW + HOUR, done: 1, updated_at: TODO_NOW });
+  assert.deepEqual(examTodosOf([row]), []);
+  assert.deepEqual(todosOf([examOf({ on_date: '2026-10-20', done: 1, updated_at: TODO_NOW })]), []);
+});
+
+test('待办快照：考试设为不显示时只留待办，倒计时不受影响', () => {
+  const data = appData({
+    exams: [examOf({ id: 'math', start_at: TODO_NOW + HOUR })],
+    todos: [examOf({ id: 'day', on_date: '2026-10-20' }), eventRowOf({ id: 'memo' })],
+  });
+  const snapshot = buildWidgetSnapshot(data, settingsOf({ widgetTodoExams: 'hidden' }), TODO_NOW);
+  assert.deepEqual(ids(snapshot.todos), ['memo']);
+  assert.equal(snapshot.examFirst, false);
+  assert.equal(snapshot.exams.length, 1);
+});
+
+test('待办快照：最近一场置顶只写标记，行的顺序不变', () => {
+  const data = appData({
+    exams: [examOf({ id: 'math', start_at: TODO_NOW + 2 * HOUR })],
+    todos: [eventRowOf({ id: 'early', start_at: TODO_NOW + HOUR }), eventRowOf({ id: 'memo' })],
+  });
+  const build = (widgetTodoExams: AppSettings['widgetTodoExams']) =>
+    buildWidgetSnapshot(data, settingsOf({ widgetTodoExams }), TODO_NOW);
+  assert.deepEqual([build('date').examFirst, build('first').examFirst], [false, true]);
+  assert.deepEqual(ids(build('first').todos), ['early', 'math', 'memo']);
+  assert.deepEqual(build('first').todos, build('date').todos);
 });
