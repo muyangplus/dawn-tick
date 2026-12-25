@@ -78,7 +78,8 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
             }
           />
         ) : (
-          <div className="grid gap-2">
+          // 单列用 flex：没写列宽的 grid 会被不换行的长标题撑宽，整行伸出页边
+          <div className="flex flex-col gap-2">
             {rows.map((row) => (
               <Card key={row.id} className="flex items-center justify-between gap-3 p-0">
                 <button
