@@ -1,6 +1,7 @@
 import type { AppData } from '../../data.ts';
 import { Button } from '../ui/button.tsx';
 import { Field, Input } from '../ui/input.tsx';
+import { SuggestInput } from '../ui/suggest-input.tsx';
 import { PeriodRangeFields } from '../period-select.tsx';
 import type { AdjustSectionProps } from './section-props.ts';
 import { adjustCopy } from '../../copy/timetable-adjust.ts';
@@ -13,7 +14,7 @@ const SCOPE_ITEMS = [
 ] as const;
 
 /** 改期：生效范围 + 调整后的日期、节次与教室。 */
-export function AdjustMoveFields({ form, update, data }: AdjustSectionProps & { data: AppData }) {
+export function AdjustMoveFields({ form, update, data, places }: AdjustSectionProps & { data: AppData; places: readonly string[] }) {
   const { scope, targetWeek, newDate, newStart, newEnd, newRoom } = form;
   const scopeItem = SCOPE_ITEMS.find((item) => item.id === scope) ?? SCOPE_ITEMS[0];
   const newDateHint = adjustCopy.newDateHint[scope];
@@ -66,10 +67,11 @@ export function AdjustMoveFields({ form, update, data }: AdjustSectionProps & { 
       />
       {scope !== 'weekly' && (
         <Field label={adjustCopy.roomLabel}>
-          <Input
+          <SuggestInput
             value={newRoom}
-            aria-label={adjustCopy.roomLabel}
-            onChange={(event) => update({ newRoom: event.target.value })}
+            onValueChange={(room) => update({ newRoom: room })}
+            suggestions={places}
+            ariaLabel={adjustCopy.roomLabel}
           />
         </Field>
       )}

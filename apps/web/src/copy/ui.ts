@@ -24,6 +24,7 @@ export const uiCopy = {
   combobox: {
     empty: '没有匹配项',
     listAria: (label: string) => `${label}候选`,
+    toggleAria: (label: string) => `展开${label}候选`,
   },
 
   password: {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MAX_WEEKS, WEEKDAY_LABELS, deleteEvent, type Storage } from '@dawn-tick/core';
 import type { AppData } from '../data.ts';
 import { useAction, type ActionApi } from '../lib/action.ts';
+import { useFieldSuggestions } from '../lib/use-field-suggestions.ts';
 import { formatPeriodRange } from '../lib/format.ts';
 import { logInfo } from '../log.ts';
 import {
@@ -100,6 +101,7 @@ export function AdjustDialog({
         return value;
       },
     });
+  const { places } = useFieldSuggestions(storage, open);
   const semester = data.semester;
   const makeupDays = useMemo(() => makeupDaysOf(data.reschedules), [data.reschedules]);
 
@@ -443,7 +445,7 @@ export function AdjustDialog({
         />
       )}
 
-      {mode === 'move' && <AdjustMoveFields form={form} update={update} data={data} />}
+      {mode === 'move' && <AdjustMoveFields form={form} update={update} data={data} places={places} />}
       {mode === 'cancel' && <AdjustCancelFields form={form} update={update} />}
 
       {mode === 'exam' && <AdjustExamFields form={form} update={update} data={data} />}
