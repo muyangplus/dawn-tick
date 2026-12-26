@@ -1,8 +1,8 @@
 import { useRef, useState, type RefObject } from 'react';
 import {
   PAGE_BOOKMARKLET,
+  adaptHost,
   countPastedFrames,
-  extractTimetableFromHtml,
   icsToSchedules,
   inspectPage,
   listTimeSlots,
@@ -39,11 +39,15 @@ import { loadAiClient } from '../../lib/ai.ts';
 import { readMatrix } from '../../lib/read-matrix.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { recognizeWithAi } from './ai-recognize.ts';
+import { readPageMapping, writePageMapping } from '../../lib/adapt-memory.ts';
+import type { ImportOrigin } from './adapt-model.ts';
+import { recognizePage } from './recognize-page.ts';
+import { importMappingCopy } from '../../copy/import-mapping.ts';
 
 export interface PasteSourceOptions {
   storage: Storage;
   semesterId: string;
-  onAccepted: (next: ImportedSchedule[], warnings: string[]) => void;
+  onAccepted: (next: ImportedSchedule[], warnings: string[], origin?: ImportOrigin) => void;
 }
 
 /** 渠道 ① 的取材状态：网页文本、表格/日历文件，以及失败时就近展开的手动映射。 */
@@ -63,21 +67,26 @@ export interface PasteSourceApi {
   inspection: PageInspection | null;
   /** 最近一次识别尝试的诊断摘要；改过粘贴内容后清空，等下次识别重新生成 */
   diagnostics: ImportDiagnosticsSummary | null;
+  /** 最近一次没识别出来的页面，用来帮忙适配 */
+  failedOrigin: ImportOrigin | null;
   mappingOpen: boolean;
+  /** 这个教务地址记住过手动指定的表格 */
+  mappingRemembered: boolean;
   mapHeaderRow: number;
   mapDayStart: number;
   mapDayCount: number;
   mapPeriodColumn: number;
   fileInput: RefObject<HTMLInputElement | null>;
-  runPage: () => void;
+  runPage: () => Promise<void>;
   runAi: () => Promise<void>;
   copyBookmarklet: () => Promise<void>;
   copyDiagnostics: () => Promise<void>;
   exportDiagnostics: () => Promise<void>;
-  openMapping: () => void;
+  openMapping: () => Promise<void>;
   closeMapping: () => void;
+  forgetMapping: () => Promise<void>;
   readTables: () => void;
-  applyMapping: () => void;
+  applyMapping: () => Promise<void>;
   setMapHeaderRow: (value: number) => void;
   setMapDayStart: (value: number) => void;
   setMapDayCount: (value: number) => void;
@@ -96,6 +105,8 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
   const [inspection, setInspection] = useState<PageInspection | null>(null);
   const [diagnostics, setDiagnostics] = useState<ImportDiagnosticsSummary | null>(null);
   const [mappingOpen, setMappingOpen] = useState(false);
+  const [mappingRemembered, setMappingRemembered] = useState(false);
+  const [failedOrigin, setFailedOrigin] = useState<ImportOrigin | null>(null);
   const [mapHeaderRow, setMapHeaderRow] = useState(0);
   const [mapDayStart, setMapDayStart] = useState(1);
   const [mapDayCount, setMapDayCount] = useState(7);
@@ -107,6 +118,7 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
   function setText(value: string): void {
     setTextState(value);
     setDiagnostics(null);
+    setFailedOrigin(null);
   }
 
   function resetFailures(): void {
@@ -191,12 +203,16 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     toastSaved(importPasteCopy.diagnosticsExported, result.path);
   }
 
+  async function semesterWeeks(): Promise<number> {
+    const semester = await loadSemester(storage, semesterId);
+    if (semester === undefined) throw new Error(importPasteCopy.noSemester);
+    return semester.total_weeks;
+  }
+
   /** 当前学期的周数；读不到时在对应渠道就地提示并返回 null。 */
   async function readTotalWeeks(source: 'page' | 'mapping'): Promise<number | null> {
     try {
-      const semester = await loadSemester(storage, semesterId);
-      if (semester === undefined) throw new Error(importPasteCopy.noSemester);
-      return semester.total_weeks;
+      return await semesterWeeks();
     } catch (cause: unknown) {
       const failure: ImportFailure = { source, reason: errorMessage(cause) };
       if (source === 'page') setPageFailure(failure);
@@ -211,8 +227,9 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     resetFailures();
     const totalWeeks = await readTotalWeeks('page');
     if (totalWeeks === null) return;
-    const html = stripPageMarkers(text);
-    const result = extractTimetableFromHtml(html, { totalWeeks });
+    const { result, origin } = await recognizePage(storage, text, { totalWeeks });
+    const html = origin.html;
+    setFailedOrigin(origin.by === 'failed' ? origin : null);
     // 诊断在失败分支之前记录：成功但结果可疑时也能查看表格数与字段映射
     recordDiagnostics(result, inspectPage(html, { limit: 1 }));
     if (result.schedules.length === 0) {
@@ -233,7 +250,7 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
       frames: countPastedFrames(text),
       schedules: result.schedules.length,
     });
-    onAccepted(result.schedules, result.warnings);
+    onAccepted(result.schedules, result.warnings, origin);
   }
 
   /** 用 AI 识别：结果进同一个预览，确认后才写入；发出去的只有粘贴内容与学期周数、节次。 */
@@ -258,7 +275,15 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
             return;
           }
           logInfo('import', 'AI 已识别课表', { schedules: result.schedules.length, warnings: result.warnings.length });
-          onAccepted(result.schedules, result.warnings);
+          onAccepted(result.schedules, result.warnings, {
+            html: stripPageMarkers(text),
+            totalWeeks: await semesterWeeks(),
+            by: 'ai',
+            mapping: null,
+            schedules: result.schedules,
+            pageUrl: parsePageDiagnostics(text)?.url ?? null,
+            entryUrl: null,
+          });
         } catch (cause: unknown) {
           if (signal.aborted) return;
           logWarn('import', 'AI 识别失败', { error: errorMessage(cause) });
@@ -281,9 +306,33 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
   }
 
   /** 识别失败或主动校正时打开抽屉：先读出页面里的表格，再让用户指定行列。 */
-  function openMapping(): void {
+  async function openMapping(): Promise<void> {
     setInspection(inspectPage(stripPageMarkers(text)));
     setMappingOpen(true);
+    const remembered = await readPageMapping(storage, pageHost());
+    setMappingRemembered(remembered !== null);
+    if (remembered === null) return;
+    setMapHeaderRow(remembered.headerRow);
+    setMapDayStart(remembered.dayStartColumn);
+    setMapDayCount(remembered.dayCount);
+    setMapPeriodColumn(remembered.periodColumn ?? -1);
+  }
+
+  function pageHost(): string | null {
+    return adaptHost(parsePageDiagnostics(text)?.url);
+  }
+
+  /** 清除记住的表格，下次按自动识别。 */
+  async function forgetMapping(): Promise<void> {
+    const host = pageHost();
+    if (host === null) return;
+    try {
+      await writePageMapping(storage, host, null);
+      setMappingRemembered(false);
+      toast.success(importMappingCopy.forgotten);
+    } catch {
+      toast.error(importMappingCopy.forgetFail);
+    }
   }
 
   function closeMapping(): void {
@@ -299,23 +348,15 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     setMappingFailure(null);
     const totalWeeks = await readTotalWeeks('mapping');
     if (totalWeeks === null) return;
-    const html = stripPageMarkers(text);
-    const result = extractTimetableFromHtml(html, {
-      totalWeeks,
-      mapping: {
-        headerRow: mapHeaderRow,
-        dayStartColumn: mapDayStart,
-        dayCount: mapDayCount,
-        periodColumn: mapPeriodColumn < 0 ? null : mapPeriodColumn,
-      },
-    });
-    recordDiagnostics(result, inspectPage(html, { limit: 1 }), {
+    const mapping = {
       headerRow: mapHeaderRow,
       dayStartColumn: mapDayStart,
       dayCount: mapDayCount,
       periodColumn: mapPeriodColumn < 0 ? null : mapPeriodColumn,
-      dayLabels: [],
-    });
+    };
+    const { result, origin } = await recognizePage(storage, text, { totalWeeks, mapping });
+    recordDiagnostics(result, inspectPage(origin.html, { limit: 1 }), { ...mapping, dayLabels: [] });
+    setFailedOrigin(origin.by === 'failed' ? origin : null);
     if (result.schedules.length === 0) {
       setMappingFailure({
         source: 'mapping',
@@ -330,7 +371,7 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
       schedules: result.schedules.length,
     });
     setMappingOpen(false);
-    onAccepted(result.schedules, result.warnings);
+    onAccepted(result.schedules, result.warnings, origin);
   }
 
   async function selectFile(file: File): Promise<void> {
@@ -404,7 +445,9 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     aiVisible: featureVisible('ai'),
     inspection,
     diagnostics,
+    failedOrigin,
     mappingOpen,
+    mappingRemembered,
     mapHeaderRow,
     mapDayStart,
     mapDayCount,
@@ -417,6 +460,7 @@ export function usePasteSource({ storage, semesterId, onAccepted }: PasteSourceO
     exportDiagnostics,
     openMapping,
     closeMapping,
+    forgetMapping,
     readTables,
     applyMapping,
     setMapHeaderRow,

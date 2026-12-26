@@ -97,6 +97,12 @@ export const TIMETABLE_BACKGROUND_FADE_META_KEY = 'timetable_background_fade';
 /** 「新建下学期」提示：点了「不再提示」的学期 id。只存本机，不进备份与同步。 */
 export const NEXT_SEMESTER_DISMISSED_META_KEY = 'next_semester_dismissed';
 
+/** 学校适配：问过的学校与「以后别问」、上传回执。只存本机，不进备份与同步。 */
+export const ADAPT_PROMPT_META_KEY = 'adapt_prompt_v1';
+export const ADAPT_RECEIPTS_META_KEY = 'adapt_receipts_v1';
+/** 手动指定过的课表表格：`{ [教务地址]: 行列 }`。只存本机，不进备份与同步。 */
+export const PAGE_MAPPINGS_META_KEY = 'page_mappings_v1';
+
 /** 库内 JSON 快照：正文键为 `backup:<createdAt>`，列表索引见下。 */
 export const SNAPSHOT_META_PREFIX = 'backup:';
 /** 快照列表的轻量索引 `{ id, createdAt, bytes }[]`：列表只读它，不再读快照正文。 */
@@ -149,6 +155,9 @@ export const APP_META_KEYS: readonly string[] = [
     TIMETABLE_OVERLAY_META_KEY,
     TIMETABLE_BACKGROUND_META_KEY,
     TIMETABLE_BACKGROUND_FADE_META_KEY,
+    ADAPT_PROMPT_META_KEY,
+    ADAPT_RECEIPTS_META_KEY,
+    PAGE_MAPPINGS_META_KEY,
   ]),
 ];
 

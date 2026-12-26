@@ -17,6 +17,8 @@ import {
   type PasteSource,
   type SelectionMode,
 } from './import-flow-model.ts';
+import { writePageMapping } from '../../lib/adapt-memory.ts';
+import { originHost, type ImportOrigin } from './adapt-model.ts';
 import { importFlowCopy } from '../../copy/import-flow.ts';
 
 export interface ImportFlowOptions {
@@ -44,7 +46,9 @@ export interface ImportFlowApi {
   pickChannel: (channel: 'paste' | 'window') => void;
   pickPasteSource: (source: PasteSource) => void;
   back: () => void;
-  accept: (next: ImportedSchedule[], nextWarnings: string[]) => void;
+  /** `origin` 只有来自网页内容时才有 */
+  accept: (next: ImportedSchedule[], nextWarnings: string[], origin?: ImportOrigin) => void;
+  origin: ImportOrigin | null;
   confirm: () => Promise<void>;
   restart: () => void;
   toggleRow: (index: number) => void;
@@ -61,6 +65,7 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
   const [duplicateRows, setDuplicateRows] = useState<boolean[]>([]);
   /** 只看冲突项：默认关，筛选只影响显示，不改变勾选语义 */
   const [conflictOnly, setConflictOnly] = useState(false);
+  const [origin, setOrigin] = useState<ImportOrigin | null>(null);
   const { busy, run } = useAction();
 
   /**
@@ -102,7 +107,8 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
     dispatch({ type: 'back' });
   }
 
-  function accept(next: ImportedSchedule[], nextWarnings: string[]): void {
+  function accept(next: ImportedSchedule[], nextWarnings: string[], nextOrigin?: ImportOrigin): void {
+    setOrigin(nextOrigin ?? null);
     setSchedules(next);
     setWarnings(nextWarnings);
     setSelected(new Set(next.map((_, index) => index)));
@@ -133,6 +139,7 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
           importFlowCopy.imported(applied.createdCourses, applied.createdSchedules, applied.skippedSchedules),
         );
         dispatch({ type: 'done' });
+        await rememberMapping();
         // 导入完成就关掉内嵌教务窗口，避免用户还要自己关
         await closeImportWindow();
         logDebug('import', '内嵌教务窗口已关闭', { courses: applied.createdCourses });
@@ -141,8 +148,17 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
     });
   }
 
+  /** 手动指定过的表格，导入成功后按教务地址记住；记不住不影响这次导入。 */
+  async function rememberMapping(): Promise<void> {
+    if (origin === null || origin.mapping === null) return;
+    const host = originHost(origin);
+    if (host === null) return;
+    await writePageMapping(storage, host, origin.mapping).catch(() => undefined);
+  }
+
   function restart(): void {
     dispatch({ type: 'restart' });
+    setOrigin(null);
     setSchedules([]);
     setWarnings([]);
     setSelected(new Set());
@@ -177,6 +193,7 @@ export function useImportFlow({ storage, semesterId, onDone }: ImportFlowOptions
     pickPasteSource,
     back,
     accept,
+    origin,
     confirm,
     restart,
     toggleRow,
