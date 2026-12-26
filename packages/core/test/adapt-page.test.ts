@@ -177,3 +177,56 @@ test('data-id 等属性不当成 id、class', () => {
   assert.match(page, /<td id="1-1">/);
   assert.equal(consistent, true);
 });
+
+/** 在节次一格里添一段原始 HTML */
+function withCell(extra: string): string {
+  return wrap(OLD_KBTABLE.replace('<td>第1节</td>', `<td>第1节<br>${extra}</td>`));
+}
+
+/** 去掉约定里的四种实体后不应再有 & */
+function assertEntities(page: string): void {
+  assert.doesNotMatch(page.replace(/&(?:amp|lt|gt|nbsp);/g, ''), /&/, page);
+}
+
+test('照留的符号写进页面，& 写成实体', () => {
+  const { page, consistent } = mask(withCell('★ 周一 ※<br>第1～8周<br>（单）<br>星期一(09-01)<br>1&2'));
+  assertClean(page);
+  assertEntities(page);
+  for (const text of ['★ 周一 ※', '第1～8周', '（单）', '星期一(09-01)', '1&amp;2']) {
+    assert.ok(page.includes(text), `应能留下：${text}：${page}`);
+  }
+  assert.equal(consistent, true);
+});
+
+test('输出只有约定里的实体，没有单独的 &', () => {
+  const samples = [
+    '&#20240101123456;', '&#42;', '&copy;', '1 & 2', '&', '&#x674E;', '&amp;#20240101123456;', '&amp;copy;',
+    '&lt;1&gt;', '&nbsp;1&nbsp;',
+  ];
+  for (const sample of [...samples, samples.join(' ')]) {
+    const { page, consistent } = mask(withCell(sample));
+    assertClean(page);
+    assertEntities(page);
+    assert.ok(!page.includes('20240101123456'), `${sample} → ${page}`);
+    assert.ok(!page.includes('李') && !page.includes('©'), `${sample} → ${page}`);
+    assert.equal(consistent, true, sample);
+  }
+});
+
+test('页面里的名字夹着看不见的字符，仍是同一个教师编号', () => {
+  for (const [char, written] of [
+    ['\u200b', '&#8203;'], ['\u00ad', '&#173;'], ['\ufeff', '&#xFEFF;'], ['\u3164', '&#12644;'],
+  ] as const) {
+    for (const inserted of [char, written]) {
+      const html = withCell(`周${inserted}样本`);
+      const { page } = mask(html);
+      assertClean(page);
+      assert.ok(!page.includes(char), page);
+      const ids = page.match(/教师\d+/g) ?? [];
+      // 节次一格与课程一格是同一位教师，另一位教师是王样本
+      assert.equal(ids.length, 3, page);
+      assert.equal(ids[0], ids[1], page);
+      assert.notEqual(ids[0], ids[2], page);
+    }
+  }
+});
