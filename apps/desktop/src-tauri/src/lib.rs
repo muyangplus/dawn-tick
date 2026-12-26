@@ -1,4 +1,5 @@
 
+mod adapt_upload;
 mod copy;
 mod fs_commands;
 mod global_shortcut;
@@ -41,6 +42,7 @@ pub(crate) use autostart::*;
 pub(crate) use elevation::*;
 pub(crate) use window_geometry::*;
 
+use adapt_upload::submit_adapt_pack;
 use global_shortcut::set_global_shortcuts;
 use install_kind::windows_install_kind;
 use lan_discovery::lan_discovery_scan;
@@ -274,7 +276,8 @@ pub fn run() {
             mcp_stdio_start,
             mcp_stdio_send,
             mcp_stdio_stop,
-            set_global_shortcuts
+            set_global_shortcuts,
+            submit_adapt_pack
         ])
         .plugin(
             tauri_plugin_sql::Builder::default()

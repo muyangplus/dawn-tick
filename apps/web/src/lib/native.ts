@@ -75,6 +75,7 @@ export const NATIVE_COMMANDS = [
   'mcp_stdio_send',
   'mcp_stdio_stop',
   'set_global_shortcuts',
+  'submit_adapt_pack',
 ] as const;
 
 /** 已注册的 Tauri 命令名。 */

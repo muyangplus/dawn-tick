@@ -58,6 +58,15 @@ android {
     if (dtVersionCode != null && !dtVersionCode.trim().isEmpty()) {
         defaultConfig.versionCode = dtVersionCode.trim().toInteger()
     }
+    // 学校适配信息的来源验证：发布流程的打包步骤给出，本地构建为空，提交时不附验证
+    buildFeatures {
+        buildConfig true
+    }
+    for (String name : ['GIVE_FROM', 'GIVE_KEY', 'GIVE_HEADER']) {
+        def value = (System.getenv('DT_' + name) ?: '').trim()
+        if (!(value ==~ /[\w.+\/-]*/)) throw new GradleException("DT_${name} 格式不对")
+        defaultConfig.buildConfigField 'String', name, "\"${value}\""
+    }
     // 只发 arm64-v8a 包，不发 universal 与 32 位包。发布流程按产物名里的 ABI 取包，因此仍走拆包。
     splits {
         abi {

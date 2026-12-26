@@ -24,6 +24,7 @@ Android 实现在 `apps/mobile/android/app/src/main/java/com/dawntick/app/`：
 | [ShareTarget](#12-sharetarget) | `share/ShareTargetPlugin.kt` | Intent 解析在 `ShareIntent.kt` |
 | [SystemCalendar](#13-systemcalendar) | `calendar/SystemCalendarPlugin.kt` | 日历读写在 `LocalCalendar.kt` |
 | [ClassSession](#14-classsession) | `session/ClassSessionPlugin.kt` | 勿扰、闹钟与通知在同一个包 |
+| [AdaptUpload](#15-adaptupload) | `adapt/AdaptUploadPlugin.kt` | 学校适配信息的提交 |
 
 ## 维护规则
 
@@ -344,7 +345,23 @@ AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 
 - 用户在上课中途关掉勿扰后，同一次课不再打开；划掉进度通知后，内容没变就不再弹出。
 - 开机、应用更新和修改系统时间后由 `ClassSessionReceiver` 重算。
 
-## 15. 修改契约
+## 15. AdaptUpload
+
+学校适配信息的提交，格式与接口见[适配信息约定](../../../docs/design/adapt.contract.md)。CapacitorHttp 会改写请求正文，来源验证按原始字节计算，所以由原生侧发送。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `AdaptUpload` |
+| TS 接口 | `AdaptUploadPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `adapt/AdaptUploadPlugin.kt`（验证值在 `adapt/AdaptOrigin.kt`） |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `submit` | `body: string`、`now: number` | `status: number`、`body: string` | 向固定地址 POST；`now` 是刚取到的服务器时间（秒）。HTTP 错误码照常返回，连接失败时 reject |
+
+正文不写日志。安装包里没有密钥时不附验证，照常提交。
+
+## 16. 修改契约
 
 1. 按[常见改动](../../../docs/development/recipes.md#新增-android-插件方法)修改界面层与原生实现。
 2. 更新本文件对应的表格。

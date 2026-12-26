@@ -26,6 +26,17 @@ pub(crate) mod common {
     }
 }
 
+/// 学校适配信息的提交。
+pub(crate) mod adapt {
+    use super::Display;
+
+    pub const TOO_LARGE: &str = "内容超过上限";
+
+    pub fn send_failed(error: impl Display) -> String {
+        format!("发送失败：{error}")
+    }
+}
+
 /// 启动期的系统错误弹窗。
 pub(crate) mod startup {
     use super::Display;
