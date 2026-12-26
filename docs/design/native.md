@@ -44,6 +44,7 @@
 | `fs_commands.rs`、`paths.rs` | 写文件与路径校验 |
 | `install_kind.rs`、`updater.rs`、`portable_update.rs` | 判断安装版与便携版、安装更新 |
 | `secret_store.rs` | 用 DPAPI 加解密密码与密钥 |
+| `adapt_upload.rs` | 提交学校适配信息 |
 | `mcp_stdio.rs` | 启动外部服务的本机程序 |
 | `lan_*.rs` | 局域网同步的服务端、客户端、发现与网卡枚举 |
 
@@ -68,6 +69,7 @@
 | `calendar/` | 写入系统日历 |
 | `lan/` | 局域网同步的服务端与发现 |
 | `ai/` | 流式网络请求 |
+| `adapt/` | 提交学校适配信息 |
 | `install/` | 校验与安装更新 |
 | `secret/` | 用 Android Keystore 加解密密码与密钥 |
 | `system/`、`diag/` | 系统设置跳转、原生日志 |

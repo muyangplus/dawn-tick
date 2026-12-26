@@ -6,13 +6,13 @@ Records the product's boundaries, counting rules, settled decisions and terminol
 
 ## Positioning
 
-DawnTick is a local-first timetable and reminder app. Data is stored on the user's devices, with no server and no accounts. Web, Windows and Android share the same interface and business code.
+DawnTick is a local-first timetable and reminder app. Data is stored on the user's devices, with no accounts and no server that stores user data. Web, Windows and Android share the same interface and business code.
 
 ## Not planned, or not for now
 
 | Direction | Reason |
 |---|---|
-| Server, account sign-in, real-time push | No server is planned |
+| Server, account sign-in, real-time push | No server is planned. The website only offers downloads and accepts school adaptation data that users choose to upload |
 | Incremental sync, field-level conflict resolution | Conflicts with syncing whole packages |
 | iOS | Return on effort not established |
 | Windows 11 widgets board | Requires WinRT and MSIX |

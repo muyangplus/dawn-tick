@@ -218,6 +218,7 @@ import { runQuickAddCases } from './quick-add.tsx';
 import { runMonthCalendarCases } from './month-calendar.tsx';
 import { runNextSemesterCases } from './next-semester.tsx';
 import { runShareTargetCases } from './share-target.tsx';
+import { runImportAdaptCases } from './import-adapt.tsx';
 import { runTimetableBackgroundCases } from './timetable-background.tsx';
 import { runTimetableOverlayCases } from './timetable-overlay.tsx';
 import { runUiStyleCases } from './ui-style.tsx';
@@ -9660,6 +9661,7 @@ export async function runSmoke(results: SmokeResult[] = []): Promise<SmokeResult
   await runTimetableOverlayCases(check);
   await runTimetableBackgroundCases(check);
   await runShareTargetCases(check);
+  await runImportAdaptCases(check);
   await runAiEventImageCases(check);
   await runQuickAddCases(check);
   await runExamImportCases(check);

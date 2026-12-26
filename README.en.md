@@ -16,7 +16,7 @@
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/muyangplus/dawn-tick?label=license"></a>
 </p>
 
-Local-first: there is no account and no server, and your data stays on your own devices.
+Local-first: there is no account, and your data stays on your own devices.
 
 The app interface is currently in Chinese only. The English pages quote interface labels in Chinese with a translation next to them.
 

@@ -45,7 +45,6 @@ export const importDiagnosticsCopy = {
   loading: (loading: boolean) => `是否仍在加载：${loading ? '是' : '否'}`,
   ready: (state: string) => `文档状态：${state}`,
   url: (url: string) => `页面地址：${url}`,
-  title: (title: string) => `页面标题：${title}`,
   system: (system: string) => `命中系统：${system}`,
   shape: (shape: string) => `识别形态：${shape}`,
   schedules: (count: number) => `识别结果：${count} 条排课`,

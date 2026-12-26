@@ -23,6 +23,19 @@ Describes the import sources and recognition rules for timetables and exam sched
 - Before sending, images are scaled to at most 2048 pixels on the long side and re-encoded, without location or other metadata. Images are not kept.
 - On Android, the academic system window can open plaintext http pages. External links open in the system browser.
 
+## Help add your school
+
+After importing a timetable from a web page, DawnTick asks whether you want to upload adaptation data if your school has no preset yet, or if the page was only recognised through manual mapping or AI. It asks once per school, and you can turn it off with 「以后别问」 (don't ask again).
+
+- Nothing is uploaded by default. The full content is shown first, and the login entry and period times are only added if you tick them.
+- It contains the school name, the address of the academic system, the system type, how the page was recognised, the timetable structure and the app version. No personal name or student number is included, and courses, teachers and rooms are replaced with numbered placeholders.
+- For a page that was not recognised, you can upload it from the recognition diagnostics.
+- If uploading is unavailable, save a file and submit it to GitHub yourself. Content there is public.
+- After uploading, check progress or withdraw it on the first step of the import dialog.
+- Samples in copied or exported diagnostics are also replaced with placeholders, and the page title is left out.
+
+If you mapped a table by hand, the rows and columns are remembered for that address after a successful import and tried first next time.
+
 ## Exam schedules
 
 「加考试 → 导入考试安排」 (Add exam → Import exam schedule) recognizes exams. Select them in the preview to save their time, room and seat number.

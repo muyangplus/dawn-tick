@@ -3,10 +3,8 @@ import {
   BUILTIN_SCHOOLS,
   SYSTEM_ENTRIES,
   buildEntryUrl,
-  extractTimetableFromHtml,
   loadSemester,
   mergeSchools,
-  stripPageMarkers,
   systemEntry,
   type ImportedSchedule,
   type SchoolEntry,
@@ -19,6 +17,7 @@ import {
   adapterInfo,
   loadPresetContext,
   matchingEntrySchools,
+  presetSchoolEntries,
   type PresetContext,
   type School,
 } from '../school-picker-model.ts';
@@ -35,13 +34,15 @@ import {
 import { importPasteCopy } from '../../copy/import-paste.ts';
 import { importWindowCopy } from '../../copy/import-window.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import type { ImportOrigin } from './adapt-model.ts';
+import { recognizePage } from './recognize-page.ts';
 
 export interface WindowSourceOptions {
   storage: Storage;
   semesterId: string;
   /** 窗口回传的页面内容同步到渠道 ① 的粘贴框，切回去还能手动校正 */
   onPayloadText: (payload: string) => void;
-  onAccepted: (next: ImportedSchedule[], warnings: string[]) => void;
+  onAccepted: (next: ImportedSchedule[], warnings: string[], origin?: ImportOrigin) => void;
 }
 
 /** 渠道 ②：选学校 → 打开内嵌教务窗口 → 登录后回传页面并解析。 */
@@ -55,6 +56,8 @@ export interface WindowSourceApi {
   schoolDomain: string;
   setSchoolDomain: (value: string) => void;
   pickedSchoolId: string | null;
+  /** 这次选的学校；没选过时是上次选的 */
+  school: School | null;
   recentSchool: School | null;
   presetContext: PresetContext | null;
   windowNote: string | null;
@@ -77,6 +80,7 @@ export function useWindowSource({
   const [schoolName, setSchoolName] = useState('');
   /** 选择器里高亮的那所学校（目录 id，未必等于教务条目 id） */
   const [pickedSchoolId, setPickedSchoolId] = useState<string | null>(null);
+  const [pickedSchool, setPickedSchool] = useState<School | null>(null);
   const [schoolId, setSchoolId] = useState('');
   const [schoolDomain, setSchoolDomain] = useState('');
   const [customSchools, setCustomSchools] = useState<SchoolEntry[]>(() => loadCustomSchools());
@@ -109,13 +113,18 @@ export function useWindowSource({
     };
   }, [storage]);
 
-  /** 内置学校与本地保存的学校合并：选中学校时用来匹配教务入口 */
-  const allSchools = mergeSchools(BUILTIN_SCHOOLS, customSchools);
+  /** 内置、预设与本地保存的学校合并：选中学校时用来匹配教务入口 */
+  const presetIndex = presetContext?.index ?? null;
+  const allSchools = mergeSchools(
+    [...BUILTIN_SCHOOLS, ...(presetIndex === null ? [] : presetSchoolEntries(presetIndex))],
+    customSchools,
+  );
 
   /** 选中学校：有入口条目就按条目的系统与地址填入，否则用预设索引教务系统做初值待手填。 */
   function pickSchool(school: School): void {
     setSchoolName(school.name);
     setPickedSchoolId(school.id);
+    setPickedSchool(school);
     setSchoolId(school.id);
     // 导入流程与作息页共用「上次选的学校」：下次打开选择器置顶
     void writeRecentSchool(storage, school);
@@ -156,6 +165,10 @@ export function useWindowSource({
   useEffect(() => {
     semesterRef.current = semesterId;
   }, [semesterId]);
+  const urlRef = useRef(importUrl);
+  useEffect(() => {
+    urlRef.current = importUrl;
+  }, [importUrl]);
 
   /** 教务窗口回传的页面内容，直接走识别。桌面端走事件，移动端由打开调用直接返回。 */
   async function handleImportPayload(payload: string): Promise<void> {
@@ -170,7 +183,7 @@ export function useWindowSource({
       logWarn('import', '学期读取失败', { error: errorMessage(cause) });
       return;
     }
-    const result = extractTimetableFromHtml(stripPageMarkers(payload), { totalWeeks });
+    const { result, origin } = await recognizePage(storage, payload, { totalWeeks, entryUrl: urlRef.current });
     if (result.schedules.length === 0) {
       setWindowNote(result.warnings.join(importWindowCopy.warningSeparator));
       logWarn('import', '回传内容未识别到课表', { shape: result.shape, tables: result.tables });
@@ -183,7 +196,7 @@ export function useWindowSource({
     });
     setWindowNote(importWindowCopy.recognized(result.schedules.length));
     toast.success(importWindowCopy.recognizedToast(result.schedules.length));
-    onAccepted(result.schedules, result.warnings);
+    onAccepted(result.schedules, result.warnings, origin);
   }
 
   useEffect(() => {
@@ -235,6 +248,7 @@ export function useWindowSource({
     schoolDomain,
     setSchoolDomain,
     pickedSchoolId,
+    school: pickedSchool ?? recentSchool,
     recentSchool,
     presetContext,
     windowNote,

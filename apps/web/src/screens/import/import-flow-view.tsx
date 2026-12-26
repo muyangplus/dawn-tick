@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Storage } from '@dawn-tick/core';
+import { AdaptFailedEntry } from './adapt-failed-entry.tsx';
+import { AdaptPrompt } from './adapt-prompt.tsx';
 import { ChannelStep } from './channel-step.tsx';
 import { DoneStep } from './done-step.tsx';
 import { PreviewStep } from './preview-step.tsx';
@@ -65,23 +67,28 @@ export function ImportFlow({ storage, semesterId, onManual, onDone, onClose, ini
   return (
     <div className="flex flex-col gap-3">
       <StepBar step={flow.step} onBack={flow.back} />
-      {renderStep(flow, paste, image, windowSource, onManual, onClose)}
+      {renderStep({ storage, semesterId, flow, paste, image, windowSource, onManual, onClose })}
     </div>
   );
 }
 
-function renderStep(
-  flow: ImportFlowApi,
-  paste: ReturnType<typeof usePasteSource>,
-  image: ReturnType<typeof useImageSource>,
-  windowSource: ReturnType<typeof useWindowSource>,
-  onManual: (() => void) | undefined,
-  onClose: () => void,
-) {
+interface StepContext {
+  storage: Storage;
+  semesterId: string;
+  flow: ImportFlowApi;
+  paste: ReturnType<typeof usePasteSource>;
+  image: ReturnType<typeof useImageSource>;
+  windowSource: ReturnType<typeof useWindowSource>;
+  onManual: (() => void) | undefined;
+  onClose: () => void;
+}
+
+function renderStep({ storage, semesterId, flow, paste, image, windowSource, onManual, onClose }: StepContext) {
   switch (flow.step) {
     case 1:
       return (
         <ChannelStep
+          storage={storage}
           onPick={(channel) => {
             if (channel === 'manual') {
               onManual?.();
@@ -99,6 +106,17 @@ function renderStep(
           paste={paste}
           image={image}
           windowSource={windowSource}
+          adaptEntry={
+            paste.failedOrigin !== null && (
+              <AdaptFailedEntry
+                storage={storage}
+                semesterId={semesterId}
+                origin={paste.failedOrigin}
+                school={windowSource.school}
+                presetContext={windowSource.presetContext}
+              />
+            )
+          }
           onPickPasteSource={flow.pickPasteSource}
           onUsePaste={() => flow.pickPasteSource('page')}
         />
@@ -106,6 +124,16 @@ function renderStep(
     case 3:
       return <PreviewStep flow={flow} />;
     case 4:
-      return <DoneStep warnings={flow.warnings} onRestart={flow.restart} onClose={onClose} />;
+      return (
+        <DoneStep warnings={flow.warnings} onRestart={flow.restart} onClose={onClose}>
+          <AdaptPrompt
+            storage={storage}
+            semesterId={semesterId}
+            origin={flow.origin}
+            school={windowSource.school}
+            presetContext={windowSource.presetContext}
+          />
+        </DoneStep>
+      );
   }
 }

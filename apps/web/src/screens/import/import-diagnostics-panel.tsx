@@ -1,6 +1,6 @@
 import * as CollapsiblePrimitive from '@radix-ui/react-collapsible';
 import { ChevronDown, Stethoscope } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../../components/ui/button.tsx';
 import { cn } from '../../lib/cn.ts';
 import {
@@ -17,6 +17,8 @@ export interface ImportDiagnosticsPanelProps {
   defaultOpen: boolean;
   onCopy: () => Promise<void>;
   onExport: () => Promise<void>;
+  /** 导出按钮后面的附加操作 */
+  children?: ReactNode;
 }
 
 const METRICS = [
@@ -30,7 +32,7 @@ const METRICS = [
  * 识别诊断面板：识别失败时展开、成功时折叠在取材步骤底部。
  * 仍是导入表面里的单层折叠区（不套 Card），内容全部来自 `lib/import-diagnostics` 的结果。
  */
-export function ImportDiagnosticsPanel({ summary, defaultOpen, onCopy, onExport }: ImportDiagnosticsPanelProps) {
+export function ImportDiagnosticsPanel({ summary, defaultOpen, onCopy, onExport, children }: ImportDiagnosticsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
 
   // 失败往往发生在面板已挂载之后：从折叠变成失败时自动展开，让用户马上看到为什么
@@ -125,6 +127,7 @@ export function ImportDiagnosticsPanel({ summary, defaultOpen, onCopy, onExport 
           <Button size="sm" variant="ghost" className="w-full tablet:w-auto" onClick={() => void onExport()}>
             {importDiagnosticsCopy.exportButton}
           </Button>
+          {children}
         </div>
       </CollapsiblePrimitive.Content>
     </CollapsiblePrimitive.Root>

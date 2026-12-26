@@ -74,9 +74,15 @@ export interface HtmlTable {
 }
 
 export function attribute(tag: string, name: string): string | null {
-  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
-  if (match === null) return null;
-  return match[1] ?? match[2] ?? match[3] ?? null;
+  const wanted = name.toLowerCase();
+  // 逐个属性读过去：直接搜名字会命中 data-id，或别的属性值里的文字
+  const attributes = tag.replace(/^<\/?[^\s/>]+/, '');
+  for (const match of attributes.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    if (match[1]?.toLowerCase() !== wanted) continue;
+    const value = match[2] ?? match[3] ?? match[4];
+    if (value !== undefined) return value;
+  }
+  return null;
 }
 
 function spanOf(tag: string, name: string): number {

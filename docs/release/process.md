@@ -145,5 +145,6 @@ gh secret set UPDATE_SIGNING_KEY -R muyangplus/dawn-tick < keys/update-signing.p
 | `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | Android 签名 |
 | `UPDATE_SIGNING_KEY` | 更新清单签名私钥（PEM） |
 | `ASSETS_TOKEN` | 推送 `dawn-tick-assets`，需要该仓库的内容写权限；未配置时跳过同步 |
+| `GIVE_KEY` | 学校适配信息的来源验证，只给测试版与正式版打包前的一步。未配置时跳过，安装包照常可用 |
 | `DOWNLOADS_URL` | 官网后台接口的网址。不公开，不要写进代码、文档或 PR |
 | `DOWNLOADS_TOKEN` | 推送到官网的凭据，未配置时跳过 |

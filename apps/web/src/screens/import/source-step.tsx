@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ImportChannel, PasteSource } from './import-flow-model.ts';
 import { PasteSourceStep } from './paste-source-step.tsx';
 import { WindowSourceStep } from './window-source-step.tsx';
@@ -11,6 +12,8 @@ export interface SourceStepProps {
   paste: PasteSourceApi;
   image: ImageSourceApi;
   windowSource: WindowSourceApi;
+  /** 没识别出来时，放在识别诊断里的入口 */
+  adaptEntry: ReactNode;
   onPickPasteSource: (source: PasteSource) => void;
   onUsePaste: () => void;
 }
@@ -22,12 +25,21 @@ export function SourceStep({
   paste,
   image,
   windowSource,
+  adaptEntry,
   onPickPasteSource,
   onUsePaste,
 }: SourceStepProps) {
   switch (channel) {
     case 'paste':
-      return <PasteSourceStep paste={paste} image={image} source={pasteSource} onPickSource={onPickPasteSource} />;
+      return (
+        <PasteSourceStep
+          paste={paste}
+          image={image}
+          source={pasteSource}
+          adaptEntry={adaptEntry}
+          onPickSource={onPickPasteSource}
+        />
+      );
     case 'window':
       return <WindowSourceStep source={windowSource} onUsePaste={onUsePaste} />;
     case 'manual':

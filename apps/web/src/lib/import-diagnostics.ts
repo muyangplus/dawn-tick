@@ -1,4 +1,5 @@
 import {
+  TextMasker,
   countPastedFrames,
   matchWeekday,
   parsePeriodLabel,
@@ -16,7 +17,7 @@ import { importDiagnosticsCopy } from '../copy/import-diagnostics.ts';
  * - 本模块只做纯计算（摘要、脱敏、文本渲染），不读写 DOM、不发请求、不写日志；
  * - 界面与日志只消费这里的结果，不再各自拼字段；
  * - 脱敏规则集中在这里：URL 只保留协议 + 主机（去掉路径、query、fragment），
- *   标题截断到 40 字，样例行压成单行并截断到 120 字。
+ *   样例行里的文字换成编号、压成单行并截断到 120 字；标题可能带姓名，只在面板里显示，不进诊断文本。
  */
 
 /** 页面诊断里最多展示几行样例。 */
@@ -189,9 +190,11 @@ function inferPeriodColumn(rows: readonly string[][], headerRow: number): number
 
 function sampleRowsOf(inspection: PageInspection | null | undefined): string[] {
   const rows = inspection?.tables[0]?.rows ?? [];
+  // 诊断文本会贴到公开的地方：课程、人名、地点换成编号
+  const masker = new TextMasker({ courses: [], teachers: [], rooms: [] });
   return rows
     .slice(0, SAMPLE_ROW_LIMIT)
-    .map((row) => truncateText(cellText(row).join(' | '), SAMPLE_ROW_MAX_CHARS))
+    .map((row) => truncateText(cellText(row).map((cell) => masker.line(cell) ?? '').join(' | '), SAMPLE_ROW_MAX_CHARS))
     .filter((row) => row !== '');
 }
 
@@ -282,7 +285,6 @@ export function renderImportDiagnosticsText(
   ];
   if (summary.ready !== null) lines.push(importDiagnosticsCopy.ready(summary.ready));
   if (summary.url !== null) lines.push(importDiagnosticsCopy.url(summary.url));
-  if (summary.title !== null) lines.push(importDiagnosticsCopy.title(summary.title));
   if (summary.system !== null) lines.push(importDiagnosticsCopy.system(summary.system));
   lines.push(importDiagnosticsCopy.shape(shapeLabel(summary.shape)));
   if (summary.schedules !== null) lines.push(importDiagnosticsCopy.schedules(summary.schedules));
@@ -292,7 +294,7 @@ export function renderImportDiagnosticsText(
   lines.push(
     summary.pageDiagnostics === null
       ? importDiagnosticsCopy.pageJsonNone
-      : JSON.stringify(summary.pageDiagnostics, null, 2),
+      : JSON.stringify({ ...summary.pageDiagnostics, title: undefined }, null, 2),
   );
 
   lines.push('', importDiagnosticsCopy.samplesHeading(SAMPLE_ROW_LIMIT, SAMPLE_ROW_MAX_CHARS));
