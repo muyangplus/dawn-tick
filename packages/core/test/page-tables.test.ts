@@ -390,3 +390,33 @@ test('网页一格多门课行数对不上时提示核对', () => {
   ).warnings;
   assert.ok(grid.some((item) => item.includes('核对')), grid.join('；'));
 });
+
+test('网页表格的机房类地点不丢、不当教师', () => {
+  for (const [cell, teacher, room] of [
+    ['程序设计<br>机房-204<br>张三<br>1-8周', '张三', '机房-204'],
+    ['程序设计<br>张三<br>计算中心-204<br>1-8周', '张三', '计算中心-204'],
+    ['程序设计<br>计算中心<br>1-8周', null, '计算中心'],
+  ] as const) {
+    const { shape, schedules } = firstPeriodCell(cell);
+    assert.equal(shape, 'weekday-table');
+    assert.deepEqual(schedules.map((item) => [item.courseName, item.teacher, item.room]), [['程序设计', teacher, room]], cell);
+  }
+});
+
+test('正方网格的机房类地点不丢、不当教师', () => {
+  const block = (name: string, ...lines: string[]): string =>
+    `<div class="timetable_con"><span class="title">${name}</span>${lines.map((line) => `<p>${line}</p>`).join('')}</div>`;
+  const { shape, schedules } = extractTimetableFromHtml(
+    `<table id="kbgrid_table_0"><tr>
+      <td id="1-1" rowspan="2">${block('程序设计', '(1-2节)1-8周', '机房-204', '张三')}</td>
+      <td id="2-1" rowspan="2">${block('数据库', '(1-2节)1-8周', '李四', '计算中心-204')}</td>
+      <td id="3-1" rowspan="2">${block('操作系统', '(1-2节)1-8周', '计算中心')}</td>
+    </tr></table>`,
+    { totalWeeks: 20 },
+  );
+  assert.equal(shape, 'grid');
+  assert.deepEqual(
+    schedules.map((item) => [item.courseName, item.teacher, item.room]),
+    [['程序设计', '张三', '机房-204'], ['数据库', '李四', '计算中心-204'], ['操作系统', null, '计算中心']],
+  );
+});

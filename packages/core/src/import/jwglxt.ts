@@ -1,7 +1,7 @@
 import type { ImportedSchedule } from './apply.ts';
 import { MAX_PERIODS } from '../timetable.ts';
 import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
-import { looksLikeRoom, periodsBeforeMark } from './csv.ts';
+import { periodsBeforeMark, pickRoom } from './csv.ts';
 import { attribute, findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells } from './html-grid.ts';
 
 export interface JwglxtCell {
@@ -78,7 +78,7 @@ export function parseTimetable(
     for (const part of parts) {
       const check = part.guessed === true ? cellWarning(part) : null;
       if (check !== null) warnings.push(check);
-      const room = part.details.find((line) => looksLikeRoom(line)) ?? null;
+      const room = pickRoom(part.details);
       // 一格多门课时各自的节次写在块里，单门课以网格与跨行为准
       const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
       parsed.push({
