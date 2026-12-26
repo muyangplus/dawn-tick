@@ -20,10 +20,31 @@ const ALLOWED_RUN = new RegExp(
 );
 /** 两位一组连写的节次：0102节、[0102]节 */
 const PACKED_PERIOD = /(?<!\d)(?:\d{2}){2,4}(?=\s*[)）\]】]?\s*[大小]?节)/g;
-/** 标点之外还照留的符号 */
-const KEPT_CHARS = /^[\d\s\p{P}\p{Script=Han}|｜~～]*$/u;
+/**
+ * 照留的标点与符号，逐个列出。不按 \p{P}、\p{S} 判断：部首字「⼤」、圈号「①」也算符号，能拼出姓名、学号。
+ */
+const KEPT_SYMBOLS =
+  '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' +
+  '！＂＃＄％＆＇（）＊＋，－．／：；＜＝＞？＠［＼］＾＿｀｛｜｝～￥' +
+  '、。〈〉《》「」『』【】〔〕〖〗〜·・•…‘’“”' +
+  '\u2010\u2011\u2012\u2013\u2014\u2015\u2212' +
+  '×∶※→←↑↓√●○◎◆◇■□▲△▼▽★☆';
+const SYMBOL_CLASS = escapeRegExp(KEPT_SYMBOLS).replace(/-/g, '\\-');
+const SPACE_CLASS = ' \\t\\n\\r\\u00a0\\u3000';
+const KEPT_CHARS = new RegExp(`^[\\d\\p{Script=Han}${SPACE_CLASS}${SYMBOL_CLASS}]*$`, 'u');
+/** 零宽空格、软连字符等看不见的字符 */
+const INVISIBLE = /(?!\s)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|\ufeff/gu;
 
-/** 契约里的复查规则：编号之外只剩标点、最多两位的数字，以及整串认得的汉字。 */
+/** 去掉看不见的字符，各种空白并成一个普通空格。 */
+function tidy(text: string): string {
+  return text.replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 契约里的复查规则：编号之外只剩单子里的符号、最多两位的数字，以及整串认得的汉字。 */
 export function isMaskedText(text: string): boolean {
   const rest = text.replace(new RegExp(PLACEHOLDER_SOURCE, 'g'), ' ');
   return (
@@ -35,7 +56,11 @@ export function isMaskedText(text: string): boolean {
 
 const DIVIDER = /^[-—=_*]{3,}$/;
 /** 连着的字与数字算一个词，一个词要么整个照留，要么整个换掉 */
-const WORD = /[^\s\p{P}\p{S}]+/gu;
+const WORD = new RegExp(`[^\\s${SYMBOL_CLASS}]+`, 'gu');
+const ENDS_WITH_WORD = new RegExp(`[^\\s${SYMBOL_CLASS}]$`, 'u');
+const STARTS_WITH_WORD = new RegExp(`^[^\\s${SYMBOL_CLASS}]`, 'u');
+/** 连写的节次后面紧跟着别的字：[0102]节王某 */
+const PACKED_THEN_WORD = new RegExp(`(${PACKED_PERIOD.source}\\s*[)）\\]】]?\\s*[大小]?节)(?=[^\\s${SYMBOL_CLASS}])`, 'gu');
 /** 带单位的节次、周次 */
 const COUNTED = /第?(?<!\d)\d{1,2}(?:\s*[-~～—–－,，、]\s*第?\d{1,2})*\s*(?:[大小]?节|周)/gu;
 const CHINESE_LIST = new RegExp(`第${NUMERAL}(?:\\s*[-~～—–－至到、,，]\\s*第?${NUMERAL})+(?=\\s*[大小]?节)`, 'g');
@@ -52,6 +77,7 @@ function numeralValue(text: string): number {
 function normalize(text: string): string {
   return text
     .replace(/礼拜(?=[一二三四五六日天])/g, '星期')
+    .replace(PACKED_THEN_WORD, '$1 ')
     .replace(CHINESE_LIST, (list) => list.replace(new RegExp(NUMERAL, 'g'), (item) => String(numeralValue(item))))
     .replace(/(\d\s*周?\s*)[至到](?=\s*第?\s*\d)/g, '$1-')
     .replace(COUNTED, (found, offset: number, whole: string) => {
@@ -74,10 +100,6 @@ export interface MaskNames {
   rooms: readonly string[];
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /** 一份适配包内的编号：同样的原文同一个号，对照只在本次调用里。 */
 export class TextMasker {
   readonly #kinds = new Map<string, PlaceholderKind>();
@@ -92,7 +114,7 @@ export class TextMasker {
       ['教师', names.teachers],
     ] as const) {
       for (const raw of list) {
-        const name = raw.replace(/\s+/g, ' ').trim();
+        const name = tidy(raw);
         if (name !== '' && !this.#kinds.has(name)) this.#kinds.set(name, kind);
       }
     }
@@ -114,28 +136,31 @@ export class TextMasker {
     return id;
   }
 
-  /** 名字已经换掉之后剩下的一段：认得的词照留，其余编号，符号换成空格。 */
+  /** 名字已经换掉之后剩下的一段：认得的词照留，其余编号。 */
   #segment(raw: string): string {
     const text = normalize(raw);
     let out = '';
     let cursor = 0;
-    const between = (part: string): string => part.replace(/[^\s\p{P}|｜~～]/gu, ' ');
     for (const match of text.matchAll(WORD)) {
       const word = match[0];
       // 连写的节次要看后面有没有「节」
       const packed = /^\d+\s*[)）\]】]?\s*[大小]?节/.exec(text.slice(match.index))?.[0];
       // 原文里的「教室101」与编号同形，不能当成编号留下
       const lookalike = /课程|教师|教室|文字/.test(word);
-      const kept = !lookalike && (isMaskedText(word) || (packed !== undefined && isMaskedText(packed)));
-      out += between(text.slice(cursor, match.index)) + (kept ? word : this.#idFor(word));
+      const packedKept = !lookalike && packed !== undefined && isMaskedText(packed);
+      out += text.slice(cursor, match.index);
+      if ((!lookalike && isMaskedText(word)) || (packedKept && packed.length >= word.length)) out += word;
+      // 「节」后面紧跟着别的字：只留节次，其余另行编号
+      else if (packedKept) out += `${packed} ${this.#segment(word.slice(packed.length))}`;
+      else out += this.#idFor(word);
       cursor = match.index + word.length;
     }
-    return out + between(text.slice(cursor));
+    return out + text.slice(cursor);
   }
 
   /** 一行文字；整行的横线返回 null，由调用方换成 `<hr>`。 */
   line(raw: string): string | null {
-    const text = raw.replace(/\s+/g, ' ').trim();
+    const text = tidy(raw);
     if (text === '') return '';
     if (DIVIDER.test(text)) return null;
     if (this.#kinds.has(text)) return this.#idFor(text);
@@ -145,7 +170,7 @@ export class TextMasker {
     let cursor = 0;
     // 编号紧跟数字会连成另一个号，与左右的字隔开
     const join = (part: string): void => {
-      out += /[^\s\p{P}]$/u.test(out) && /^[^\s\p{P}]/u.test(part) ? ` ${part}` : part;
+      out += ENDS_WITH_WORD.test(out) && STARTS_WITH_WORD.test(part) ? ` ${part}` : part;
     };
     for (const match of this.#names === null ? [] : text.matchAll(this.#names)) {
       join(this.#segment(text.slice(cursor, match.index)));
