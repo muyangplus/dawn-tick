@@ -1,5 +1,6 @@
 import { MAX_PERIODS } from '../timetable.ts';
 import { splitCourseCell, cellWarning } from './course-cell.ts';
+import { PLACEHOLDER_SOURCE } from './adapt-text.ts';
 import { normalizeImportText } from './weeks-text.ts';
 
 export interface ParsedSlot {
@@ -97,6 +98,9 @@ interface PeriodLabel {
   timeSlot: ParsedTimeSlot | null;
 }
 
+/** 适配包里的编号（如「教师1」）：里面的数字不是节次，也不是房间号。 */
+const PLACEHOLDER = new RegExp(PLACEHOLDER_SOURCE, 'g');
+
 const CHINESE_DIGITS = '一二三四五六七八九';
 
 /** 「十一」→ 11；「一二」是连写的两节，返回 "1,2"。 */
@@ -130,7 +134,7 @@ export function periodsBeforeMark(text: string): { periodStart: number; periodEn
 
 /** 解析左侧节次标签，支持「第1节」「第一节」「1」「1-2」「1-2节(08:00-09:40)」以及分行写的起止时间。 */
 export function parsePeriodLabel(text: string): PeriodLabel | null {
-  const source = normalizeImportText(text);
+  const source = normalizeImportText(text).replace(PLACEHOLDER, ' ');
   const clocks = [...source.matchAll(/(\d{1,2}):(\d{2})(?::\d{2})?/g)].map(
     (match) => `${(match[1] as string).padStart(2, '0')}:${match[2] as string}`,
   );
@@ -161,6 +165,7 @@ function splitCellLines(cell: string): string[] {
 }
 
 export function looksLikeRoom(text: string): boolean {
+  if (/^教师\d{1,3}$/.test(text)) return false;
   if (/楼|教室|教|室|号|馆|场|区|栋/.test(text)) return true;
   if (/[A-Za-z]{1,4}-?\d{2,4}/.test(text)) return true;
   // 校园或楼名 + 房间号，如「石C6-403」「石7-201」「A区-302」
