@@ -193,3 +193,87 @@ test('周次与课程名写在同一行', () => {
     assert.deepEqual(slots.map((slot) => [slot.name, slot.weeks, slot.teacher]), [[name, weeks, '张三']], JSON.stringify(cell));
   }
 });
+
+test('不带「楼」「室」的地点：在教师前后都能识别', () => {
+  const cases: Array<[string, string | null, string]> = [
+    ['程序设计\n张三\n机房-204\n1-8周', '张三', '机房-204'],
+    ['程序设计\n机房-204\n张三\n1-8周', '张三', '机房-204'],
+    ['程序设计\n张三\n1-8周\n计算中心-204', '张三', '计算中心-204'],
+    ['程序设计\n计算中心-204\n1-8周\n张三', '张三', '计算中心-204'],
+    // 没写教师时地点不当教师
+    ['程序设计\n机房-204\n1-8周', null, '机房-204'],
+    ['程序设计\n计算中心-204\n1-8周', null, '计算中心-204'],
+    // 没有房间号
+    ['程序设计\n张三\n机房\n1-8周', '张三', '机房'],
+    ['程序设计\n机房\n1-8周', null, '机房'],
+    // 全角连接号；「东阶」不含场所词，只能靠连接号与房间号认出
+    ['程序设计\n机房－204\n张三\n1-8周', '张三', '机房－204'],
+    ['程序设计\n东阶－204\n张三\n1-8周', '张三', '东阶－204'],
+  ];
+  for (const [cell, teacher, room] of cases) {
+    const { slots, warnings } = mondayCell(cell);
+    assert.deepEqual(
+      slots.map((slot) => [slot.name, slot.teacher, slot.room, slot.weeks]),
+      [['程序设计', teacher, room, weekSpan(1, 8)]],
+      JSON.stringify(cell),
+    );
+    assert.deepEqual(warnings, [], JSON.stringify(cell));
+  }
+});
+
+test('班级与教室同在一格时取教室', () => {
+  const cases: Array<[string, string]> = [
+    ['程序设计\n张三\n计科-2101\n教A101\n1-8周', '教A101'],
+    ['程序设计\n张三\n教A101\n计科-2101\n1-8周', '教A101'],
+    ['程设\n张三\n计科-2101\n机房-204', '机房-204'],
+    ['程设\n张三\n机房-204\n计科-2101', '机房-204'],
+  ];
+  for (const [cell, room] of cases) {
+    const { slots, warnings } = mondayCell(cell);
+    assert.deepEqual(slots.map((slot) => [slot.teacher, slot.room]), [['张三', room]], JSON.stringify(cell));
+    assert.deepEqual(warnings, [], '地点已识别时不提示多余文本');
+  }
+});
+
+test('两段周次之间的「机房」是地点，不拆成课程', () => {
+  const { slots } = mondayCell('程设\n1-8周\n张三\n机房\n9-16周\n李四');
+  assert.deepEqual([...new Set(slots.map((slot) => slot.name))], ['程设']);
+  const first = slots.filter((slot) => slot.weeks?.includes(1));
+  assert.deepEqual(first.map((slot) => [slot.weeks, slot.teacher, slot.room]), [[weekSpan(1, 8), '张三', '机房']]);
+});
+
+test('认不出地点且有文本没导入时提示核对', () => {
+  const lost = mondayCell('程序设计\n张三\n望江苑\n1-8周');
+  assert.equal(lost.slots[0]?.teacher, '张三');
+  assert.equal(lost.slots[0]?.room, null);
+  assert.equal(lost.warnings.length, 1, lost.warnings.join('；'));
+  assert.ok(lost.warnings[0]?.includes('程序设计') && lost.warnings[0].includes('望江苑'), lost.warnings[0]);
+  assert.ok(!lost.warnings[0]?.includes('张三'), '已导入的教师不在提示里');
+
+  const digits = mondayCell('程设\n张三\n204');
+  assert.deepEqual(digits.slots.map((slot) => [slot.teacher, slot.room]), [['张三', null]]);
+  assert.ok(digits.warnings.some((item) => item.includes('204')), digits.warnings.join('；'));
+  assert.deepEqual(mondayCell('程设\n48\n张三\n2.5').warnings, [], '学时与学分不提示');
+
+  assert.deepEqual(mondayCell('程序设计\n张三\n1-8周').warnings, [], '文本都已导入时不提示');
+  assert.deepEqual(mondayCell('程序设计\n张三\n机房-204\n望江苑\n1-8周').warnings, [], '地点已识别时不提示');
+});
+
+test('从 CSV 文本导入时保留机房类地点', () => {
+  const text = [
+    '节次,周一,周二,周三',
+    '1-2节,"程序设计\n张三\n机房-204\n1-8周",,数据库/计算中心-204/李四/1-8周',
+    '3-4节,,"大学英语\n王五\n望江苑\n1-8周",',
+  ].join('\r\n');
+  const { slots, warnings } = parseTimetableMatrix(parseCsv(text), 20);
+  assert.deepEqual(
+    slots.map((slot) => [slot.name, slot.dayOfWeek, slot.periodStart, slot.periodEnd, slot.teacher, slot.room, slot.weeks]),
+    [
+      ['程序设计', 1, 1, 2, '张三', '机房-204', weekSpan(1, 8)],
+      ['数据库', 3, 1, 2, '李四', '计算中心-204', weekSpan(1, 8)],
+      ['大学英语', 2, 3, 4, '王五', null, weekSpan(1, 8)],
+    ],
+  );
+  assert.equal(warnings.length, 1, warnings.join('；'));
+  assert.ok(warnings[0]?.includes('大学英语') && warnings[0].includes('望江苑'), warnings[0]);
+});

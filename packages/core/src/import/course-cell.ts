@@ -7,7 +7,7 @@ import { looksLikeWeeks, parseWeeksText } from './weeks-text.ts';
 const DIVIDER = /^[-—=_*]{3,}$/;
 
 /** 房间写法：带数字或以场所词结尾；课程名（如「教育学」）不会命中。 */
-const ROOM_LINE = /\d{2,}|[室楼馆场]$/;
+const ROOM_LINE = /\d{2,}|(?:[室楼馆场]|机房|中心)$/;
 
 export interface CourseCellPart {
   name: string;

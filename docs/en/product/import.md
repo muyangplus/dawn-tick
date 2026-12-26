@@ -19,6 +19,7 @@ Describes the import sources and recognition rules for timetables and exam sched
 - The import opens on the current page, and closing it returns to that page.
 - Every source except manual entry goes to a preview first, and nothing is written until you confirm.
 - Odd and even weeks are recognized separately for each segment, for example `1-8周,9-15周(单)` (weeks 1–8, and odd weeks from 9 to 15). Week numbers that cannot be recognized are imported as all weeks and flagged in the preview.
+- Rooms in CSV and Excel files that cannot be recognized are not imported, and the preview asks you to check them.
 - Before sending, images are scaled to at most 2048 pixels on the long side and re-encoded, without location or other metadata. Images are not kept.
 - On Android, the academic system window can open plaintext http pages. External links open in the system browser.
 

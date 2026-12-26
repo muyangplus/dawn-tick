@@ -1,7 +1,7 @@
 import { readSystemsConfig, type SchoolSystemId, type SystemConfig } from '../config/index.ts';
 import type { ImportedSchedule } from './apply.ts';
 import { markCourseBlocks, splitCourseCell, cellWarning } from './course-cell.ts';
-import { looksLikeRoom, matchWeekday, periodsBeforeMark } from './csv.ts';
+import { looksLikeRoom, matchWeekday, periodsBeforeMark, pickRoom } from './csv.ts';
 import { findWeekdayHeader, parseHtmlTables, stripTags, weekdayTableCells, type HtmlTable } from './html-grid.ts';
 import { parseTimetable, parseTimetableCells } from './jwglxt.ts';
 
@@ -133,9 +133,9 @@ function cellLines(html: string): string[] {
     .filter((line) => line.length > 0);
 }
 
-function pickTeacher(details: readonly string[]): string | null {
+function pickTeacher(details: readonly string[], room: string | null): string | null {
   for (const line of details) {
-    if (looksLikeRoom(line)) continue;
+    if (line === room || looksLikeRoom(line)) continue;
     if (/^[\u4e00-\u9fa5·]{2,6}$/.test(line) || /^[A-Za-z][A-Za-z .]{1,20}$/.test(line)) return line;
   }
   return null;
@@ -157,14 +157,15 @@ function buildSchedules(
     const own = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
     const unread = cellWarning(part);
     if (unread !== null) warnings.push(unread);
+    const room = pickRoom(part.details);
     return {
       courseName: part.name,
       dayOfWeek,
       periodStart: own?.periodStart ?? periodStart,
       periodEnd: own?.periodEnd ?? periodEnd,
       weeks: part.weeks ?? Array.from({ length: totalWeeks }, (_item, index) => index + 1),
-      room: part.details.find((line) => looksLikeRoom(line)) ?? null,
-      teacher: pickTeacher(part.details),
+      room,
+      teacher: pickTeacher(part.details, room),
     };
   });
 }

@@ -167,6 +167,22 @@ export function looksLikeRoom(text: string): boolean {
   return /[\u4e00-\u9fa5][A-Za-z]{0,2}\d{1,2}[-_]\d{2,4}/.test(text);
 }
 
+/** 地点的几档写法，越靠前越明确；「计科-2101」这类班级也符合最后一档，只在没有更明确的地点时采用。 */
+const ROOM_RULES: ReadonlyArray<(text: string) => boolean> = [
+  looksLikeRoom,
+  (text) => /机房|中心|(?:厅|基地|工坊)$/.test(text),
+  (text) => /(?:[\u4e00-\u9fa5][A-Za-z]{0,2}[-_]\d{2,4}|^\d{1,2}[-_]\d{3,4})[A-Za-z]?$/.test(normalizeImportText(text)),
+];
+
+/** 从课程格的其余文本里选出地点，认不出时返回 null。 */
+export function pickRoom(details: readonly string[]): string | null {
+  for (const rule of ROOM_RULES) {
+    const room = details.find((line) => rule(line));
+    if (room !== undefined) return room;
+  }
+  return null;
+}
+
 /** 解析「星期 × 节次」二维矩阵，单元格内可含课程名、教师、地点与周次文本。 */
 export function parseTimetableMatrix(
   rows: readonly (readonly string[])[],
@@ -222,10 +238,13 @@ export function parseTimetableMatrix(
         const written = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
         const own = written !== null && (written.periodEnd < period.periodStart || written.periodStart > period.periodEnd) ? written : period;
         const others = part.details.filter((line) => !/^\d+(\.\d+)?$/.test(line));
-        const room = others.find((line) => looksLikeRoom(line)) ?? null;
+        const room = pickRoom(others);
         const teacher = others.find((line) => line !== room) ?? null;
         const unread = cellWarning(part);
         if (unread !== null) warnings.push(unread);
+        // 有地点时，多出来的文本多半是班级、第二位教师等，不提示
+        const unused = room === null ? part.details.filter((line) => line !== teacher && !/^\d{1,2}(\.\d+)?$/.test(line)) : [];
+        if (unused.length > 0) warnings.push(`${part.name} 的「${unused.join('、')}」未导入，请核对地点`);
         slots.push({
           dayOfWeek,
           periodStart: own.periodStart,
