@@ -3,7 +3,17 @@ import assert from 'node:assert/strict';
 import { BACKUP_META_KEYS, exportBackup, type Storage } from '@dawn-tick/core';
 import { createStorage } from '@dawn-tick/core/testing';
 import { readMetaJson, readMetaNumber, writeMetaJson } from '../src/lib/meta.ts';
-import { AI_KEY_ORIGIN_META_KEY, AI_SERVICES_META_KEY, APP_META_KEYS, ASSISTANT_CHAT_INDEX_META_KEY, ASSISTANT_CHAT_META_KEY, isKnownMetaKey } from '../src/lib/meta-keys.ts';
+import {
+  ADAPT_PROMPT_META_KEY,
+  ADAPT_RECEIPTS_META_KEY,
+  AI_KEY_ORIGIN_META_KEY,
+  AI_SERVICES_META_KEY,
+  APP_META_KEYS,
+  ASSISTANT_CHAT_INDEX_META_KEY,
+  ASSISTANT_CHAT_META_KEY,
+  PAGE_MAPPINGS_META_KEY,
+  isKnownMetaKey,
+} from '../src/lib/meta-keys.ts';
 import { logEntries } from '../src/log.ts';
 
 /** 测试用读桩：只暴露 readMeta。 */
@@ -208,6 +218,9 @@ test('键清单锁定存量键名（改名等于丢数据）', () => {
     'ai_api_key_origin',
     'ai_services_v1',
     'mcp_servers_v1',
+    'adapt_prompt_v1',
+    'adapt_receipts_v1',
+    'page_mappings_v1',
   ];
   for (const key of legacy) assert.ok(isKnownMetaKey(key), `${key} 已登记`);
   assert.ok(isKnownMetaKey('backup:1793000000000'), '快照前缀已登记');
@@ -224,6 +237,18 @@ test('助手对话、密钥来源与 AI 服务的键已登记，只存本机，�
     assert.ok(isKnownMetaKey(key), key);
     assert.equal(BACKUP_META_KEYS.includes(key), false, key);
     await storage.writeMeta(key, '{"version":1}');
+  }
+  const payload = await exportBackup(storage);
+  for (const key of keys) assert.equal(payload.meta[key], undefined, key);
+});
+
+test('学校适配的询问、回执与手动指定的表格只存本机，不进备份导出', async () => {
+  const storage = createStorage();
+  const keys = [ADAPT_PROMPT_META_KEY, ADAPT_RECEIPTS_META_KEY, PAGE_MAPPINGS_META_KEY];
+  for (const key of keys) {
+    assert.ok(isKnownMetaKey(key), key);
+    assert.equal(BACKUP_META_KEYS.includes(key), false, key);
+    await storage.writeMeta(key, '{}');
   }
   const payload = await exportBackup(storage);
   for (const key of keys) assert.equal(payload.meta[key], undefined, key);
