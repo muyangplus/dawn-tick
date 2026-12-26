@@ -27,6 +27,7 @@
 | [提醒调度](design/reminders.md) | 提醒的计算、投递与动作 |
 | [AI 与助手](design/ai.md) | 草稿校验、助手动作与 MCP |
 | [原生层](design/native.md) | Windows 与 Android 工程的模块、启动顺序与安全边界 |
+| [学校适配信息约定](design/adapt.contract.md) | 自愿上传的内容、换成编号的规则与接口 |
 | [界面设计](design/ui.md) | 设计令牌、配色、布局、动效与组件 |
 
 ## 开发

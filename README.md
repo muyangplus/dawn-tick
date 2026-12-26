@@ -16,7 +16,7 @@
   <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/muyangplus/dawn-tick?label=%E8%AE%B8%E5%8F%AF%E8%AF%81"></a>
 </p>
 
-本地优先，没有账号和服务端，数据保存在自己的设备上。
+本地优先，没有账号，数据保存在自己的设备上。
 
 ## 功能
 
