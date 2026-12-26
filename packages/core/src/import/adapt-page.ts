@@ -15,8 +15,8 @@ const DROPPED_TAGS = new Set([
 ]);
 const VOID_KEPT = new Set(['br', 'hr']);
 
-/** 遮好后的课表上限，与收集接口一致。 */
-export const ADAPT_PAGE_MAX_BYTES = 48 * 1024;
+/** 遮好后的课表上限（字符数），与收集接口一致。 */
+export const ADAPT_PAGE_MAX_CHARS = 48 * 1024;
 
 export interface AdaptPageSource {
   /** 去掉书签标记之后的页面内容 */
@@ -30,7 +30,7 @@ export interface AdaptPageSource {
 
 export interface AdaptPage {
   page: string;
-  bytes: number;
+  chars: number;
   /** 遮好后再识别一次，排课的星期、节次与周次与原页面一致 */
   consistent: boolean;
 }
@@ -173,7 +173,7 @@ export function maskTimetablePage(source: AdaptPageSource): AdaptPage | null {
   if (page === '') return null;
   return {
     page,
-    bytes: new TextEncoder().encode(page).length,
+    chars: page.length,
     consistent: readShape(page, source) === readShape(html, source),
   };
 }

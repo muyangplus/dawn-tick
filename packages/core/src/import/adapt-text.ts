@@ -6,7 +6,7 @@
 export type PlaceholderKind = '课程' | '教师' | '教室' | '文字';
 
 /** 占位词；识别课表时不把里面的数字当成节次、房间号。 */
-export const PLACEHOLDER_SOURCE = '(?:课程|教师|教室|文字)\\d{1,3}';
+export const PLACEHOLDER_SOURCE = '(?:课程|教师|教室|文字)\\d{1,3}(?!\\d)';
 
 /** 每类最多编到三位数。 */
 const MAX_PLACEHOLDER = 999;
@@ -124,7 +124,9 @@ export class TextMasker {
       const word = match[0];
       // 连写的节次要看后面有没有「节」
       const packed = /^\d+\s*[)）\]】]?\s*[大小]?节/.exec(text.slice(match.index))?.[0];
-      const kept = isMaskedText(word) || (packed !== undefined && isMaskedText(packed));
+      // 原文里的「教室101」与编号同形，不能当成编号留下
+      const lookalike = /课程|教师|教室|文字/.test(word);
+      const kept = !lookalike && (isMaskedText(word) || (packed !== undefined && isMaskedText(packed)));
       out += between(text.slice(cursor, match.index)) + (kept ? word : this.#idFor(word));
       cursor = match.index + word.length;
     }
