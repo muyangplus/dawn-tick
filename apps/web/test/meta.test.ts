@@ -11,6 +11,7 @@ import {
   APP_META_KEYS,
   ASSISTANT_CHAT_INDEX_META_KEY,
   ASSISTANT_CHAT_META_KEY,
+  MCP_ACCESS_META_KEY,
   PAGE_MAPPINGS_META_KEY,
   isKnownMetaKey,
 } from '../src/lib/meta-keys.ts';
@@ -218,6 +219,7 @@ test('键清单锁定存量键名（改名等于丢数据）', () => {
     'ai_api_key_origin',
     'ai_services_v1',
     'mcp_servers_v1',
+    'mcp_access_v1',
     'adapt_prompt_v1',
     'adapt_receipts_v1',
     'page_mappings_v1',
@@ -240,6 +242,13 @@ test('助手对话、密钥来源与 AI 服务的键已登记，只存本机，�
   }
   const payload = await exportBackup(storage);
   for (const key of keys) assert.equal(payload.meta[key], undefined, key);
+});
+
+test('外部 AI 访问的设置只存本机，不进备份导出', async () => {
+  const storage = createStorage();
+  assert.equal(BACKUP_META_KEYS.includes(MCP_ACCESS_META_KEY), false);
+  await storage.writeMeta(MCP_ACCESS_META_KEY, '{"version":1}');
+  assert.equal((await exportBackup(storage)).meta[MCP_ACCESS_META_KEY], undefined);
 });
 
 test('学校适配的询问、回执与手动指定的表格只存本机，不进备份导出', async () => {

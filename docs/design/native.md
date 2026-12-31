@@ -46,6 +46,7 @@
 | `secret_store.rs` | 用 DPAPI 加解密密码与密钥 |
 | `adapt_upload.rs` | 提交学校适配信息 |
 | `mcp_stdio.rs` | 启动外部服务的本机程序 |
+| `mcp_access.rs` | 外部 AI 访问的监听与 `--mcp-relay` 转发 |
 | `lan_*.rs` | 局域网同步的服务端、客户端、发现与网卡枚举 |
 
 ### 安全边界

@@ -65,3 +65,17 @@ The assistant can call external services added by the user. This is currently av
 - Public addresses used with a token must be https.
 - Local programs are not started while DawnTick is running as administrator.
 - Services that require signing in through a web page are not supported. The Web version is subject to cross-origin restrictions.
+
+## Access from other AI apps
+
+Other AI apps that support MCP, such as Claude Desktop and Claude Code, can look up and change the timetable and agenda in DawnTick. This is currently available in the dev and beta channels, on Windows and Android.
+
+- Turn it on in 「设置 → AI」 (Settings → AI). It is off by default. Then copy the configuration and paste it into the AI app. The configuration contains an access token, so do not share it.
+- Windows accepts only apps on the same computer by default, and devices on the LAN can be allowed separately. Android accepts devices on the same LAN. LAN traffic is not encrypted, so do not use it on public networks.
+- DawnTick must keep running on Windows, and may stay in the tray. On Android it must be open in the foreground.
+- Timetables, agenda items, semesters, free time and statistics can be looked up. What the AI app reads, including notes, is sent to its provider.
+- New courses, class times, periods, extra lessons and agenda items are written directly. Editing, deleting, rescheduling, marking as done and similar changes open a confirmation in DawnTick, where each can be selected. They expire if not handled within 10 minutes.
+- A snapshot is taken before writing, and 「恢复快照」 (Restore snapshot) can undo the changes.
+- Settings, passwords and keys cannot be read or changed. Restoring snapshots, exporting, syncing and deleting a semester are not available.
+- The settings page can replace the token, change the port and show the access log of the current run. Copy the configuration again after replacing the token.
+- Web and mobile AI apps usually require a public address and cannot connect directly.

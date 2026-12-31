@@ -35,13 +35,17 @@ function usable(server: McpServer): boolean {
   return server.enabled && (server.kind === 'http' || canRunLocalMcp());
 }
 
-/** 参数显示用的文本：零宽与方向控制字符写成转义，免得看到的和发出的不一样。 */
-export function argsText(args: AiArgs): string {
-  if (Object.keys(args).length === 0) return copy.callNoArgs;
-  return JSON.stringify(args, null, 2).replace(
+/** 零宽与方向控制字符写成转义，免得看到的和实际的不一样。 */
+export function visibleText(text: string): string {
+  return text.replace(
     /[\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\u{e0000}-\u{e007f}]/gu,
     (char) => [...Array(char.length).keys()].map((index) => `\\u${char.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''),
   );
+}
+
+/** 参数显示用的文本。 */
+export function argsText(args: AiArgs): string {
+  return Object.keys(args).length === 0 ? copy.callNoArgs : visibleText(JSON.stringify(args, null, 2));
 }
 
 export async function loadExternalTools<C>(storage: Storage, options: ExternalToolsOptions): Promise<ExternalTools<C>> {

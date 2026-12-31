@@ -1,5 +1,5 @@
 import { loadCapacitorPlugin } from './native.ts';
-import type { LanSyncRequest } from './native.ts';
+import type { LanSyncRequest, McpAccessListen, McpAccessRequest } from './native.ts';
 import type { ReminderKind } from './reminder-actions.ts';
 
 /**
@@ -36,6 +36,7 @@ export const PLUGIN_NAMES = {
   shareTarget: 'ShareTarget',
   systemCalendar: 'SystemCalendar',
   adaptUpload: 'AdaptUpload',
+  mcpAccess: 'McpAccess',
 } as const;
 
 /** 插件名联合类型。 */
@@ -74,6 +75,7 @@ export const PLUGIN_METHODS = {
   [PLUGIN_NAMES.shareTarget]: ['take'],
   [PLUGIN_NAMES.systemCalendar]: ['access', 'requestAccess', 'replaceAll', 'clear'],
   [PLUGIN_NAMES.adaptUpload]: ['submit'],
+  [PLUGIN_NAMES.mcpAccess]: ['start', 'stop', 'poll', 'respond'],
 } as const satisfies Record<PluginName, readonly string[]>;
 
 /** 安卓侧的原生系统动作插件（打开链接、电池优化白名单、通知状态）。 */
@@ -328,6 +330,18 @@ export interface AiStreamPlugin {
   /** 断开连接；之后不再推送这个 `id` 的事件。 */
   cancel(options: { id: string }): Promise<void>;
   addListener(eventName: 'aiStream', listener: (event: AiStreamEvent) => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+/** 外部 AI 访问的监听（Android）：只接受带令牌的局域网与本机请求，内容由界面层处理。 */
+export interface McpAccessPlugin {
+  /** 重新开始监听；已在监听的先停掉。 */
+  start(options: { port: number; token: string }): Promise<McpAccessListen>;
+  stop(): Promise<void>;
+  /** 取一条待处理请求；没有时不带字段。 */
+  poll(): Promise<Partial<McpAccessRequest>>;
+  respond(options: { id: number; status: number; body: string }): Promise<void>;
+  /** 有新请求；事件不带内容，收到后调用 `poll`。 */
+  addListener(eventName: 'request', listener: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 /**

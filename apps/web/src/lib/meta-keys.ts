@@ -78,6 +78,9 @@ export const AI_SERVICES_META_KEY = 'ai_services_v1';
 /** AI 助手接入的外部服务（MCP）：令牌与环境变量加密在内，只存本机，不进备份与同步。 */
 export const MCP_SERVERS_META_KEY = 'mcp_servers_v1';
 
+/** 外部 AI 访问（MCP 服务端）：开关、端口与加密后的令牌。只存本机，不进备份与同步。 */
+export const MCP_ACCESS_META_KEY = 'mcp_access_v1';
+
 /** 写入手机系统日历（安卓）的开关与上次结果。只对本机有效，不进备份与同步。 */
 export const SYSTEM_CALENDAR_META_KEY = 'system_calendar_v1';
 
@@ -148,6 +151,7 @@ export const APP_META_KEYS: readonly string[] = [
     AI_KEY_ORIGIN_META_KEY,
     AI_SERVICES_META_KEY,
     MCP_SERVERS_META_KEY,
+    MCP_ACCESS_META_KEY,
     SYSTEM_CALENDAR_META_KEY,
     FREE_TIME_PEERS_META_KEY,
     NEXT_SEMESTER_DISMISSED_META_KEY,

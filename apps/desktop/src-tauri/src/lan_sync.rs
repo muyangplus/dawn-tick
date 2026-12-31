@@ -65,6 +65,67 @@ pub struct LanSyncRequest {
     pub authorization: Option<String>,
     pub body: String,
     pub received_at: u64,
+    /// `mcp-` 开头的请求头，键为小写；只有外部 AI 会带
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, String>,
+}
+
+/// 谁能连进来、能访问什么：局域网同步与外部 AI 访问共用同一套监听。
+#[derive(Clone)]
+pub(crate) enum Gate {
+    Sync,
+    Mcp(McpGate),
+}
+
+/// 外部 AI 访问的准入规则：令牌在排队之前就核对。
+#[derive(Clone)]
+pub(crate) struct McpGate {
+    pub token: String,
+    /// 是否接受局域网来源；否则只接受本机
+    pub lan: bool,
+    /// 有新请求入队，提醒界面来取
+    pub on_request: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// 外部 AI 访问最多等 TS 处理多久。常见客户端 60 秒放弃，转接程序 30 秒。
+const MCP_RESPONSE_TIMEOUT: Duration = Duration::from_secs(28);
+
+impl Gate {
+    fn accepts(&self, ip: IpAddr) -> bool {
+        match self {
+            Gate::Sync => is_lan_ip(ip) && (cfg!(debug_assertions) || !ip.is_loopback()),
+            Gate::Mcp(gate) => ip.is_loopback() || (gate.lan && is_lan_ip(ip)),
+        }
+    }
+
+    fn endpoint(&self, method: &str, path: &str) -> Endpoint {
+        match self {
+            Gate::Sync => endpoint(method, path),
+            Gate::Mcp(_) if path != "/mcp" => Endpoint::Unknown,
+            Gate::Mcp(_) if method != "POST" => Endpoint::MethodNotAllowed,
+            Gate::Mcp(_) => Endpoint::Match,
+        }
+    }
+
+    fn timeout(&self) -> Duration {
+        match self {
+            Gate::Sync => RESPONSE_TIMEOUT,
+            Gate::Mcp(_) => MCP_RESPONSE_TIMEOUT,
+        }
+    }
+}
+
+/// 比较耗时不随内容变化，免得按响应时间逐字猜出令牌。
+fn bearer_matches(authorization: Option<&str>, token: &str) -> bool {
+    let Some((scheme, given)) = authorization.and_then(|value| value.split_once(' ')) else {
+        return false;
+    };
+    let given = given.trim().as_bytes();
+    let token = token.as_bytes();
+    scheme.eq_ignore_ascii_case("bearer")
+        && !token.is_empty()
+        && given.len() == token.len()
+        && given.iter().zip(token).fold(0u8, |diff, (left, right)| diff | (left ^ right)) == 0
 }
 
 /// TS 回写的响应。
@@ -84,10 +145,11 @@ struct Shared {
     active: Arc<std::sync::atomic::AtomicUsize>,
     /// 来源 IP → (配对失败次数, 首次失败时刻)
     pair_failures: Arc<Mutex<HashMap<IpAddr, (u32, u64)>>>,
+    gate: Gate,
 }
 
 impl Shared {
-    fn new() -> Self {
+    fn new(gate: Gate) -> Self {
         Self {
             running: Arc::new(AtomicBool::new(true)),
             queue: Arc::new(Mutex::new(VecDeque::new())),
@@ -95,6 +157,7 @@ impl Shared {
             next_id: Arc::new(AtomicU64::new(0)),
             active: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             pair_failures: Arc::new(Mutex::new(HashMap::new())),
+            gate,
         }
     }
 
@@ -142,7 +205,11 @@ impl LanSyncServer {
         if !is_lan_ipv4(advertise) {
             return Err(crate::copy::lan_sync::ADVERTISE_NOT_LAN.to_string());
         }
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))
+        Self::listen(Ipv4Addr::UNSPECIFIED, 0, advertise, Gate::Sync)
+    }
+
+    pub(crate) fn listen(bind: Ipv4Addr, port: u16, advertise: Ipv4Addr, gate: Gate) -> Result<Self, String> {
+        let listener = TcpListener::bind((bind, port))
             .map_err(crate::copy::lan_sync::listen_failed)?;
         let port = listener
             .local_addr()
@@ -151,7 +218,7 @@ impl LanSyncServer {
         listener
             .set_nonblocking(true)
             .map_err(crate::copy::lan_sync::nonblocking_failed)?;
-        let shared = Shared::new();
+        let shared = Shared::new(gate);
         let accept_shared = shared.clone();
         let accept = std::thread::spawn(move || accept_loop(listener, accept_shared));
         Ok(Self {
@@ -162,7 +229,7 @@ impl LanSyncServer {
         })
     }
 
-    fn listen_info(&self) -> LanSyncListen {
+    pub(crate) fn listen_info(&self) -> LanSyncListen {
         LanSyncListen {
             host: self.host.clone(),
             port: self.port,
@@ -176,12 +243,12 @@ impl LanSyncServer {
     }
 
     /// 取一条待处理请求；队列空时 None。
-    fn poll(&self) -> Option<LanSyncRequest> {
+    pub(crate) fn poll(&self) -> Option<LanSyncRequest> {
         self.shared.lock_queue().pop_front()
     }
 
     /// 回写 TS 的处理结果；请求已超时或不存在时报错（前端只记日志）。
-    fn respond(&self, id: u64, status: u16, body: String) -> Result<(), String> {
+    pub(crate) fn respond(&self, id: u64, status: u16, body: String) -> Result<(), String> {
         if !(100..=599).contains(&status) {
             return Err(format!("HTTP 状态码不合法：{status}"));
         }
@@ -198,7 +265,7 @@ impl LanSyncServer {
     }
 
     /// 停止监听：唤醒等待中的连接、清空队列，并等 accept 线程退出。
-    fn stop(mut self) {
+    pub(crate) fn stop(mut self) {
         self.shared.running.store(false, Ordering::SeqCst);
         if let Some(handle) = self.accept.take() {
             let _ = handle.join();
@@ -251,7 +318,7 @@ fn accept_loop(listener: TcpListener, shared: Shared) {
 fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) {
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
-    if !is_lan_ip(remote.ip()) || (!cfg!(debug_assertions) && remote.ip().is_loopback()) {
+    if !shared.gate.accepts(remote.ip()) {
         write_json(&mut stream, 403, &error_body("forbidden", crate::copy::lan_sync::LAN_ONLY));
         return;
     }
@@ -263,7 +330,7 @@ fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) 
         }
     };
     let local_port = stream.local_addr().map(|addr| addr.port()).unwrap_or(0);
-    if let Err(message) = check_request_origin(&request, local_port) {
+    if let Err(message) = check_request_origin(&request, local_port, &shared.gate) {
         write_json(&mut stream, 403, &error_body("forbidden", message));
         return;
     }
@@ -272,7 +339,7 @@ fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) 
         write_json(&mut stream, 429, &error_body("too_many_attempts", crate::copy::lan_sync::TOO_MANY_ATTEMPTS));
         return;
     }
-    match endpoint(&request.method, &request.path) {
+    match shared.gate.endpoint(&request.method, &request.path) {
         Endpoint::Match => {}
         Endpoint::MethodNotAllowed => {
             write_json(&mut stream, 405, &error_body("method_not_allowed", crate::copy::lan_sync::METHOD_NOT_ALLOWED));
@@ -280,6 +347,12 @@ fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) 
         }
         Endpoint::Unknown => {
             write_json(&mut stream, 404, &error_body("not_found", crate::copy::lan_sync::NOT_FOUND));
+            return;
+        }
+    }
+    if let Gate::Mcp(gate) = &shared.gate {
+        if !bearer_matches(request.authorization.as_deref(), &gate.token) {
+            write_json(&mut stream, 401, &error_body("unauthorized", crate::copy::mcp_access::BAD_TOKEN));
             return;
         }
     }
@@ -301,13 +374,18 @@ fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) 
             method: request.method,
             path: request.path,
             query: request.query,
-            authorization: request.authorization,
+            // 令牌已在这里核对过，不再往外传
+            authorization: request.authorization.filter(|_| matches!(shared.gate, Gate::Sync)),
             body: request.body,
             received_at: now_ms(),
+            headers: request.headers,
         });
     }
+    if let Gate::Mcp(gate) = &shared.gate {
+        (gate.on_request)();
+    }
 
-    match receiver.recv_timeout(RESPONSE_TIMEOUT) {
+    match receiver.recv_timeout(shared.gate.timeout()) {
         Ok(reply) => {
             if pairing && (reply.status == 401 || reply.status == 403) {
                 shared.record_pair_failure(remote.ip(), now_ms());
@@ -317,7 +395,11 @@ fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Shared) 
         Err(_) => {
             shared.lock_waiters().remove(&id);
             shared.lock_queue().retain(|item| item.id != id);
-            write_json(&mut stream, 504, &error_body("timeout", crate::copy::lan_sync::HANDLER_TIMEOUT));
+            let message = match shared.gate {
+                Gate::Sync => crate::copy::lan_sync::HANDLER_TIMEOUT,
+                Gate::Mcp(_) => crate::copy::mcp_access::HANDLER_TIMEOUT,
+            };
+            write_json(&mut stream, 504, &error_body("timeout", message));
         }
     }
 }
@@ -353,6 +435,7 @@ struct ParsedRequest {
     authorization: Option<String>,
     origin: Option<String>,
     host: Option<String>,
+    headers: HashMap<String, String>,
     body: String,
 }
 
@@ -360,7 +443,7 @@ struct ParsedRequest {
 /// - 带 `Origin` 的是浏览器网页发起的跨域请求，一律拒绝（同一局域网的任意网页都能打过来）；
 /// - `Host` 必须是 IPv4 字面量加本服务端口：DNS 重绑定用的是域名，过不了这一关；
 ///   不要求等于广播的那块网卡，多网卡、手输地址都不受影响。
-fn check_request_origin(request: &ParsedRequest, local_port: u16) -> Result<(), &'static str> {
+fn check_request_origin(request: &ParsedRequest, local_port: u16, gate: &Gate) -> Result<(), &'static str> {
     if request.origin.is_some() {
         return Err(crate::copy::lan_sync::BROWSER_ORIGIN);
     }
@@ -370,7 +453,9 @@ fn check_request_origin(request: &ParsedRequest, local_port: u16) -> Result<(), 
     let Some((ip, port)) = host.rsplit_once(':') else {
         return Err(crate::copy::lan_sync::HOST_NO_PORT);
     };
-    if ip.parse::<Ipv4Addr>().is_err() {
+    // localhost 总是解析到本机，不能用来重绑定
+    let local_name = matches!(gate, Gate::Mcp(_)) && ip.eq_ignore_ascii_case("localhost");
+    if !local_name && ip.parse::<Ipv4Addr>().is_err() {
         return Err(crate::copy::lan_sync::HOST_NOT_IP);
     }
     if port.parse::<u16>().ok() != Some(local_port) {
@@ -387,6 +472,7 @@ struct Head {
     authorization: Option<String>,
     origin: Option<String>,
     host: Option<String>,
+    headers: HashMap<String, String>,
     content_length: usize,
 }
 
@@ -436,6 +522,7 @@ fn read_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, String)> 
         authorization: head.authorization,
         origin: head.origin,
         host: head.host,
+        headers: head.headers,
         body,
     })
 }
@@ -472,6 +559,7 @@ fn parse_head(text: &str) -> Result<Head, (u16, String)> {
     let mut authorization = None;
     let mut origin = None;
     let mut host = None;
+    let mut headers = HashMap::new();
     let mut content_length = 0usize;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
@@ -493,6 +581,8 @@ fn parse_head(text: &str) -> Result<Head, (u16, String)> {
                 return Err((413, crate::copy::lan_sync::BODY_TOO_LARGE.to_string()));
             }
             content_length = parsed;
+        } else if name.to_ascii_lowercase().starts_with("mcp-") {
+            headers.insert(name.to_ascii_lowercase(), value.to_string());
         }
     }
     Ok(Head {
@@ -502,6 +592,7 @@ fn parse_head(text: &str) -> Result<Head, (u16, String)> {
         authorization,
         origin,
         host,
+        headers,
         content_length,
     })
 }
@@ -526,6 +617,7 @@ fn code_for(status: u16) -> &'static str {
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
@@ -614,7 +706,7 @@ fn parse_listen_host(raw: Option<&str>) -> Result<Option<Ipv4Addr>, String> {
 }
 
 /// 自动选择：候选排序第一条局域网地址，失败时退回路由探测。
-fn auto_lan_ipv4() -> Option<Ipv4Addr> {
+pub(crate) fn auto_lan_ipv4() -> Option<Ipv4Addr> {
     crate::lan_network::default_network(&crate::lan_network::list_networks())
         .and_then(|network| network.address.parse().ok())
         .or_else(probe_lan_ipv4)
@@ -921,7 +1013,7 @@ mod tests {
 
     #[test]
     fn pair_failures_from_one_address_are_throttled() {
-        let shared = Shared::new();
+        let shared = Shared::new(Gate::Sync);
         let ip: IpAddr = Ipv4Addr::new(192, 168, 1, 9).into();
         for _ in 0..PAIR_FAILURE_LIMIT {
             assert!(!shared.pair_blocked(ip, 1_000));
@@ -929,5 +1021,130 @@ mod tests {
         }
         assert!(shared.pair_blocked(ip, 2_000));
         assert!(!shared.pair_blocked(ip, 1_000 + PAIR_FAILURE_WINDOW_MS + 1), "窗口过后解除");
+    }
+
+    // ---- 外部 AI 访问的准入 ----
+
+    const MCP_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    fn mcp_gate(lan: bool) -> (Gate, Arc<std::sync::atomic::AtomicUsize>) {
+        let notified = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = notified.clone();
+        let on_request = Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        (Gate::Mcp(McpGate { token: MCP_TOKEN.to_string(), lan, on_request }), notified)
+    }
+
+    fn mcp_server() -> (LanSyncServer, Arc<std::sync::atomic::AtomicUsize>) {
+        let (gate, notified) = mcp_gate(false);
+        let server = LanSyncServer::listen(Ipv4Addr::LOCALHOST, 0, Ipv4Addr::LOCALHOST, gate).expect("应能监听环回地址");
+        (server, notified)
+    }
+
+    fn mcp_post(host: &str, extra: &str) -> String {
+        format!("POST /mcp HTTP/1.1\r\nHost: {host}\r\n{extra}Content-Length: 2\r\n\r\n{{}}")
+    }
+
+    #[test]
+    fn mcp_gate_accepts_lan_only_when_enabled() {
+        let (local, _) = mcp_gate(false);
+        let (lan, _) = mcp_gate(true);
+        let loopback: IpAddr = Ipv4Addr::LOCALHOST.into();
+        assert!(local.accepts(loopback) && lan.accepts(loopback));
+        assert!(!local.accepts(IP_LOCAL), "没开局域网时只接受本机");
+        assert!(lan.accepts(IP_LOCAL));
+        assert!(!local.accepts(IP_PUBLIC) && !lan.accepts(IP_PUBLIC));
+        assert_eq!(local.timeout(), Duration::from_secs(28));
+        assert_eq!(Gate::Sync.timeout(), RESPONSE_TIMEOUT);
+    }
+
+    #[test]
+    fn mcp_gate_only_allows_post_mcp() {
+        let (gate, _) = mcp_gate(false);
+        assert!(matches!(gate.endpoint("POST", "/mcp"), Endpoint::Match));
+        assert!(matches!(gate.endpoint("GET", "/mcp"), Endpoint::MethodNotAllowed));
+        for path in ["/", "/mcp/", "/ping", "/export", "/import", "/pair"] {
+            assert!(matches!(gate.endpoint("POST", path), Endpoint::Unknown), "{path}");
+        }
+        assert!(matches!(Gate::Sync.endpoint("POST", "/mcp"), Endpoint::Unknown));
+    }
+
+    #[test]
+    fn bearer_must_match_exactly() {
+        let good = format!("Bearer {MCP_TOKEN}");
+        assert!(bearer_matches(Some(&good), MCP_TOKEN));
+        assert!(bearer_matches(Some(&format!("bearer  {MCP_TOKEN} ")), MCP_TOKEN));
+        let upper = format!("Bearer {}", MCP_TOKEN.to_uppercase());
+        let longer = format!("{good}0");
+        for bad in ["", "Bearer", "Bearer ", MCP_TOKEN, "Basic abc", &good[..good.len() - 1], &longer, &upper] {
+            assert!(!bearer_matches(Some(bad), MCP_TOKEN), "{bad:?}");
+        }
+        assert!(!bearer_matches(None, MCP_TOKEN));
+        assert!(!bearer_matches(Some("Bearer "), ""), "没有令牌时一律不放行");
+    }
+
+    #[test]
+    fn mcp_roundtrip_forwards_mcp_headers_without_token() {
+        let (server, notified) = mcp_server();
+        let address = server.address();
+        let port = address.rsplit_once(':').unwrap().1.to_string();
+        for host in [address.clone(), format!("localhost:{port}"), format!("LOCALHOST:{port}")] {
+            let before = notified.load(Ordering::SeqCst);
+            let raw = mcp_post(
+                &host,
+                &format!("Authorization: Bearer {MCP_TOKEN}\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: Search\r\nX-Other: 1\r\n"),
+            );
+            let target = address.clone();
+            let client = std::thread::spawn(move || send(&target, raw.as_bytes()));
+            let request = wait_for_request(&server);
+            assert_eq!((request.method.as_str(), request.path.as_str(), request.body.as_str()), ("POST", "/mcp", "{}"));
+            assert_eq!(request.authorization, None);
+            let expected = [("mcp-protocol-version", "2026-07-28"), ("mcp-method", "tools/call"), ("mcp-name", "Search")];
+            assert_eq!(request.headers, expected.map(|(name, value)| (name.to_string(), value.to_string())).into());
+            assert!(!serde_json::to_string(&request).unwrap().contains(MCP_TOKEN), "令牌不往外传");
+            server.respond(request.id, 202, String::new()).expect("应能回写");
+            let response = client.join().expect("客户端线程应结束");
+            assert!(response.starts_with("HTTP/1.1 202 Accepted"), "{response}");
+            assert_eq!(notified.load(Ordering::SeqCst), before + 1, "每条请求通知一次");
+        }
+        server.stop();
+    }
+
+    #[test]
+    fn mcp_rejects_before_queueing() {
+        let (server, notified) = mcp_server();
+        let address = server.address();
+        let port = address.rsplit_once(':').unwrap().1.to_string();
+        let auth = format!("Authorization: Bearer {MCP_TOKEN}\r\n");
+        let cases = [
+            (401, mcp_post(&address, "")),
+            (401, mcp_post(&address, "Authorization: Bearer wrong\r\n")),
+            (403, mcp_post(&address, &format!("{auth}Origin: http://localhost\r\n"))),
+            (403, mcp_post(&format!("rebind.example:{port}"), &auth)),
+            (403, mcp_post("localhost:1", &auth)),
+            (403, mcp_post("localhost", &auth)),
+            (404, mcp_post(&address, &auth).replace("/mcp", "/export")),
+            (405, format!("GET /mcp HTTP/1.1\r\nHost: {address}\r\n{auth}\r\n")),
+            (405, format!("DELETE /mcp HTTP/1.1\r\nHost: {address}\r\n{auth}\r\n")),
+        ];
+        for (status, raw) in cases {
+            let response = send(&address, raw.as_bytes());
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")), "{raw:?} → {response}");
+            assert!(!response.contains("Access-Control-Allow-Origin"), "{response}");
+        }
+        assert!(server.poll().is_none(), "被拒请求不进队列");
+        assert_eq!(notified.load(Ordering::SeqCst), 0);
+        server.stop();
+    }
+
+    #[test]
+    fn sync_gate_rejects_localhost_name() {
+        let server = LanSyncServer::start_on(Ipv4Addr::LOCALHOST).expect("应能监听环回地址");
+        let address = server.address();
+        let port = address.rsplit_once(':').unwrap().1.to_string();
+        let response = send(&address, format!("GET /ping HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n").as_bytes());
+        assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+        server.stop();
     }
 }

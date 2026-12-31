@@ -69,6 +69,8 @@ import { transferCopy } from './copy/backup-transfer.ts';
 import { courseManagerCopy } from './copy/timetable-course-manager.ts';
 import type { AssistantNavTarget } from './assistant/host.ts';
 import { featureVisible } from './channel.ts';
+import { McpAccessDialog } from './components/mcp-access-dialog.tsx';
+import { useMcpAccess } from './mcp-access/use-mcp-access.ts';
 
 // 冒烟测试与外部入口沿用 App.tsx 的导出：加载页的阈值与组件仍是同一份实现
 export { LOADING_SLOW_MS, LoadingScreen, ErrorScreen, StorageFallbackBanner } from './components/app-screens.tsx';
@@ -138,6 +140,13 @@ export function App() {
   useTrayTooltip(data);
   useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, data?.timeZone ?? settings.timeZone, session.refresh);
   useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
+  useMcpAccess({
+    storage: session.fallback || session.corrupt || data === null ? null : session.storage,
+    userId: USER_ID,
+    settings,
+    timeZone: data?.timeZone ?? settings.timeZone,
+    onDataChanged: session.refresh,
+  });
   useUpdateResume({ storage: session.uiStorage, view, onResume: setView });
   const navBadges = useUpdateBadge() === null ? {} : { settings: updateNoticeCopy.badge };
   const recovery = useRecoveryActions({ fallback: session.fallback });
@@ -784,6 +793,7 @@ export function App() {
       {logDialog}
       <Toaster mode={session.resolvedMode} />
       <ExternalLinkConfirm />
+      <McpAccessDialog />
       <ConfirmDialogHost />
       <BusyOverlay />
       <DatabaseCorruptDialog />

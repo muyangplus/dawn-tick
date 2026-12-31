@@ -509,6 +509,25 @@ pub(crate) mod lan_http {
     }
 }
 
+/// 外部 AI 访问：开启失败的原因，以及交给外部软件的错误说明。
+pub(crate) mod mcp_access {
+    use super::Display;
+
+    pub const TOKEN_TOO_SHORT: &str = "访问令牌不正确，请更换令牌后重试";
+    pub const NOT_RUNNING: &str = "外部 AI 访问没有开启";
+    pub const BAD_TOKEN: &str = "访问令牌不正确";
+    pub const HANDLER_TIMEOUT: &str = "晓刻没有及时处理请求，请打开晓刻窗口后重试";
+    pub const RELAY_BAD_TOKEN: &str = "访问令牌已失效，请在晓刻的「设置 → AI」重新复制配置";
+
+    pub fn relay_status(status: u16) -> String {
+        format!("晓刻没有接受请求（HTTP {status}）")
+    }
+
+    pub fn relay_unreachable(error: impl Display) -> String {
+        format!("连不上晓刻，请先打开晓刻，并在「设置 → AI」开启外部 AI 访问：{error}")
+    }
+}
+
 /// 局域网同步服务端：开启失败的原因，以及写给对端、由对端界面展示的错误体。
 /// 错误体与 Android `LanSyncServer` 逐字一致。
 pub(crate) mod lan_sync {

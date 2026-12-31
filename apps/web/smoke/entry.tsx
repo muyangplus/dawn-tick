@@ -48,6 +48,7 @@ import { runExamImportCases } from './exam-import.tsx';
 import { runSystemCalendarCases } from './system-calendar.tsx';
 import { runNavigationCases } from './navigation.tsx';
 import { runCalendarFeedCases } from './calendar-feeds.tsx';
+import { runMcpAccessCases } from './mcp-access.tsx';
 import { runUiStyleCases } from './ui-style.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -101,6 +102,7 @@ const CASES: Record<string, (check: Check) => Promise<void>> = {
   'system-calendar': runSystemCalendarCases,
   'navigation': runNavigationCases,
   'calendar-feeds': runCalendarFeedCases,
+  'mcp-access': runMcpAccessCases,
   'ui-style': runUiStyleCases,
 };
 

@@ -18,7 +18,9 @@ import { HelpNavItem } from '../components/help-nav-item.tsx';
 import { PendingRestartBar } from '../components/pending-restart-bar.tsx';
 import { useAiMissing } from '../lib/ai-setup.ts';
 import { featureVisible } from '../channel.ts';
+import { canServeMcp } from '../lib/capabilities.ts';
 import { AiCard } from './settings/ai-card.tsx';
+import { McpAccessBlock } from './settings/mcp-access-block.tsx';
 import { McpBlock } from './settings/mcp-block.tsx';
 import { AppearanceCard } from './settings/appearance-card.tsx';
 import { RemindersCard } from './settings/reminders-card.tsx';
@@ -197,6 +199,7 @@ export function SettingsView({
               <SettingsPane>
                 <AiCard storage={storage} settings={settings} onPatch={onPatch} />
                 {featureVisible('mcp') && <McpBlock storage={storage} />}
+                {featureVisible('mcpAccess') && canServeMcp() && <McpAccessBlock />}
               </SettingsPane>
             ),
           },

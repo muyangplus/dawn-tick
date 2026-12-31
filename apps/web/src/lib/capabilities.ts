@@ -83,6 +83,11 @@ export function canRunLocalMcp(): boolean {
   return isDesktopApp();
 }
 
+/** 能否让外部 AI 连进来：要有原生监听，浏览器不行。 */
+export function canServeMcp(): boolean {
+  return isDesktopApp() || isAndroidApp();
+}
+
 /** 每晚预告明天安排：安卓由系统闹钟送达，Windows 要晓刻在后台运行。 */
 export function supportsNightlyPreview(): boolean {
   return isAndroidApp() || isDesktopApp();

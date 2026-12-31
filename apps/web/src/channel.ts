@@ -22,6 +22,8 @@ export const FEATURES = {
   ai: ['dev', 'beta', 'release'],
   /** AI 助手接入外部服务（MCP） */
   mcp: ['dev', 'beta'],
+  /** 外部 AI 通过 MCP 访问晓刻 */
+  mcpAccess: ['dev', 'beta'],
 } as const satisfies Record<string, readonly Channel[]>;
 
 export type FeatureId = keyof typeof FEATURES;
