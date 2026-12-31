@@ -135,6 +135,7 @@
     <!-- 局域网配对；lan_start_timeout 与 Web sync-lan.ts 的 serverStartTimeout 句式一致 -->
     <string name="lan_start_timeout">本机监听 %1$d 秒内没有响应，请确认已连接 Wi-Fi 后重试</string>
     <string name="lan_address_not_local">网络地址不在本机：%1$s</string>
+    <string name="mcp_access_not_running">外部 AI 访问没有开启</string>
     <string name="lan_no_address">没有找到局域网地址，请先连接 Wi-Fi</string>
     <string name="lan_listen_failed">监听端口失败：%1$s</string>
     <string name="lan_listen_not_bound">监听端口失败：端口没有绑定成功，请重新开启配对</string>

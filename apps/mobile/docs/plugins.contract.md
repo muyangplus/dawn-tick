@@ -25,6 +25,7 @@ Android 实现在 `apps/mobile/android/app/src/main/java/com/dawntick/app/`：
 | [SystemCalendar](#13-systemcalendar) | `calendar/SystemCalendarPlugin.kt` | 日历读写在 `LocalCalendar.kt` |
 | [ClassSession](#14-classsession) | `session/ClassSessionPlugin.kt` | 勿扰、闹钟与通知在同一个包 |
 | [AdaptUpload](#15-adaptupload) | `adapt/AdaptUploadPlugin.kt` | 学校适配信息的提交 |
+| [McpAccess](#16-mcpaccess) | `lan/McpAccessPlugin.kt` | 监听与 LanSync 共用 `lan/LanSyncServer.kt` |
 
 ## 维护规则
 
@@ -361,7 +362,30 @@ AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 
 
 正文不写日志。安装包里没有密钥时不附验证，照常提交。
 
-## 16. 修改契约
+## 16. McpAccess
+
+外部 AI 访问的监听。令牌在原生侧核对，协议、可用操作与写入确认都在界面层，见 [AI 与助手](../../../docs/design/ai.md#外部-ai-访问)。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `McpAccess` |
+| TS 接口 | `McpAccessPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `lan/McpAccessPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `start` | `port: number`、`token: string` | `port: number`、`lanHost?: string` | 停掉旧监听后重新开始；没有局域网地址时不带 `lanHost`。令牌至少 32 个字符 |
+| `stop` | 无 | 无（resolve 空） | 可重复调用 |
+| `poll` | 无 | `id?`、`body?`、`headers?` | 取一条请求；没有时为空对象。`headers` 只含 `mcp-` 开头的请求头，键为小写 |
+| `respond` | `id: number`、`status: number`、`body: string` | 无（resolve 空） | 请求已超过 28 秒时 reject |
+
+| 事件 | 字段 | 说明 |
+|---|---|---|
+| `request` | 无 | 有新请求，收到后调用 `poll` 直到取空 |
+
+只接受 `POST /mcp`。令牌不对时直接答 401，不进队列。令牌不写日志。
+
+## 17. 修改契约
 
 1. 按[常见改动](../../../docs/development/recipes.md#新增-android-插件方法)修改界面层与原生实现。
 2. 更新本文件对应的表格。

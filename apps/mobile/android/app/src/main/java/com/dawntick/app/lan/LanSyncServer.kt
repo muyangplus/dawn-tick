@@ -8,8 +8,11 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
@@ -36,6 +39,8 @@ data class LanRequest(
     val authorization: String?,
     val body: String,
     val receivedAt: Long,
+    /** `mcp-` 开头的请求头，键为小写；只有外部 AI 会带 */
+    val headers: Map<String, String> = emptyMap(),
 ) {
     /** 字段名与 Rust `lan_sync_poll`、TS `LanSyncRequest` 逐字一致。 */
     /** 转成 Capacitor 的 JSObject：call.resolve 只认 JSObject，JSONObject 不兼容。 */
@@ -46,7 +51,25 @@ data class LanRequest(
         .put("query", query)
         .put("body", body)
         .put("receivedAt", receivedAt)
-        .apply { authorization?.let { put("authorization", it) } }
+        .apply {
+            authorization?.let { put("authorization", it) }
+            if (headers.isNotEmpty()) put("headers", JSONObject(headers))
+        }
+}
+
+/**
+ * 外部 AI 访问的准入规则，与桌面 lan_sync.rs 的 `McpGate` 一致：
+ * 只有 `POST /mcp`，令牌在排队之前就核对。
+ */
+class McpGate(private val token: String, val onRequest: () -> Unit) {
+    /** 比较耗时不随内容变化，免得按响应时间逐字猜出令牌。 */
+    fun accepts(authorization: String?): Boolean {
+        val separator = authorization?.indexOf(' ') ?: -1
+        if (authorization == null || separator <= 0 || token.isEmpty()) return false
+        if (!authorization.substring(0, separator).equals("bearer", ignoreCase = true)) return false
+        val given = authorization.substring(separator + 1).trim()
+        return MessageDigest.isEqual(given.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
+    }
 }
 
 class LanSyncServer private constructor(
@@ -54,6 +77,7 @@ class LanSyncServer private constructor(
     val host: String,
     val port: Int,
     private val serverSocket: ServerSocket,
+    private val gate: McpGate?,
 ) {
     private class Reply(val status: Int, val body: String)
 
@@ -65,6 +89,7 @@ class LanSyncServer private constructor(
         val contentLength: Int,
         val origin: String?,
         val host: String?,
+        val headers: Map<String, String>,
     )
 
     private class RequestException(val status: Int, message: String) : Exception(message)
@@ -163,6 +188,11 @@ class LanSyncServer private constructor(
                     return
                 }
                 val body = readBody(socket.getInputStream(), head.contentLength, deadline)
+                // 读完正文再答：提前关闭连接，对方可能收不到 401
+                if (gate != null && !gate.accepts(head.authorization)) {
+                    writeJson(socket, 401, errorBody("unauthorized", "访问令牌不正确"))
+                    return
+                }
                 val pairing = head.path == "/pair"
                 if (pairing && pairFailures.blocked(socket.inetAddress, nowMs())) {
                     writeJson(socket, 429, errorBody("too_many_attempts", "配对失败次数过多，请稍后再试"))
@@ -176,20 +206,24 @@ class LanSyncServer private constructor(
                     method = head.method,
                     path = head.path,
                     query = head.query,
-                    authorization = head.authorization,
+                    // 外部 AI 的令牌已在这里核对过，不再往外传
+                    authorization = if (gate == null) head.authorization else null,
                     body = body,
                     receivedAt = System.currentTimeMillis(),
+                    headers = head.headers,
                 )
                 if (!queue.offer(request)) {
                     waiters.remove(id)
                     writeJson(socket, 503, errorBody("busy", "请求队列已满，请稍后重试"))
                     return
                 }
-                val reply = waiter.poll(RESPONSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                gate?.onRequest?.invoke()
+                val timeoutMs = if (gate == null) RESPONSE_TIMEOUT_MS else MCP_RESPONSE_TIMEOUT_MS
+                val reply = waiter.poll(timeoutMs, TimeUnit.MILLISECONDS)
                 if (reply == null) {
                     waiters.remove(id)
                     queue.removeIf { item -> item.id == id }
-                    writeJson(socket, 504, errorBody("timeout", "本机没有在 10 秒内处理请求"))
+                    writeJson(socket, 504, errorBody("timeout", if (gate == null) "本机没有在 10 秒内处理请求" else "晓刻没有及时处理请求，请打开晓刻窗口后重试"))
                 } else {
                     if (pairing && (reply.status == 401 || reply.status == 403)) {
                         pairFailures.record(socket.inetAddress, nowMs())
@@ -227,7 +261,8 @@ class LanSyncServer private constructor(
         val parts = requestLine.split(" ")
         if (parts.size < 3) throw RequestException(400, "不是 HTTP 请求")
         val method = parts[0]
-        if (method != "GET" && method != "POST" && method != "OPTIONS") {
+        // 外部 AI 会用 DELETE 结束会话：放到后面按路径答 405
+        if (method != "GET" && method != "POST" && method != "OPTIONS" && !(gate != null && method == "DELETE")) {
             throw RequestException(405, "不支持的请求方法")
         }
         val target = parts[1]
@@ -239,6 +274,7 @@ class LanSyncServer private constructor(
         var origin: String? = null
         var host: String? = null
         var contentLength = 0
+        val headers = HashMap<String, String>()
         for (line in lines.drop(1)) {
             val separator = line.indexOf(':')
             if (separator <= 0) continue
@@ -253,9 +289,10 @@ class LanSyncServer private constructor(
                     if (parsed > MAX_BODY_BYTES) throw RequestException(413, "请求体超过 5MB 上限")
                     contentLength = parsed
                 }
+                name.startsWith("mcp-", ignoreCase = true) -> headers[name.lowercase(Locale.ROOT)] = value
             }
         }
-        return RequestHead(method, path, query, authorization, contentLength, origin, host)
+        return RequestHead(method, path, query, authorization, contentLength, origin, host, headers)
     }
 
     private fun readBody(input: InputStream, length: Int, deadline: Long): String {
@@ -283,13 +320,17 @@ class LanSyncServer private constructor(
         if (separator <= 0) return "Host 必须带端口"
         val address = host.substring(0, separator)
         val parts = address.split('.')
+        // localhost 总是解析到本机，不能用来重绑定
+        val localName = gate != null && address.equals("localhost", ignoreCase = true)
         val isIpv4 = parts.size == 4 && parts.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
-        if (!isIpv4) return "Host 必须是 IP 地址"
+        if (!localName && !isIpv4) return "Host 必须是 IP 地址"
         if (host.substring(separator + 1).toIntOrNull() != localPort) return "Host 端口不正确"
         return null
     }
 
-    private fun expectedMethod(path: String): String? = when (path) {
+    private fun expectedMethod(path: String): String? = if (gate != null) {
+        if (path == "/mcp") "POST" else null
+    } else when (path) {
         "/ping" -> "GET"
         "/pair", "/pair/refresh", "/pair/revoke" -> "POST"
         "/export" -> "GET"
@@ -315,6 +356,7 @@ class LanSyncServer private constructor(
         JSONObject().put("error", JSONObject().put("code", code).put("message", message)).toString()
 
     private fun codeFor(status: Int): String = when (status) {
+        401 -> "unauthorized"
         403 -> "forbidden"
         404 -> "not_found"
         405 -> "method_not_allowed"
@@ -328,6 +370,7 @@ class LanSyncServer private constructor(
 
     private fun reason(status: Int): String = when (status) {
         200 -> "OK"
+        202 -> "Accepted"
         204 -> "No Content"
         400 -> "Bad Request"
         401 -> "Unauthorized"
@@ -350,6 +393,8 @@ class LanSyncServer private constructor(
         const val MAX_RESPONSE_BYTES = 20 * 1024 * 1024
         const val MAX_PENDING = 32
         const val RESPONSE_TIMEOUT_MS = 10_000L
+        /** 外部 AI 访问最多等 TS 处理多久；常见客户端 60 秒放弃 */
+        const val MCP_RESPONSE_TIMEOUT_MS = 28_000L
         const val READ_TIMEOUT_MS = 5_000
         const val HEADER_LIMIT = 16 * 1024
         // 以下限制与桌面 lan_sync.rs 一致
@@ -379,8 +424,21 @@ class LanSyncServer private constructor(
                 LanNetworks.preferredAddress()
                     ?: throw IllegalStateException(context.getString(R.string.lan_no_address))
             }
+            val address = advertised.hostAddress ?: throw IllegalStateException(context.getString(R.string.lan_no_address))
+            return listen(context, address, 0, null)
+        }
+
+        /** 外部 AI 访问：端口固定，外部软件的配置才不会失效；`host` 为空表示当前没有局域网地址。 */
+        fun startMcp(context: Context, port: Int, gate: McpGate): LanSyncServer =
+            listen(context, LanNetworks.preferredAddress()?.hostAddress.orEmpty(), port, gate)
+
+        private fun listen(context: Context, host: String, port: Int, gate: McpGate?): LanSyncServer {
             val socket = try {
-                ServerSocket(0, 8)
+                ServerSocket().apply {
+                    // 重新开启时，上次的连接可能还占着同一个端口
+                    reuseAddress = true
+                    bind(InetSocketAddress(port), 8)
+                }
             } catch (error: Throwable) {
                 throw IllegalStateException(
                     context.getString(R.string.lan_listen_failed, error.message ?: error.javaClass.simpleName),
@@ -393,9 +451,10 @@ class LanSyncServer private constructor(
             }
             return LanSyncServer(
                 context.applicationContext,
-                advertised.hostAddress ?: throw IllegalStateException(context.getString(R.string.lan_no_address)),
+                host,
                 socket.localPort,
                 socket,
+                gate,
             )
         }
 

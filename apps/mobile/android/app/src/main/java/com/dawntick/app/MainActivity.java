@@ -10,6 +10,7 @@ import com.dawntick.app.calendar.SystemCalendarPlugin;
 import com.dawntick.app.diag.NativeLog;
 import com.dawntick.app.install.ApkInstallerPlugin;
 import com.dawntick.app.lan.LanSyncPlugin;
+import com.dawntick.app.lan.McpAccessPlugin;
 import com.dawntick.app.quick.QuickActions;
 import com.dawntick.app.quick.QuickActionsPlugin;
 import com.dawntick.app.reminder.ReminderActionsPlugin;
@@ -43,6 +44,7 @@ public class MainActivity extends BridgeActivity {
         "ShareTarget",
         "SystemCalendar",
         "AdaptUpload",
+        "McpAccess",
     };
 
     @Override
@@ -72,6 +74,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SystemCalendarPlugin.class);
         // 学校适配信息的提交
         registerPlugin(AdaptUploadPlugin.class);
+        registerPlugin(McpAccessPlugin.class);
         // 进程被回收后重建时，系统会带回最初的 Intent：快捷入口与分享都已处理过，去掉
         if (savedInstanceState != null) {
             getIntent().removeExtra(QuickActions.EXTRA_ACTION);
