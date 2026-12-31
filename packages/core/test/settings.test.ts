@@ -116,7 +116,7 @@ test('自动安排复习默认先问，三种都可保存并读回，随备份�
   assert.ok(SETTING_META_KEYS.includes('auto_review'));
   assert.ok(!EXPORT_EXCLUDED_KEYS.includes('auto_review'));
   const storage = createStorage();
-  assert.equal((await readSettings(storage)).autoReview, 'ask');
+  assert.equal((await readSettings(storage)).autoReview, 'off');
   assert.equal(await storage.readMeta('auto_review'), undefined, '读取默认值不写库');
   for (const mode of [...AUTO_REVIEW_MODES].reverse()) {
     assert.equal((await writeSettings(storage, { autoReview: mode })).autoReview, mode);
@@ -125,7 +125,7 @@ test('自动安排复习默认先问，三种都可保存并读回，随备份�
   }
   await assert.rejects(writeSettings(storage, { autoReview: 'always' as never }), /自动安排复习/);
   await storage.writeMeta('auto_review', 'always');
-  assert.equal((await readSettings(storage)).autoReview, 'ask');
+  assert.equal((await readSettings(storage)).autoReview, 'off');
 });
 
 test('日志模式默认跟随存储位置，可手动开或关', async () => {

@@ -60,13 +60,13 @@ When creating an item, type a sentence in Chinese and click 「填入」 (Fill i
 
 ### Automatic planning
 
-From 14 days before an exam, opening DawnTick plans revision in your free time. Choose what happens next in 「设置 → 时间与日程 → 自动安排复习」 (Settings → Time and agenda → Plan revision automatically).
+Turn this on in 「设置 → 时间与日程 → 自动安排复习」 (Settings → Time and agenda → Plan revision automatically); it is off by default. Once on, opening DawnTick from 14 days before an exam plans revision in your free time.
 
 | Mode | Behavior |
 |---|---|
-| 排好后问我 (Ask me, default) | The timetable and agenda pages show a prompt; click 「加入日程」 (Add) to save the slots. 「稍后」 (Later) hides it for now; 「不用」 (No thanks) stops prompting for that exam |
+| 排好后问我 (Ask me) | The timetable and agenda pages show a prompt; click 「加入日程」 (Add) to save the slots. 「稍后」 (Later) hides it for now; 「不用」 (No thanks) stops prompting for that exam |
 | 直接写进日程 (Add directly) | Slots are saved at once and can be undone within 8 seconds |
-| 关闭 (Off) | Nothing is planned, and existing slots are not adjusted |
+| 关闭 (Off, default) | Nothing is planned, and existing slots are not adjusted |
 
 - Only dated exams in the current semester that are not marked done are considered. Nothing is planned and no notification is sent while the app is closed.
 - Up to 6 slots of 90 minutes per exam, evenings first, and at most 2 slots a day across all exams. There is no prompt if you have no free time before the exam.

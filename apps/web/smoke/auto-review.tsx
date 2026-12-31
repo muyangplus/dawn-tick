@@ -100,13 +100,13 @@ async function withApp(name: string, mode: AutoReviewMode | null, run: (session:
 }
 
 async function askCases(check: Check): Promise<void> {
-  await withApp('ask', null, async ({ examId, today, reviews, open, close }) => {
+  await withApp('ask', 'ask', async ({ examId, today, reviews, open, close }) => {
     await open();
     await waitFor(() => bar() !== null, 80);
     const text = bar()?.textContent ?? '';
     const before = await reviews();
     check(
-      '考试临近时默认先问：提示条写明考试与次数，还没写入',
+      '排好后问我：提示条写明考试与次数，还没写入',
       [autoReviewCopy.one(EXAM_TITLE, EXAM_IN_DAYS, 3), autoReviewCopy.add, autoReviewCopy.view, autoReviewCopy.later, autoReviewCopy.dismiss].every(
         (item) => text.includes(item),
       ) && before.length === 0,
@@ -195,11 +195,11 @@ async function writeCases(check: Check): Promise<void> {
 }
 
 async function offCases(check: Check): Promise<void> {
-  await withApp('off', 'off', async ({ reviews, open }) => {
+  await withApp('off', null, async ({ reviews, open }) => {
     await open();
     await flush(20);
     const count = (await reviews()).length;
-    check('关闭后不提示也不写入', bar() === null && count === 0, `提示条=${bar() === null ? '无' : '有'} 条数=${count}`);
+    check('默认关闭：不提示也不写入', bar() === null && count === 0, `提示条=${bar() === null ? '无' : '有'} 条数=${count}`);
   });
 }
 

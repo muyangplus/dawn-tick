@@ -254,7 +254,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   downloadSource: 'auto',
   githubMirror: GITHUB_MIRROR_AUTO,
   todoSort: 'start',
-  autoReview: 'ask',
+  autoReview: 'off',
   devFeatures: false,
   logEnabled: true,
   logLevel: 'info',
