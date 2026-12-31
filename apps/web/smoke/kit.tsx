@@ -1,4 +1,4 @@
-// 冒烟用的种子数据、DOM 操作与桩：entry.tsx 只放按顺序执行的检查。
+// 冒烟用的种子数据、DOM 操作与桩，各用例共用。
 import * as fakeIndexedDb from 'fake-indexeddb';
 import type { ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -11,6 +11,7 @@ import {
   validatedStorage,
   writeSettings,
 } from '@dawn-tick/core';
+import { featureVisible } from '../src/channel.ts';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import { setLanHttpInvokerForTests } from '../src/lan-sync-http.ts';
 import {
@@ -835,3 +836,31 @@ export function installCanvas2dStub(): () => void {
     });
   };
 }
+
+/** 设置页的分组，按清单顺序。「AI」跟随 FEATURES.ai。 */
+export const settingsGroupTitles = [
+  '学期与课程',
+  '作息与选校',
+  '提醒设置',
+  '外观与动效',
+  '课表显示',
+  '悬浮窗与小组件',
+  '时间与日程',
+  '本地存储',
+  '备份与恢复',
+  'WebDAV 同步',
+  '局域网同步',
+  ...(featureVisible('ai') ? ['AI'] : []),
+  '更新',
+  '诊断与维护',
+  '关于',
+];
+
+/** 各处「＋」菜单同源的动作清单。 */
+export const EXPECTED_ADD_ACTIONS = ['加课程', '加待办', '加考试', '导入课表', ...(featureVisible('ai') ? ['AI 助手'] : [])];
+
+/** 节次表里的开始时间输入框。 */
+export const startInputs = (root: HTMLElement): HTMLInputElement[] =>
+  [...root.querySelectorAll('input[aria-label$="节开始时间"]')].filter(
+    (item): item is HTMLInputElement => item instanceof window.HTMLInputElement,
+  );

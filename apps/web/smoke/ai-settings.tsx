@@ -14,6 +14,7 @@ import { AiCard } from '../src/screens/settings/ai-card.tsx';
 import { TimeCard } from '../src/screens/settings/time-card.tsx';
 import { searchSettings, type SettingHit } from '../src/screens/settings-search.ts';
 import { blurInput, clickByText, flush, mount, pressEnter, setInputValue, waitFor } from './kit.tsx';
+import { seedForApp } from './session.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -397,6 +398,7 @@ function allHits(): SettingHit[] {
 }
 
 async function searchCases(check: Check): Promise<void> {
+  await seedForApp();
   const app = mount(<App />);
   await flush(24);
   if (clickByText(document.body, updateDialogCopy.noticeDevContinue) || clickByText(document.body, updateDialogCopy.noticeBetaContinue)) {
