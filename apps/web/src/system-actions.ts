@@ -58,11 +58,13 @@ async function openExternalWithReason(url: string): Promise<OpenExternalResult> 
       if (isAndroidApp()) return { ok: false, error: appSystemCopy.link.androidOpenFailed(error) };
     }
   }
-  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  // 带 noopener 时返回值总是 null，分不出是否被拦截；改为打开后立即断开 opener
+  const opened = window.open(url, '_blank');
   if (opened === null) {
     logWarn('link', '新窗口被拦截', { url: urlForLog(url) });
     return { ok: false, error: appSystemCopy.link.popupBlocked };
   }
+  opened.opener = null;
   logInfo('link', '已在新窗口打开链接', { url: urlForLog(url) });
   return { ok: true, error: null };
 }
