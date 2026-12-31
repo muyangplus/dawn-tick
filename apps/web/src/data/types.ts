@@ -27,7 +27,7 @@ export interface LessonCell {
   periodEnd: number;
   startTime: string;
   endTime: string;
-  /** 该课次所在日期是否落在查看窗口内；false 表示窗口外的周次，按设置虚线显示 */
+  /** 该课次所在日期是否落在查看窗口内；false 表示窗口外的周次，按设置淡色显示 */
   inWeek: boolean;
   /** 该课所在日期是否放假，放假则灰显 */
   holiday: boolean;
@@ -65,7 +65,7 @@ export interface AppData {
   windowDates: string[];
   /** 查看窗口覆盖到多个周次时为 true，供日志与自检 */
   windowSpansWeeks: boolean;
-  /** 当前查看窗口内是否有任何课次，含只在别周上的虚线课（inWeek = false）：判空态时还要叠加「显示非本周」开关 */
+  /** 当前查看窗口内是否有任何课次，含还没结课的非本周课（inWeek = false）：判空态时还要叠加「显示非本周」开关 */
   hasLessons: boolean;
   /** 当前学期的课程（含各条排课），供调课与临时加课选择 */
   courses: ManagedCourse[];

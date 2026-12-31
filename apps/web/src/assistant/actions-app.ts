@@ -71,7 +71,7 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   widgetStyle: choice('安卓桌面小组件样式：follow 跟随界面风格 / soft 柔和卡片 / glass 渐变玻璃 / block 课程色块', WIDGET_STYLES),
   widgetTodoExams: choice('考试在安卓待办小组件里的位置：date 按日期混排 / first 最近一场置顶 / hidden 不显示', WIDGET_TODO_EXAMS),
   startHidden: bool('开机自启时只驻留托盘'),
-  showOtherWeeks: bool('周视图用虚线显示非本周课程'),
+  showOtherWeeks: bool('周视图淡色显示非本周课程，已结课的不显示'),
   showCancelled: bool('周视图与首页时间线显示停课的课次'),
   classReminderEnabled: bool('课前提醒总开关'),
   classReminderMinutes: { description: '课前提醒提前分钟数（1-180）', schema: { type: 'integer', minimum: 1, maximum: 180 } },

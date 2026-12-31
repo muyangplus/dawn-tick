@@ -153,7 +153,7 @@ test('lessonShown：非本周与停课各按开关隐藏', () => {
       `inWeek=${inWeek} cancelled=${cancelled} showOtherWeeks=${showOtherWeeks} showCancelled=${showCancelled}`,
     );
   }
-  // 默认设置：非本周课照常虚线显示，停课不显示
+  // 默认设置：非本周课照常淡色显示，停课不显示
   assert.equal(lessonShown({ inWeek: false, cancelled: false }, DEFAULT_SETTINGS), true);
   assert.equal(lessonShown({ inWeek: true, cancelled: true }, DEFAULT_SETTINGS), false);
 });
@@ -490,7 +490,7 @@ test('写入补课后课表与时间线都有补的课，删除后恢复', async
   assert.deepEqual(await view(), before);
 });
 
-test('buildGrid：主课次、停课、调课落点、虚线与实验各就各位', async () => {
+test('buildGrid：主课次、停课、调课落点、非本周与实验各就各位', async () => {
   const storage = await open('pure-grid');
   const semester = (await createSemester(storage, {
     userId: USER_ID,
@@ -507,13 +507,13 @@ test('buildGrid：主课次、停课、调课落点、虚线与实验各就各�
   });
   const english = await createCourse(storage, { semesterId: semester.id, name: '大学英语', shortName: '英语' });
   const monday = weekDateOf(semester, 1, 1);
-  // 高数只排第 1 周：第 2 周那一列就是虚线课
+  // 高数只排第 1、3 周：第 2 周那一列就是非本周课
   await createSchedule(storage, {
     courseId: String(math['id']),
     dayOfWeek: 1,
     periodStart: 1,
     periodEnd: 2,
-    weeks: [1],
+    weeks: [1, 3],
   });
   // 英语每周二 1–2 节：用来验证停课与调课
   const englishSchedule = await createSchedule(storage, {
@@ -593,7 +593,7 @@ test('buildGrid：主课次、停课、调课落点、虚线与实验各就各�
   assert.equal(labCell.eventLabel, '实验');
   assert.equal(week1.labs.length, 1);
 
-  // 第 2 周：高数这一周不上，进网格但是虚线（inWeek = false）
+  // 第 2 周：高数这一周不上，进网格但标为非本周（inWeek = false）
   const week2Date = weekDateOf(semester, 2, 1);
   const week2 = gridOf([week2Date], [2]);
   assert.equal(week2.grid.get(`${week2Date}:1`)?.find((item) => item.courseId === String(math['id']))?.inWeek, false);

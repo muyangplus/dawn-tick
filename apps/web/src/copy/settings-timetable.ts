@@ -9,7 +9,7 @@ export const timetableSettingsCopy = {
   hideWeekendsLabel: '始终不显示周末',
   hideWeekendsDescription: '跳过周六日',
   showOtherWeeksLabel: '周视图显示非本周课程',
-  showOtherWeeksDescription: '这一周不上的课用虚线框标出',
+  showOtherWeeksDescription: '淡色显示这一周不上的课，已结课的不显示',
   showCancelledLabel: '显示停课课程',
   showCancelledDescription: '周视图与首页时间线保留停课的课次',
 } as const;

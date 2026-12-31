@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { courseRow, scheduleRow, semesterRow, weekRange } from '@dawn-tick/core/testing';
-import type { EventRow, SemesterRow, TimeSlotRow } from '@dawn-tick/core';
+import { addDays, weekOfDate, type CourseScheduleRow, type EventRow, type SemesterRow, type TimeSlotRow } from '@dawn-tick/core';
 import { buildGrid } from '../src/data.ts';
 import { eventRowOf } from './kit/app-data.ts';
 
@@ -122,4 +122,75 @@ test('按日期重复的日程逐日期铺格：跳过的与截止之后的不�
   assert.deepEqual(cellsOf({ repeat_freq: 'month', on_date: '2026-09-17', repeat_until: '2026-12-17' }), [['2026-10-17:3', 6]]);
   assert.deepEqual(cellsOf({ on_date: '2026-10-14', repeat_until: '2026-10-15' }), [['2026-10-14:3', 3], ['2026-10-15:3', 4]], '首次之前不铺');
   assert.deepEqual(cellsOf({ show_in_timetable: 0 }), []);
+});
+
+const TERM = semesterRow({ start_date: '2026-09-07', total_weeks: 20 });
+
+/** 第 `week` 周星期 `day` 的日期 */
+const dateIn = (week: number, day = 1): string => addDays(TERM.start_date, (week - 1) * 7 + day - 1);
+
+/** 从 `start` 起连看 `days` 天，列出「周次-星期 排课 上课 / 非本周」。 */
+function lessonsFrom(schedules: CourseScheduleRow[], start: string, days = 7): string[] {
+  const windowDates = Array.from({ length: days }, (_, index) => addDays(start, index));
+  const { grid } = buildGrid({
+    semester: TERM,
+    slots: SLOTS,
+    courses: [courseRow('c-math', '高等数学')],
+    schedules,
+    events: [],
+    windowDates,
+    weekOfDay: windowDates.map((date) => weekOfDate(date, TERM.start_date)),
+    holidays: { holidayDates: new Set(), makeupDays: new Map() },
+    timeZone: 'Asia/Shanghai',
+  });
+  return [...grid.values()]
+    .flat()
+    .sort((left, right) => left.date.localeCompare(right.date) || left.periodStart - right.periodStart)
+    .map((cell) => `${weekOfDate(cell.date, TERM.start_date)}-${cell.dayOfWeek} ${cell.scheduleId} ${cell.inWeek ? '上课' : '非本周'}`);
+}
+
+test('第 14 周结课：第 14 周照常上课，第 15 周起不出现', () => {
+  const schedules = [scheduleRow('s-math', 'c-math', weekRange(1, 14))];
+  assert.deepEqual(lessonsFrom(schedules, dateIn(14)), ['14-1 s-math 上课']);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(15)), []);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(20)), []);
+});
+
+test('开课前显示非本周', () => {
+  const schedules = [scheduleRow('s-math', 'c-math', weekRange(5, 14))];
+  assert.deepEqual(lessonsFrom(schedules, dateIn(1)), ['1-1 s-math 非本周']);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(4)), ['4-1 s-math 非本周']);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(5)), ['5-1 s-math 上课']);
+});
+
+test('单双周：两次课之间显示非本周，最后一次之后不显示', () => {
+  const odd = [scheduleRow('s-odd', 'c-math', weekRange(1, 13, 2))];
+  assert.deepEqual(lessonsFrom(odd, dateIn(12)), ['12-1 s-odd 非本周']);
+  assert.deepEqual(lessonsFrom(odd, dateIn(13)), ['13-1 s-odd 上课']);
+  assert.deepEqual(lessonsFrom(odd, dateIn(14)), []);
+  const even = [scheduleRow('s-even', 'c-math', weekRange(2, 14, 2))];
+  assert.deepEqual(lessonsFrom(even, dateIn(13)), ['13-1 s-even 非本周']);
+  assert.deepEqual(lessonsFrom(even, dateIn(14)), ['14-1 s-even 上课']);
+  assert.deepEqual(lessonsFrom(even, dateIn(15)), []);
+});
+
+test('窗口跨两周：只有结课前的几列有课', () => {
+  const daily = [1, 2, 3, 4, 5, 6, 7].map((day) => scheduleRow(`s-${day}`, 'c-math', weekRange(1, 14), { day_of_week: day }));
+  assert.deepEqual(lessonsFrom(daily, dateIn(14, 5)), ['14-5 s-5 上课', '14-6 s-6 上课', '14-7 s-7 上课']);
+  // 只在第 12、14 周上：第 13 周的几列还是非本周
+  const sparse = daily.map((row) => scheduleRow(row.id, 'c-math', [12, 14], { day_of_week: row.day_of_week }));
+  assert.deepEqual(lessonsFrom(sparse, dateIn(13, 6), 10), [
+    '13-6 s-6 非本周', '13-7 s-7 非本周',
+    ...[1, 2, 3, 4, 5, 6, 7].map((day) => `14-${day} s-${day} 上课`),
+  ]);
+});
+
+test('同一门课的两个时段各自结课：只有结课的时段消失', () => {
+  const schedules = [
+    scheduleRow('s-short', 'c-math', weekRange(1, 14)),
+    scheduleRow('s-long', 'c-math', weekRange(2, 18, 2), { day_of_week: 3, period_start: 3, period_end: 4 }),
+  ];
+  assert.deepEqual(lessonsFrom(schedules, dateIn(14)), ['14-1 s-short 上课', '14-3 s-long 上课']);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(15)), ['15-3 s-long 非本周']);
+  assert.deepEqual(lessonsFrom(schedules, dateIn(16)), ['16-3 s-long 上课']);
 });

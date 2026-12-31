@@ -302,7 +302,7 @@ function startOf(lesson: LessonCell, data: AppData): number {
 }
 
 /**
- * 从 `monday` 起一周实际要上的课：别周的虚线课与已调走的原位置都不进。
+ * 从 `monday` 起一周实际要上的课：别周的非本周课与已调走的原位置都不进。
  * 按日期筛选，`data` 的窗口多出几天或被学期边界夹住都不影响结果。
  */
 function weekGrid(data: AppData, monday: string, settings: AppSettings): WidgetGridLesson[] {

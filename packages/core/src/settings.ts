@@ -125,7 +125,7 @@ export interface AppSettings {
   globalShortcutShow: string;
   /** 快速加待办的快捷键；空串为不用 */
   globalShortcutTodo: string;
-  /** 周视图里用虚线显示非本周课程 */
+  /** 周视图里淡色显示非本周课程，已结课的不显示 */
   showOtherWeeks: boolean;
   /** 周视图与首页时间线显示停课的课次 */
   showCancelled: boolean;

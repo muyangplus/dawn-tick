@@ -76,7 +76,7 @@ export async function seed(): Promise<SmokeSeed> {
     periodEnd: 2,
     weeks: Array.from({ length: 20 }, (_, index) => index + 1),
   });
-  // 只在第 1-2 周上的课，用来验证非本周课程的虚线显示
+  // 只在第 1、2、20 周上的课：这一周不上、还没结课，用来验证非本周课程的淡色显示
   const earlyCourse = await createCourse(storage, {    semesterId: String(semester['id']),
     name: '大学物理',
     shortName: '大物',
@@ -88,7 +88,7 @@ export async function seed(): Promise<SmokeSeed> {
     dayOfWeek: 3,
     periodStart: 3,
     periodEnd: 4,
-    weeks: [1, 2],
+    weeks: [1, 2, 20],
   });
   // 周二、周四都上的课：用来验证假期第二天（周二）与日程时间线的时间区间
   const linearCourse = await createCourse(storage, {
@@ -110,7 +110,7 @@ export async function seed(): Promise<SmokeSeed> {
     periodEnd: 8,
     weeks: Array.from({ length: 20 }, (_, index) => index + 1),
   });
-  // 只在第 1-2 周上的周一课：当天放假又非本周，用来验证放假优先于非本周
+  // 只在第 1、2、20 周上、排在今天的课：当天放假又非本周，用来验证放假优先于非本周
   const probabilityCourse = await createCourse(storage, {
     semesterId: String(semester['id']),
     name: '概率论',
@@ -121,7 +121,7 @@ export async function seed(): Promise<SmokeSeed> {
     dayOfWeek: nowDayOfWeek,
     periodStart: 5,
     periodEnd: 6,
-    weeks: [1, 2],
+    weeks: [1, 2, 20],
   });
   // 周视图铺满 7 天，才能验证「高亮当天列」
   await writeSettings(storage, { viewDays: 7 });
