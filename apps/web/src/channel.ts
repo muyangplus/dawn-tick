@@ -21,7 +21,7 @@ export const FEATURES = {
   /** AI 识别课表、生成日程与设置 → AI */
   ai: ['dev', 'beta', 'release'],
   /** AI 助手接入外部服务（MCP） */
-  mcp: ['dev'],
+  mcp: ['dev', 'beta'],
 } as const satisfies Record<string, readonly Channel[]>;
 
 export type FeatureId = keyof typeof FEATURES;

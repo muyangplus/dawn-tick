@@ -49,7 +49,7 @@ DawnTick is a local-first timetable and reminder app. Data is stored on the user
 
 - AI is used only inside the app; no interface is exposed to the outside.
 - Every write is previewed before it is carried out.
-- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again. This is available only in the dev channel for now.
+- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again. This is available in the dev and beta channels for now.
 - Passwords and keys, clearing the database, installing updates and pairing new devices are not available to the assistant.
 
 ### Interface

@@ -44,7 +44,7 @@ Features not listed here are available on all three platforms. In code, the chec
 |---|---|
 | Log export | dev, beta |
 | AI | dev, beta, release |
-| External services (MCP) | dev |
+| External services (MCP) | dev, beta |
 
 - The differences are registered in `FEATURES` in `apps/web/src/channel.ts`.
 - In the dev channel, the log entry appears only after 「开发者特性」 (Developer features) is turned on.
