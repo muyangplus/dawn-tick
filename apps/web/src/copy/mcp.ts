@@ -30,7 +30,7 @@ export const mcpCopy = {
   urlLabel: '服务地址',
   urlPlaceholder: 'https://example.com/mcp',
   tokenLabel: '访问令牌',
-  tokenHint: '没有就留空；只存在本机，不参与导出',
+  tokenHint: '没有就留空；只存在本机，不参与导出。暂不支持需要网页登录的服务',
   programLabel: '程序',
   programHint: '完整路径，或 PATH 里的名字，如 npx',
   argsLabel: '参数',

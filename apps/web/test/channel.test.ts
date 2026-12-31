@@ -17,9 +17,9 @@ test('功能表含诊断、AI 与外部服务三项', () => {
   assert.deepEqual(Object.keys(FEATURES), ['diagnostics', 'ai', 'mcp']);
 });
 
-test('外部服务（MCP）只在 dev 渠道可见', () => {
+test('外部服务（MCP）在正式版隐藏', () => {
   assert.equal(featureVisible('mcp', 'dev'), true);
-  assert.equal(featureVisible('mcp', 'beta'), false);
+  assert.equal(featureVisible('mcp', 'beta'), true);
   assert.equal(featureVisible('mcp', 'release'), false);
 });
 

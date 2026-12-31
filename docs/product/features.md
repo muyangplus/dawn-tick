@@ -44,7 +44,7 @@
 |---|---|
 | 日志导出 | dev、beta |
 | AI | dev、beta、release |
-| 外部服务（MCP） | dev |
+| 外部服务（MCP） | dev、beta |
 
 - 差异登记在 `apps/web/src/channel.ts` 的 `FEATURES`。
 - dev 渠道还需打开「开发者特性」才显示日志入口。
