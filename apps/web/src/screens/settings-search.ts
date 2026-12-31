@@ -104,7 +104,7 @@ function settingsIndex(): GroupIndex[] {
       widgetCopy.semesterCountdownLabel,
       widgetCopy.holidayCountdownLabel,
     ]),
-    page('time', [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : []), ...(supportsCalendarFeeds() ? [calendarFeedsCopy.label] : [])]),
+    page('time', [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, timeCopy.autoReviewLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : []), ...(supportsCalendarFeeds() ? [calendarFeedsCopy.label] : [])]),
     ...(featureVisible('ai')
       ? [
           page('ai', [

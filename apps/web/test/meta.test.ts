@@ -11,6 +11,7 @@ import {
   APP_META_KEYS,
   ASSISTANT_CHAT_INDEX_META_KEY,
   ASSISTANT_CHAT_META_KEY,
+  AUTO_REVIEW_DISMISSED_META_KEY,
   MCP_ACCESS_META_KEY,
   PAGE_MAPPINGS_META_KEY,
   isKnownMetaKey,
@@ -223,6 +224,7 @@ test('键清单锁定存量键名（改名等于丢数据）', () => {
     'adapt_prompt_v1',
     'adapt_receipts_v1',
     'page_mappings_v1',
+    'auto_review_dismissed',
   ];
   for (const key of legacy) assert.ok(isKnownMetaKey(key), `${key} 已登记`);
   assert.ok(isKnownMetaKey('backup:1793000000000'), '快照前缀已登记');
@@ -261,4 +263,11 @@ test('学校适配的询问、回执与手动指定的表格只存本机，不�
   }
   const payload = await exportBackup(storage);
   for (const key of keys) assert.equal(payload.meta[key], undefined, key);
+});
+
+test('点过「不用」的考试只存本机，不进备份导出', async () => {
+  const storage = createStorage();
+  assert.equal(BACKUP_META_KEYS.includes(AUTO_REVIEW_DISMISSED_META_KEY), false);
+  await storage.writeMeta(AUTO_REVIEW_DISMISSED_META_KEY, '["x-1"]');
+  assert.equal((await exportBackup(storage)).meta[AUTO_REVIEW_DISMISSED_META_KEY], undefined);
 });

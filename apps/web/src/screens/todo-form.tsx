@@ -587,7 +587,7 @@ export function TodoForm({
             userId={userId}
             semesterId={semesterId}
             data={planData}
-            exam={{ title: title.trim(), date: dueDate, courseId: linkedCourseId }}
+            exam={{ id: editing.id, title: title.trim(), date: dueDate, courseId: linkedCourseId }}
             onCreated={onCreated}
           />
         </>

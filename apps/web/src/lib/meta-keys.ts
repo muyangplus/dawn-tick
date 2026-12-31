@@ -100,6 +100,9 @@ export const TIMETABLE_BACKGROUND_FADE_META_KEY = 'timetable_background_fade';
 /** 「新建下学期」提示：点了「不再提示」的学期 id。只存本机，不进备份与同步。 */
 export const NEXT_SEMESTER_DISMISSED_META_KEY = 'next_semester_dismissed';
 
+/** 自动安排复习：点了「不用」的考试 id。只存本机，不进备份与同步。 */
+export const AUTO_REVIEW_DISMISSED_META_KEY = 'auto_review_dismissed';
+
 /** 学校适配：问过的学校与「以后别问」、上传回执。只存本机，不进备份与同步。 */
 export const ADAPT_PROMPT_META_KEY = 'adapt_prompt_v1';
 export const ADAPT_RECEIPTS_META_KEY = 'adapt_receipts_v1';
@@ -159,6 +162,7 @@ export const APP_META_KEYS: readonly string[] = [
     TIMETABLE_OVERLAY_META_KEY,
     TIMETABLE_BACKGROUND_META_KEY,
     TIMETABLE_BACKGROUND_FADE_META_KEY,
+    AUTO_REVIEW_DISMISSED_META_KEY,
     ADAPT_PROMPT_META_KEY,
     ADAPT_RECEIPTS_META_KEY,
     PAGE_MAPPINGS_META_KEY,

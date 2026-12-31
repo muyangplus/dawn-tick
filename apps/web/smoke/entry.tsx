@@ -50,6 +50,7 @@ import { runNavigationCases } from './navigation.tsx';
 import { runCalendarFeedCases } from './calendar-feeds.tsx';
 import { runMcpAccessCases } from './mcp-access.tsx';
 import { runUiStyleCases } from './ui-style.tsx';
+import { runAutoReviewCases } from './auto-review.tsx';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -104,6 +105,7 @@ const CASES: Record<string, (check: Check) => Promise<void>> = {
   'calendar-feeds': runCalendarFeedCases,
   'mcp-access': runMcpAccessCases,
   'ui-style': runUiStyleCases,
+  'auto-review': runAutoReviewCases,
 };
 
 export const SMOKE_CASES = Object.keys(CASES);
