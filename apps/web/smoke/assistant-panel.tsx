@@ -624,6 +624,10 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
             (mcpBlock()?.textContent ?? '').includes(mcpCopy.webNote),
           (mcpBlock()?.textContent ?? '(无区块)').slice(0, 60),
         );
+        check(
+          '设置 → AI：浏览器版不显示「外部 AI 访问」',
+          mcpBlock() !== null && mcpSettings.container.querySelector('[data-role="mcp-access-settings"]') === null,
+        );
 
         mcpBlock()?.querySelector<HTMLElement>('[data-role="mcp-add"]')?.click();
         await waitFor(() => mcpDialog() !== null, 30);

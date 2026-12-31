@@ -31,6 +31,7 @@ const SOURCES = [
   { name: PLUGIN_NAMES.shareTarget, file: 'share/ShareTargetPlugin.kt' },
   { name: PLUGIN_NAMES.systemCalendar, file: 'calendar/SystemCalendarPlugin.kt' },
   { name: PLUGIN_NAMES.adaptUpload, file: 'adapt/AdaptUploadPlugin.kt' },
+  { name: PLUGIN_NAMES.mcpAccess, file: 'lan/McpAccessPlugin.kt' },
 ] as const;
 
 function readAndroid(file: string): string {
@@ -72,6 +73,7 @@ test('插件名与加载入口集中在 lib/plugins.ts', () => {
     'DawnTickWidget',
     'FileShare',
     'LanSync',
+    'McpAccess',
     'QuickActions',
     'ReminderActions',
     'SchoolWindow',
