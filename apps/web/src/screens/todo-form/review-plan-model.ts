@@ -1,16 +1,21 @@
 import {
-  createEvent,
+  createEvents,
   dateWallClockToEpoch,
-  deleteEvent,
+  deleteEvents,
   diffDays,
   expandEventDates,
   formatDate,
   formatTime,
   isClockText,
+  isMovableReview,
+  manualReviewId,
   overlapsBusy,
   planReview,
+  reviewRefOf,
+  uuidv7,
   type BusyRange,
   type CreateEventInput,
+  type EventRow,
   type ReviewDayPart,
   type ReviewSession,
   type Storage,
@@ -21,6 +26,8 @@ import { reviewPlanCopy } from '../../copy/review-plan.ts';
 import { eventTypeFor } from '../todo-form-model.ts';
 
 export interface ReviewExam {
+  /** 已保存的考试才有 */
+  id?: string;
   title: string;
   date: string;
   courseId: string | null;
@@ -116,10 +123,11 @@ export function reviewEventInput(
   session: ReviewSession,
   exam: ReviewExam,
   context: { userId: string; semesterId: string; timeZone: string },
-): CreateEventInput {
+): CreateEventInput & { id?: string } {
   const linked = exam.courseId !== null;
   const endAt = dateWallClockToEpoch(session.date, session.endTime, context.timeZone);
   return {
+    ...(exam.id === undefined ? {} : { id: manualReviewId(exam.id, uuidv7()) }),
     userId: context.userId,
     semesterId: context.semesterId,
     type: eventTypeFor('todo', linked),
@@ -135,13 +143,17 @@ export function reviewEventInput(
   };
 }
 
-/** 逐条写入；中途失败时撤掉已写的，重试不会重复。 */
-export async function writeReviewSessions(storage: Storage, inputs: readonly CreateEventInput[]): Promise<void> {
-  const written: string[] = [];
-  try {
-    for (const input of inputs) written.push(String((await createEvent(storage, input))['id']));
-  } catch (cause: unknown) {
-    for (const id of written) await deleteEvent(storage, id).catch(() => undefined);
-    throw cause;
-  }
+/** 这场考试自动排好、没动过也没开始的复习：手动安排时替换掉它们。 */
+export function replaceableReviews(todos: readonly EventRow[], examId: string | undefined, now: number): EventRow[] {
+  return todos.filter((row) => reviewRefOf(row.id)?.examId === examId && isMovableReview(row, now));
+}
+
+/** 整批写入，任一条不过时一条都不写；写好后再删掉被替换的。 */
+export async function writeReviewSessions(
+  storage: Storage,
+  inputs: ReadonlyArray<CreateEventInput & { id?: string }>,
+  replaced: readonly string[] = [],
+): Promise<void> {
+  await createEvents(storage, inputs);
+  if (replaced.length > 0) await deleteEvents(storage, replaced);
 }

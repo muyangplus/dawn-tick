@@ -30,5 +30,9 @@ export const reviewPlanCopy = {
   writing: '正在写入复习安排…',
   written: (count: number) => `已添加 ${count} 条复习日程`,
   writeFailed: (reason: string) => fail('写入复习安排', reason, '请重试'),
+  replaceAuto: (count: number) => `已自动安排 ${count} 次，写入后替换`,
+  removeAuto: '全部删除',
+  removedAuto: (count: number) => `已删除 ${count} 次自动安排的复习`,
+  removeFailed: (reason: string) => fail('删除复习安排', reason, '请重试'),
   eventTitle: (exam: string) => `复习：${exam}`,
 } as const;

@@ -58,12 +58,30 @@ When creating an item, type a sentence in Chinese and click 「填入」 (Fill i
 
 ## Exam revision
 
+### Automatic planning
+
+From 14 days before an exam, opening DawnTick plans revision in your free time. Choose what happens next in 「设置 → 时间与日程 → 自动安排复习」 (Settings → Time and agenda → Plan revision automatically).
+
+| Mode | Behavior |
+|---|---|
+| 排好后问我 (Ask me, default) | The timetable and agenda pages show a prompt; click 「加入日程」 (Add) to save the slots. 「稍后」 (Later) hides it for now; 「不用」 (No thanks) stops prompting for that exam |
+| 直接写进日程 (Add directly) | Slots are saved at once and can be undone within 8 seconds |
+| 关闭 (Off) | Nothing is planned, and existing slots are not adjusted |
+
+- Only dated exams in the current semester that are not marked done are considered. Nothing is planned and no notification is sent while the app is closed.
+- Up to 6 slots of 90 minutes per exam, evenings first, and at most 2 slots a day across all exams. There is no prompt if you have no free time before the exam.
+- Each exam is planned once. Slots you undo, delete or edit are not planned again, and exams you planned by hand are skipped.
+- Slots you have not edited and that have not started follow changes: they move to the nearest free time if they overlap a new plan, move before the exam if it is brought forward, spread out again if it is postponed, and are deleted with the exam. Once you edit one slot, the others are no longer spread out again when the exam is postponed.
+- When editing an exam, 「安排复习」 (Plan revision) can delete all automatic slots at once or replace them with slots you plan by hand.
+
+### Manual planning
+
 When editing an exam, click 「安排复习」 (Plan revision) to generate revision slots from your free time before the exam. You can add or remove slots and change their date and time. They become events once confirmed.
 
 - The default is one 90-minute slot a day, in the evening, up to 6 slots.
 - Slots fall between 8:00 and 22:00 and avoid classes, labs, exams and events with start and end times. If there is not enough free time, a message says how many slots are missing.
 - Overlapping with existing plans only shows a warning; the slots can still be saved.
-- The resulting events appear on the timetable, are linked to the exam's course and have no reminders. They do not adjust if the exam is moved.
+- The resulting events appear on the timetable, are linked to the exam's course and have no reminders. Slots planned by hand do not adjust if the exam is moved.
 
 ## Timeline and lists
 

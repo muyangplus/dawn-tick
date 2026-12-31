@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import {
   addDays,
+  deleteEvents,
   formatDate,
   REVIEW_COUNT_MAX,
   REVIEW_MINUTES_MAX,
@@ -25,6 +26,7 @@ import {
   busyRangesOf,
   defaultReviewOptions,
   generateSessions,
+  replaceableReviews,
   reviewEventInput,
   sessionProblem,
   writeReviewSessions,
@@ -88,7 +90,11 @@ export function ReviewPlanDialog({
   onCreated,
 }: ReviewPlanDialogProps) {
   const today = formatDate(Date.now(), data.timeZone);
-  const busyRanges = useMemo(() => busyRangesOf(data), [data]);
+  const replaced = useMemo(() => replaceableReviews(data.todos, exam.id, Date.now()), [data, exam.id]);
+  const busyRanges = useMemo(
+    () => busyRangesOf({ ...data, todos: data.todos.filter((row) => !replaced.includes(row)) }),
+    [data, replaced],
+  );
   const [options, setOptions] = useState<ReviewOptions>(() => defaultReviewOptions(today, exam.date));
   const [sessions, setSessions] = useState<ReviewSession[]>([]);
   /** 上次生成时空档不够：生成的次数与所选次数 */
@@ -121,7 +127,7 @@ export function ReviewPlanDialog({
     await run(copy.writing, async () => {
       try {
         const context = { userId, semesterId, timeZone: data.timeZone };
-        await writeReviewSessions(storage, sessions.map((session) => reviewEventInput(session, exam, context)));
+        await writeReviewSessions(storage, sessions.map((session) => reviewEventInput(session, exam, context)), replaced.map((row) => row.id));
         logInfo('todo', '已写入复习安排', { count: sessions.length });
         toast.success(copy.written(sessions.length));
         onCreated();
@@ -133,6 +139,21 @@ export function ReviewPlanDialog({
     });
   }
 
+  async function removeAuto(): Promise<void> {
+    await run(copy.writing, async () => {
+      try {
+        await deleteEvents(storage, replaced.map((row) => row.id));
+        logInfo('todo', '已删除自动安排的复习', { count: replaced.length });
+        toast.success(copy.removedAuto(replaced.length));
+        onCreated();
+        onOpenChange(false);
+      } catch (cause: unknown) {
+        logWarn('todo', '删除自动安排的复习失败', { error: errorMessage(cause) });
+        setError(copy.removeFailed(errorMessage(cause)));
+      }
+    });
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -140,6 +161,14 @@ export function ReviewPlanDialog({
         description={copy.dialogDescription(exam.title, exam.date)}
         data-role="review-plan-dialog"
       >
+        {replaced.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" data-role="review-plan-auto">
+            <span className="text-sm text-muted">{copy.replaceAuto(replaced.length)}</span>
+            <Button size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={() => void removeAuto()}>
+              {copy.removeAuto}
+            </Button>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-3">
           <NumberField
             label={copy.countLabel}

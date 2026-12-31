@@ -20,6 +20,7 @@ import { SearchDialog } from './components/search-dialog.tsx';
 import { ShortcutsDialog } from './components/shortcuts-dialog.tsx';
 import { ScanFlow } from './components/scan/scan-flow.tsx';
 import { BusyOverlay } from './components/ui/busy-overlay.tsx';
+import { AutoReviewBar } from './components/auto-review-bar.tsx';
 import { MakeupPromptBar } from './components/makeup-prompt-bar.tsx';
 import { NextSemesterBar } from './components/next-semester-bar.tsx';
 import { PageSlide } from './components/page-slide.tsx';
@@ -52,6 +53,7 @@ import { AssistantPanel, HelpView, ImportDialog, Onboarding, SettingsView, prelo
 import { useAppSession } from './app/use-app-session.ts';
 import { useCalendarFeeds } from './app/use-calendar-feeds.ts';
 import { useAppEffects } from './app/use-app-effects.ts';
+import { useAutoReview } from './app/use-auto-review.ts';
 import { useClassSessions } from './app/use-class-sessions.ts';
 import { useTrayTooltip } from './app/use-tray-tooltip.ts';
 import { useWidgetTodos } from './app/use-widget-todos.ts';
@@ -140,6 +142,13 @@ export function App() {
   useTrayTooltip(data);
   useCalendarFeeds(session.fallback || session.corrupt ? null : session.storage, data?.timeZone ?? settings.timeZone, session.refresh);
   useWidgetTodos(session.storage, !session.fallback && !session.corrupt, session.refresh);
+  const autoReview = useAutoReview({
+    storage: session.fallback || session.corrupt ? null : session.storage,
+    userId: USER_ID,
+    mode: settings.autoReview,
+    data,
+    onChanged: session.refresh,
+  });
   useMcpAccess({
     storage: session.fallback || session.corrupt || data === null ? null : session.storage,
     userId: USER_ID,
@@ -617,6 +626,7 @@ export function App() {
         {/* 切页时只藏不卸载：「稍后」要在这次运行里一直有效 */}
         <div className="flex flex-col gap-2 empty:hidden px-3 pt-3 desktop:px-4" hidden={view !== 'timetable' && view !== 'schedule'}>
           <MakeupPromptBar storage={screenStorage} data={data} onChanged={session.refresh} />
+          <AutoReviewBar review={autoReview} today={data.today} timeZone={data.timeZone} />
           <NextSemesterBar
             storage={screenStorage}
             userId={USER_ID}

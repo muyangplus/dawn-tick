@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTO_REVIEW_MODES,
   DEFAULT_SETTINGS,
   DOWNLOAD_SOURCE_CHOICES,
   EXPORT_EXCLUDED_KEYS,
@@ -108,6 +109,23 @@ test('待办排序可按优先级，存为 todo_sort；不认识的值按默认�
   await assert.rejects(writeSettings(storage, { todoSort: 'title' as never }));
   await storage.writeMeta('todo_sort', 'title');
   assert.equal((await readSettings(storage)).todoSort, 'start');
+});
+
+test('自动安排复习默认先问，三种都可保存并读回，随备份导出；不认识的值按默认读', async () => {
+  assert.deepEqual([...AUTO_REVIEW_MODES], ['ask', 'write', 'off']);
+  assert.ok(SETTING_META_KEYS.includes('auto_review'));
+  assert.ok(!EXPORT_EXCLUDED_KEYS.includes('auto_review'));
+  const storage = createStorage();
+  assert.equal((await readSettings(storage)).autoReview, 'ask');
+  assert.equal(await storage.readMeta('auto_review'), undefined, '读取默认值不写库');
+  for (const mode of [...AUTO_REVIEW_MODES].reverse()) {
+    assert.equal((await writeSettings(storage, { autoReview: mode })).autoReview, mode);
+    assert.equal(await storage.readMeta('auto_review'), mode);
+    assert.equal((await readSettings(storage)).autoReview, mode);
+  }
+  await assert.rejects(writeSettings(storage, { autoReview: 'always' as never }), /自动安排复习/);
+  await storage.writeMeta('auto_review', 'always');
+  assert.equal((await readSettings(storage)).autoReview, 'ask');
 });
 
 test('日志模式默认跟随存储位置，可手动开或关', async () => {

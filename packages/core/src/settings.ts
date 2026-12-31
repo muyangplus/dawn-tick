@@ -43,6 +43,10 @@ export const WIDGET_TODO_EXAMS_LABEL: Record<WidgetTodoExams, string> = {
   hidden: '不显示',
 };
 
+/** 考试临近时排复习：ask 排好后等确认，write 直接写进日程，off 不排。 */
+export type AutoReviewMode = 'ask' | 'write' | 'off';
+export const AUTO_REVIEW_MODES: readonly AutoReviewMode[] = ['ask', 'write', 'off'];
+
 /** 日志级别；dev 渠道默认 trace，其余默认 info。 */
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 export const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug', 'trace'];
@@ -167,6 +171,8 @@ export interface AppSettings {
   githubMirror: string;
   /** 待办排序：按开始时间 / 按类型 */
   todoSort: TodoSort;
+  /** 考试临近时自动排复习 */
+  autoReview: AutoReviewMode;
   /** 开发者特性：默认关闭；打开后按开发版特性运行（更新渠道不受影响） */
   devFeatures: boolean;
   /** 应用诊断日志：是否写 dawn-tick.log */
@@ -248,6 +254,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   downloadSource: 'auto',
   githubMirror: GITHUB_MIRROR_AUTO,
   todoSort: 'start',
+  autoReview: 'ask',
   devFeatures: false,
   logEnabled: true,
   logLevel: 'info',
@@ -424,6 +431,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
     check: checkGithubMirrorSetting,
   },
   todoSort: oneOf('todo_sort', TODO_SORTS, '待办排序'),
+  autoReview: oneOf('auto_review', AUTO_REVIEW_MODES, '自动安排复习'),
   devFeatures: flag('dev_features'),
   logEnabled: flag('log_enabled'),
   logLevel: oneOf('log_level', LOG_LEVELS, '日志级别'),

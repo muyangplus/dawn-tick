@@ -11,6 +11,7 @@ import {
   isRepeating,
   rowAfterRuleChange,
 } from '../event-repeats.ts';
+import { isMovableReview, reviewRefOf } from '../auto-review.ts';
 import { isStepRow } from '../event-steps.ts';
 import { weekOfDate } from '../time.ts';
 import { clearWeek, hasWeek, setWeek } from '../weeks.ts';
@@ -23,6 +24,8 @@ import {
   removeMany,
   removeEventsDeep,
   withDescendants,
+  writeMany,
+  type Context,
   type Row,
   type WriteOptions,
 } from './base.ts';
@@ -73,7 +76,26 @@ export async function createEvent(
   options: WriteOptions = {},
 ): Promise<Row> {
   const ctx = context(storage, options);
-  return insert(ctx, 'events', {
+  return insert(ctx, 'events', newEventRow(ctx, input));
+}
+
+/** 一次写入多条事件：整批校验，任一条不过时一条都不写。 */
+export async function createEvents(
+  storage: Storage,
+  inputs: ReadonlyArray<CreateEventInput & { id?: string }>,
+  options: WriteOptions = {},
+): Promise<Row[]> {
+  const ctx = context(storage, options);
+  const rows = inputs.map((input) => {
+    const row = newEventRow(ctx, input);
+    return input.id === undefined ? row : { ...row, id: input.id };
+  });
+  await writeMany(ctx, 'events', rows);
+  return rows;
+}
+
+function newEventRow(ctx: Context, input: CreateEventInput): Row {
+  return {
     id: ctx.id(),
     user_id: input.userId,
     semester_id: input.semesterId ?? null,
@@ -118,7 +140,7 @@ export async function createEvent(
     deleted_at: null,
     rev: 0,
     dirty: 1,
-  });
+  };
 }
 
 /** 改了其中任一项，按日期重复的完成与跳过要重新换算 */
@@ -352,12 +374,21 @@ export async function deleteEvent(storage: Storage, id: string, options: WriteOp
   await deleteEvents(storage, [id], options);
 }
 
-/** 一次删除多条事件，规则同 `deleteEvent`。 */
+/** 一次删除多条事件，规则同 `deleteEvent`。删除考试时，自动排好、没改过也没开始的复习一起删。 */
 export async function deleteEvents(storage: Storage, ids: readonly string[], options: WriteOptions = {}): Promise<void> {
   const ctx = context(storage, options);
   const wanted = new Set(ids);
   const events = await storage.collection<Row>('events').getAll();
-  await removeEventsDeep(ctx, withDescendants(events, (row) => wanted.has(String(row['id']))));
+  const now = ctx.now();
+  await removeEventsDeep(
+    ctx,
+    withDescendants(events, (row) => {
+      const id = String(row['id']);
+      if (wanted.has(id)) return true;
+      const review = reviewRefOf(id);
+      return review !== null && wanted.has(review.examId) && isMovableReview(row as unknown as EventRow, now);
+    }),
+  );
 }
 
 export interface SetReminderInput {

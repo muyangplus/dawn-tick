@@ -10,4 +10,7 @@ export const timeCopy = {
   todoSort: { start: '按开始时间', type: '按类型', priority: '按优先级' },
   todoSortTypeOption: '按类型（作业 → 考试 → 实验 → 日程）',
   todoSortPriorityOption: '按优先级（高 → 中 → 低 → 未标）',
+  autoReviewLabel: '自动安排复习',
+  autoReview: { ask: '排好后问我', write: '直接写进日程', off: '关闭' },
+  autoReviewHelp: '考前 14 天起，打开晓刻时按空档排好。',
 } as const;
