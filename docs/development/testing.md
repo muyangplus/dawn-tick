@@ -53,11 +53,18 @@ powershell -File tools/verify/verify-all.ps1
 
 ## 界面冒烟
 
-`pnpm ui:smoke` 在 jsdom 中渲染应用，按顺序检查引导、课表、日程、设置、导入和悬浮窗等流程。
+`pnpm ui:smoke` 在 jsdom 中渲染应用，检查引导、课表、日程、设置、导入和悬浮窗等流程。
 
-- 入口是 `apps/web/smoke/entry.tsx`，按功能拆分的检查放在同目录的其他文件，由入口依次调用。种子数据与环境模拟在 `apps/web/smoke/kit.tsx`。
+```bash
+pnpm ui:smoke                      # 全部用例
+pnpm ui:smoke lan-sync onboarding  # 只跑指定用例
+```
+
+- 每个用例在独立的进程里运行，从空库开始，不依赖其他用例。用例并行运行，结果按用例表的顺序输出。
+- 用例登记在 `apps/web/smoke/entry.tsx`，名字与同目录的文件名一致。`session.tsx` 写入种子数据并打开应用，种子数据与环境模拟在 `kit.tsx`。
+- 新增用例：在 `apps/web/smoke` 新建文件，导出检查函数，再登记到 `entry.tsx`。
 - 时区固定为 `Asia/Shanghai`，时钟也固定，结果不随运行时间变化。
-- 检查数量不能少于 `apps/web/smoke/baseline.json` 的 `minChecks`。新增检查后同步提高它。
+- 检查数量不能少于 `apps/web/smoke/baseline.json` 的 `minChecks`。新增检查后同步提高它。只跑指定用例时不核对。
 - 出现未处理的异步错误或控制台错误时，同样计为失败。
 
 ## 单独运行

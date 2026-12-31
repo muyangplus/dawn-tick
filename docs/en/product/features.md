@@ -11,7 +11,7 @@ Lists the feature documents and the differences between platforms and channels. 
 | [Timetable](timetable.md) | Semesters and periods, week and day views, rescheduling and cancellations, holidays, overlaid timetables, free time |
 | [Agenda](schedule.md) | Homework, exams, labs and events, batch actions, month view, subscribed calendars, system calendar |
 | [Import](import.md) | Sources and recognition rules for timetables and exam schedules, sharing from other apps |
-| [AI](assistant.md) | Recognizing timetables and exams, creating agenda items, the assistant, external services (MCP) |
+| [AI](assistant.md) | Recognizing timetables and exams, creating agenda items, the assistant, external services (MCP), access from other AI apps |
 | [Reminders](reminders.md) | Advance reminders, nightly preview, silencing and progress during class, Do Not Disturb, system permissions |
 | [App and interface](app.md) | Search, shortcuts, floating window, widgets, appearance, data, updates |
 
@@ -37,6 +37,7 @@ Features not listed here are available on all three platforms. In code, the chec
 | Encrypted storage of passwords and keys | Yes | Yes | — |
 | In-app updates | Yes | Yes | Notification only |
 | Local MCP programs | Yes | — | — |
+| Access from other AI apps | Yes | Yes, in the foreground | — |
 
 ## Channel differences
 
@@ -44,7 +45,8 @@ Features not listed here are available on all three platforms. In code, the chec
 |---|---|
 | Log export | dev, beta |
 | AI | dev, beta, release |
-| External services (MCP) | dev |
+| External services (MCP) | dev, beta |
+| Access from other AI apps | dev, beta |
 
 - The differences are registered in `FEATURES` in `apps/web/src/channel.ts`.
 - In the dev channel, the log entry appears only after 「开发者特性」 (Developer features) is turned on.

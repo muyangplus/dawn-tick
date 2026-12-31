@@ -49,6 +49,8 @@
 | Android | @capacitor/core | 8.5.3 | MIT |
 | Android | @capacitor/filesystem | 8.1.5 | MIT |
 | Android | @capacitor/local-notifications | 8.3.1 | MIT |
+| Windows | getrandom | 0.2.17 | MIT OR Apache-2.0 |
+| Windows | hmac | 0.12.1 | MIT OR Apache-2.0 |
 | Windows | serde | 1.0.229 | MIT OR Apache-2.0 |
 | Windows | serde_json | 1.0.151 | MIT OR Apache-2.0 |
 | Windows | sha2 | 0.10.9 | MIT OR Apache-2.0 |
@@ -1527,6 +1529,14 @@ licences; see files named LICENSE.*.txt for details.
 该包未随附许可证全文，许可证类型以上表声明为准。
 
 #### @tauri-apps/plugin-sql 2.5.0（Web）
+
+该包未随附许可证全文，许可证类型以上表声明为准。
+
+#### getrandom 0.2.17（Windows）
+
+该包未随附许可证全文，许可证类型以上表声明为准。
+
+#### hmac 0.12.1（Windows）
 
 该包未随附许可证全文，许可证类型以上表声明为准。
 

@@ -26,6 +26,17 @@ pub(crate) mod common {
     }
 }
 
+/// 学校适配信息的提交。
+pub(crate) mod adapt {
+    use super::Display;
+
+    pub const TOO_LARGE: &str = "内容超过上限";
+
+    pub fn send_failed(error: impl Display) -> String {
+        format!("发送失败：{error}")
+    }
+}
+
 /// 启动期的系统错误弹窗。
 pub(crate) mod startup {
     use super::Display;
@@ -495,6 +506,25 @@ pub(crate) mod lan_http {
 
     pub fn send_failed(error: impl Display) -> String {
         format!("发送局域网请求失败：{error}")
+    }
+}
+
+/// 外部 AI 访问：开启失败的原因，以及交给外部软件的错误说明。
+pub(crate) mod mcp_access {
+    use super::Display;
+
+    pub const TOKEN_TOO_SHORT: &str = "访问令牌不正确，请更换令牌后重试";
+    pub const NOT_RUNNING: &str = "外部 AI 访问没有开启";
+    pub const BAD_TOKEN: &str = "访问令牌不正确";
+    pub const HANDLER_TIMEOUT: &str = "晓刻没有及时处理请求，请打开晓刻窗口后重试";
+    pub const RELAY_BAD_TOKEN: &str = "访问令牌已失效，请在晓刻的「设置 → AI」重新复制配置";
+
+    pub fn relay_status(status: u16) -> String {
+        format!("晓刻没有接受请求（HTTP {status}）")
+    }
+
+    pub fn relay_unreachable(error: impl Display) -> String {
+        format!("连不上晓刻，请先打开晓刻，并在「设置 → AI」开启外部 AI 访问：{error}")
     }
 }
 

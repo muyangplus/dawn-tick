@@ -8,3 +8,6 @@ export * from './page-tables.ts';
 export * from './exams.ts';
 export * from './school-list.ts';
 export * from './ics-feed.ts';
+export * from './adapt-text.ts';
+export * from './adapt-page.ts';
+export * from './adapt-pack.ts';

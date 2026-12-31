@@ -14,6 +14,7 @@ export * from './event-dates.ts';
 export * from './event-repeats.ts';
 export * from './event-steps.ts';
 export * from './review-plan.ts';
+export * from './auto-review.ts';
 export * from './repository.ts';
 export * from './mutations.ts';
 export * from './settings.ts';

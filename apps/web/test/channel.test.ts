@@ -13,14 +13,19 @@ test('诊断入口在正式版隐藏', () => {
   assert.equal(featureVisible('diagnostics', 'release'), false);
 });
 
-test('功能表含诊断、AI 与外部服务三项', () => {
-  assert.deepEqual(Object.keys(FEATURES), ['diagnostics', 'ai', 'mcp']);
+test('功能表含诊断、AI、外部服务与外部 AI 访问四项', () => {
+  assert.deepEqual(Object.keys(FEATURES), ['diagnostics', 'ai', 'mcp', 'mcpAccess']);
 });
 
-test('外部服务（MCP）只在 dev 渠道可见', () => {
+test('外部服务（MCP）在正式版隐藏', () => {
   assert.equal(featureVisible('mcp', 'dev'), true);
-  assert.equal(featureVisible('mcp', 'beta'), false);
+  assert.equal(featureVisible('mcp', 'beta'), true);
   assert.equal(featureVisible('mcp', 'release'), false);
+});
+
+test('外部 AI 访问在正式版隐藏', () => {
+  assert.deepEqual([...FEATURES.mcpAccess], ['dev', 'beta']);
+  assert.equal(featureVisible('mcpAccess', 'release'), false);
 });
 
 test('AI 在三个渠道都可见', () => {

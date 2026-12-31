@@ -1,5 +1,6 @@
 import { MAX_PERIODS } from '../timetable.ts';
 import { splitCourseCell, cellWarning } from './course-cell.ts';
+import { PLACEHOLDER_SOURCE } from './adapt-text.ts';
 import { normalizeImportText } from './weeks-text.ts';
 
 export interface ParsedSlot {
@@ -97,6 +98,9 @@ interface PeriodLabel {
   timeSlot: ParsedTimeSlot | null;
 }
 
+/** 适配包里的编号（如「教师1」）：里面的数字不是节次，也不是房间号。 */
+const PLACEHOLDER = new RegExp(PLACEHOLDER_SOURCE, 'g');
+
 const CHINESE_DIGITS = '一二三四五六七八九';
 
 /** 「十一」→ 11；「一二」是连写的两节，返回 "1,2"。 */
@@ -130,7 +134,7 @@ export function periodsBeforeMark(text: string): { periodStart: number; periodEn
 
 /** 解析左侧节次标签，支持「第1节」「第一节」「1」「1-2」「1-2节(08:00-09:40)」以及分行写的起止时间。 */
 export function parsePeriodLabel(text: string): PeriodLabel | null {
-  const source = normalizeImportText(text);
+  const source = normalizeImportText(text).replace(PLACEHOLDER, ' ');
   const clocks = [...source.matchAll(/(\d{1,2}):(\d{2})(?::\d{2})?/g)].map(
     (match) => `${(match[1] as string).padStart(2, '0')}:${match[2] as string}`,
   );
@@ -161,10 +165,27 @@ function splitCellLines(cell: string): string[] {
 }
 
 export function looksLikeRoom(text: string): boolean {
+  if (/^教师\d{1,3}$/.test(text)) return false;
   if (/楼|教室|教|室|号|馆|场|区|栋/.test(text)) return true;
   if (/[A-Za-z]{1,4}-?\d{2,4}/.test(text)) return true;
   // 校园或楼名 + 房间号，如「石C6-403」「石7-201」「A区-302」
   return /[\u4e00-\u9fa5][A-Za-z]{0,2}\d{1,2}[-_]\d{2,4}/.test(text);
+}
+
+/** 地点的几档写法，越靠前越明确；「计科-2101」这类班级也符合最后一档，只在没有更明确的地点时采用。 */
+const ROOM_RULES: ReadonlyArray<(text: string) => boolean> = [
+  looksLikeRoom,
+  (text) => /机房|中心|(?:厅|基地|工坊)$/.test(text),
+  (text) => /(?:[\u4e00-\u9fa5][A-Za-z]{0,2}[-_]\d{2,4}|^\d{1,2}[-_]\d{3,4})[A-Za-z]?$/.test(normalizeImportText(text)),
+];
+
+/** 从课程格的其余文本里选出地点，认不出时返回 null。 */
+export function pickRoom(details: readonly string[]): string | null {
+  for (const rule of ROOM_RULES) {
+    const room = details.find((line) => rule(line));
+    if (room !== undefined) return room;
+  }
+  return null;
 }
 
 /** 解析「星期 × 节次」二维矩阵，单元格内可含课程名、教师、地点与周次文本。 */
@@ -222,10 +243,13 @@ export function parseTimetableMatrix(
         const written = parts.length > 1 ? periodsBeforeMark(part.weeksText ?? '') : null;
         const own = written !== null && (written.periodEnd < period.periodStart || written.periodStart > period.periodEnd) ? written : period;
         const others = part.details.filter((line) => !/^\d+(\.\d+)?$/.test(line));
-        const room = others.find((line) => looksLikeRoom(line)) ?? null;
+        const room = pickRoom(others);
         const teacher = others.find((line) => line !== room) ?? null;
         const unread = cellWarning(part);
         if (unread !== null) warnings.push(unread);
+        // 有地点时，多出来的文本多半是班级、第二位教师等，不提示
+        const unused = room === null ? part.details.filter((line) => line !== teacher && !/^\d{1,2}(\.\d+)?$/.test(line)) : [];
+        if (unused.length > 0) warnings.push(`${part.name} 的「${unused.join('、')}」未导入，请核对地点`);
         slots.push({
           dayOfWeek,
           periodStart: own.periodStart,

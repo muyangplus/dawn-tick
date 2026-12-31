@@ -174,6 +174,12 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
+      # 总密钥只给这一步，后面只拿到这个版本的密钥
+      - name: 准备来源验证
+        if: env.DT_CHANNEL != 'dev'
+        env:
+          GIVE_KEY: ${{ secrets.GIVE_KEY }}
+        run: node tools/release/give-key.mjs --version=${{ needs.plan.outputs.appVersion }} --platform=windows
       - name: 打包
         shell: bash
         run: |
@@ -236,6 +242,12 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.key"
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.key" >> "$GITHUB_ENV"
           fi
+      # 总密钥只给这一步，后面只拿到这个版本的密钥
+      - name: 准备来源验证
+        if: env.DT_CHANNEL != 'dev'
+        env:
+          GIVE_KEY: ${{ secrets.GIVE_KEY }}
+        run: node tools/release/give-key.mjs --version=${{ needs.plan.outputs.appVersion }} --platform=android
       - name: 打包
         working-directory: apps/mobile/android
         env:

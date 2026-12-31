@@ -11,6 +11,7 @@ import {
   presetToTimeSlots,
   replaceTimeSlots,
   type SchoolEntry,
+  type SchoolSystem,
   type Storage,
 } from '@dawn-tick/core';
 import type { School } from '@dawn-tick/core/schools';
@@ -267,6 +268,16 @@ export async function applySchoolTimetable(
       ? schoolCopy.appliedMessageExclusive(school.name, chosen.periods.length)
       : schoolCopy.appliedMessageFallback,
   };
+}
+
+/** 预设索引里带教务入口的学校；系统不认识时按「其他」处理。 */
+export function presetSchoolEntries(index: PresetIndex): SchoolEntry[] {
+  return index.schools.flatMap((entry): SchoolEntry[] => {
+    const url = textOf(entry['entryUrl']);
+    if (url === null || !/^https?:\/\//i.test(url) || isGenericEntry(entry)) return [];
+    const system = index.systems.find((item) => item.id === entry.system)?.id ?? 'other';
+    return [{ id: entry.id, name: entry.name, system: system as SchoolSystem, url, source: 'builtin' }];
+  });
 }
 
 // —— 内置/已保存教务条目 ↔ 目录学校的入口匹配 ——

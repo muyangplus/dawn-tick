@@ -24,6 +24,8 @@ Android 实现在 `apps/mobile/android/app/src/main/java/com/dawntick/app/`：
 | [ShareTarget](#12-sharetarget) | `share/ShareTargetPlugin.kt` | Intent 解析在 `ShareIntent.kt` |
 | [SystemCalendar](#13-systemcalendar) | `calendar/SystemCalendarPlugin.kt` | 日历读写在 `LocalCalendar.kt` |
 | [ClassSession](#14-classsession) | `session/ClassSessionPlugin.kt` | 勿扰、闹钟与通知在同一个包 |
+| [AdaptUpload](#15-adaptupload) | `adapt/AdaptUploadPlugin.kt` | 学校适配信息的提交 |
+| [McpAccess](#16-mcpaccess) | `lan/McpAccessPlugin.kt` | 监听与 LanSync 共用 `lan/LanSyncServer.kt` |
 
 ## 维护规则
 
@@ -344,7 +346,46 @@ AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 
 - 用户在上课中途关掉勿扰后，同一次课不再打开；划掉进度通知后，内容没变就不再弹出。
 - 开机、应用更新和修改系统时间后由 `ClassSessionReceiver` 重算。
 
-## 15. 修改契约
+## 15. AdaptUpload
+
+学校适配信息的提交，格式与接口见[适配信息约定](../../../docs/design/adapt.contract.md)。CapacitorHttp 会改写请求正文，来源验证按原始字节计算，所以由原生侧发送。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `AdaptUpload` |
+| TS 接口 | `AdaptUploadPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `adapt/AdaptUploadPlugin.kt`（验证值在 `adapt/AdaptOrigin.kt`） |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `submit` | `body: string`、`now: number` | `status: number`、`body: string` | 向固定地址 POST；`now` 是刚取到的服务器时间（秒）。HTTP 错误码照常返回，连接失败时 reject |
+
+正文不写日志。安装包里没有密钥时不附验证，照常提交。
+
+## 16. McpAccess
+
+外部 AI 访问的监听。令牌在原生侧核对，协议、可用操作与写入确认都在界面层，见 [AI 与助手](../../../docs/design/ai.md#外部-ai-访问)。
+
+| 项 | 内容 |
+|---|---|
+| 插件名 | `McpAccess` |
+| TS 接口 | `McpAccessPlugin`（`apps/web/src/lib/plugins.ts`） |
+| Android 实现 | `lan/McpAccessPlugin.kt` |
+
+| 方法 | 参数 | 返回字段 | 说明 |
+|---|---|---|---|
+| `start` | `port: number`、`token: string` | `port: number`、`lanHost?: string` | 停掉旧监听后重新开始；没有局域网地址时不带 `lanHost`。令牌至少 32 个字符 |
+| `stop` | 无 | 无（resolve 空） | 可重复调用 |
+| `poll` | 无 | `id?`、`body?`、`headers?` | 取一条请求；没有时为空对象。`headers` 只含 `mcp-` 开头的请求头，键为小写 |
+| `respond` | `id: number`、`status: number`、`body: string` | 无（resolve 空） | 请求已超过 28 秒时 reject |
+
+| 事件 | 字段 | 说明 |
+|---|---|---|
+| `request` | 无 | 有新请求，收到后调用 `poll` 直到取空 |
+
+只接受 `POST /mcp`。令牌不对时直接答 401，不进队列。令牌不写日志。
+
+## 17. 修改契约
 
 1. 按[常见改动](../../../docs/development/recipes.md#新增-android-插件方法)修改界面层与原生实现。
 2. 更新本文件对应的表格。

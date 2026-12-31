@@ -45,6 +45,8 @@ export const RUNTIME_CREDITS: readonly RuntimeCredit[] = [
   { component: 'Android', name: '@capacitor/core', version: '8.5.3', license: 'MIT' },
   { component: 'Android', name: '@capacitor/filesystem', version: '8.1.5', license: 'MIT' },
   { component: 'Android', name: '@capacitor/local-notifications', version: '8.3.1', license: 'MIT' },
+  { component: 'Windows', name: 'getrandom', version: '0.2.17', license: 'MIT OR Apache-2.0' },
+  { component: 'Windows', name: 'hmac', version: '0.12.1', license: 'MIT OR Apache-2.0' },
   { component: 'Windows', name: 'serde', version: '1.0.229', license: 'MIT OR Apache-2.0' },
   { component: 'Windows', name: 'serde_json', version: '1.0.151', license: 'MIT OR Apache-2.0' },
   { component: 'Windows', name: 'sha2', version: '0.10.9', license: 'MIT OR Apache-2.0' },

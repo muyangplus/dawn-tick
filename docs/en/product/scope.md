@@ -6,19 +6,24 @@ Records the product's boundaries, counting rules, settled decisions and terminol
 
 ## Positioning
 
-DawnTick is a local-first timetable and reminder app. Data is stored on the user's devices, with no server and no accounts. Web, Windows and Android share the same interface and business code.
+DawnTick is a local-first timetable and reminder app. Data is stored on the user's devices, with no accounts and no server that stores user data. Web, Windows and Android share the same interface and business code.
 
 ## Not planned, or not for now
 
 | Direction | Reason |
 |---|---|
-| Server, account sign-in, real-time push | No server is planned |
+| Server, account sign-in, real-time push | No server is planned. The website only offers downloads and accepts school adaptation data that users choose to upload |
 | Incremental sync, field-level conflict resolution | Conflicts with syncing whole packages |
 | iOS | Return on effort not established |
 | Windows 11 widgets board | Requires WinRT and MSIX |
 | Keeping LAN sync running in the background | To be decided after the existing features are verified on real devices |
 | Class-wide shared timetables, grade management, paid features | Outside the product's positioning. [Comparing free time](timetable.md#comparing-free-time) and [overlaying](timetable.md#overlaying-another-timetable) through share files are exceptions |
 | PWA and Service Worker | Not currently scheduled |
+| Fetching timetables from academic systems online | Requires storing sign-in credentials. Users can sign in themselves in the academic system window and import from there; see [Import](import.md#sources) |
+| Browser extension | Web page content can be pasted to import |
+| Share links | Requires deploying a separate public web page. Share files are used instead |
+| Location reminders | Requires background location permission and uses a lot of battery |
+| Backup passphrase recovery | The passphrase is not stored, and offering recovery would weaken the encryption |
 | Global undo and action history | Replaced by confirmation and snapshot restore; only courses, schedules and items that were just deleted can be undone from the message |
 | Full keyboard equivalent of drag-to-reschedule | 「调课」 (Reschedule) in the course details does the same thing |
 | Separate signing of installers | Installers are verified against the SHA-256 in the update manifest, and a manifest fetched through a mirror also has its signature checked; see [Distribution and updates](../../release/distribution.md) (in Chinese) |
@@ -44,7 +49,7 @@ DawnTick is a local-first timetable and reminder app. Data is stored on the user
 
 - AI is used only inside the app; no interface is exposed to the outside.
 - Every write is previewed before it is carried out.
-- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again. This is available only in the dev channel for now.
+- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again. This is available in the dev and beta channels for now.
 - Passwords and keys, clearing the database, installing updates and pairing new devices are not available to the assistant.
 
 ### Interface

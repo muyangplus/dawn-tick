@@ -4,12 +4,12 @@
 
 | 文件 | 版本 | 说明 |
 |---|---|---|
-| `week-light.png`、`week-dark.png` | 0.13.1 正式版 | 电脑周课表：一周课程按节次排开，标出今天与当前时间 |
-| `agenda-light.png`、`agenda-dark.png` | 0.13.1 正式版 | 电脑当天日程：课程、日程与作业，下方是倒计时与学期概览 |
-| `phone-week-light.png`、`phone-week-dark.png` | 0.13.1 正式版 | 手机周课表：一屏看完周一到周五 |
-| `phone-agenda-light.png`、`phone-agenda-dark.png` | 0.13.1 正式版 | 手机当天日程：课程、日程与作业，可直接勾选完成 |
-| `floating-window-light.png`、`floating-window-dark.png` | 0.13.1 正式版 | Windows 悬浮窗的今日课表样式，显示正在上的课还剩多久 |
-| `beta-phone-widgets-light.png`、`beta-phone-widgets-dark.png` | 0.15.0 测试版 | Android 小组件：下一节课、考试倒计时、今日课表、待办与一周概览 |
+| `week-light.png`、`week-dark.png` | 0.16.0 正式版 | 电脑周课表：一周课程按节次排开，标出今天与当前时间 |
+| `agenda-light.png`、`agenda-dark.png` | 0.16.0 正式版 | 电脑当天日程：课程、日程与作业，下方是倒计时与学期概览 |
+| `phone-week-light.png`、`phone-week-dark.png` | 0.16.0 正式版 | 手机周课表：一屏看完周一到周五 |
+| `phone-agenda-light.png`、`phone-agenda-dark.png` | 0.16.0 正式版 | 手机当天日程：课程、日程与作业，可直接勾选完成 |
+| `floating-window-light.png`、`floating-window-dark.png` | 0.16.0 正式版 | Windows 悬浮窗的今日课表样式，显示正在上的课还剩多久 |
+| `phone-widgets-light.png`、`phone-widgets-dark.png` | 0.16.0 正式版 | Android 小组件：下一节课、考试倒计时、今日课表、待办与一周概览 |
 
 - 浅色与深色使用同一窗口、同一份数据。只在测试版提供的画面，文件名以 `beta-` 开头。
 - 电脑窗口 1280×800、手机 390×844，2 倍清晰度。悬浮窗 268×126，4 倍清晰度。小组件图为 1008×2593。

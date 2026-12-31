@@ -131,7 +131,7 @@ test('大量表格：计数取诊断值，样例行始终只保留 3 行且逐�
   assert.equal(summary.sampleRows.length, 3);
   assert.ok(summary.sampleRows.every((row) => row.length <= SAMPLE_ROW_MAX_CHARS));
   assert.ok(summary.sampleRows.every((row) => row.endsWith('…')));
-  assert.ok(summary.sampleRows[0]?.startsWith('第0行第0列'));
+  assert.ok(!summary.sampleRows[0]?.includes('单元格'));
 });
 
 test('URL 脱敏：只保留协议 + 主机，拒绝非 http(s) 与不可解析内容', () => {
@@ -179,6 +179,27 @@ test('复制文本包含版本、渠道、来源、诊断 JSON 与样例行', ()
   assert.ok(text.includes('"kbTables": 1'));
   assert.ok(text.includes('1. 节次 | 星期一 | 星期二 | 星期三'));
   assert.ok(!text.includes('token=secret'));
+});
+
+test('复制与导出的文本：样例换成编号，不带页面标题', () => {
+  const page = `<table>
+    <tr><td>示例李同学 20260001</td><td>星期一</td><td>星期二</td><td>星期三</td></tr>
+    <tr><td>第1节</td><td>高等数学<br>张老师<br>教三-201<br>1-16周</td><td></td><td></td></tr>
+  </table>`;
+  const summary = buildImportDiagnostics({
+    text: page,
+    diagnostics: { v: 2, url: 'https://jw.example.edu.cn/kb', title: '示例李同学的个人课表', tables: 1 },
+    inspection: inspectPage(page),
+    result: { shape: 'weekday-table', schedules: 1 },
+  });
+  assert.equal(summary.title, '示例李同学的个人课表', '标题只留给面板显示');
+
+  const text = renderImportDiagnosticsText(summary, META, { logLines: [] });
+  for (const secret of ['示例李同学', '20260001', '高等数学', '张老师', '教三', '201', '个人课表', '"title"']) {
+    assert.ok(!text.includes(secret), secret);
+  }
+  assert.match(summary.sampleRows[0] ?? '', /^文字1 文字2 \| 星期一 \| 星期二 \| 星期三$/);
+  assert.match(summary.sampleRows[1] ?? '', /^第1节 \| 文字3 文字4 .*1-16周$/);
 });
 
 test('导出文本可追加相关日志，复制文本不追加', () => {

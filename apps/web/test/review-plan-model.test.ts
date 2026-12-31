@@ -1,20 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  autoReviewId,
   createCourse,
   createEvent,
+  createEvents,
   createSemester,
   isStepRow,
+  manualReviewId,
+  reviewRefOf,
   weeksToMask,
-  type CreateEventInput,
   type EventRow,
   type Storage,
 } from '@dawn-tick/core';
-import { createStorage, semesterRow, timeSlotRow } from '@dawn-tick/core/testing';
+import { createStorage, semesterRow, timeSlotRow, trackWrites } from '@dawn-tick/core/testing';
 import {
   busyRangesOf,
   defaultReviewOptions,
   generateSessions,
+  replaceableReviews,
   reviewEventInput,
   sessionProblem,
   writeReviewSessions,
@@ -153,28 +157,52 @@ test('写成日程：有起止时间、上课表、沿用考试的课程', async
   assert.deepEqual(await storage.collection('reminders').getAll(), []);
 });
 
-test('写入中途失败时撤掉已写的，原有条目不动，重试后不重复', async () => {
+test('写入失败时一条都不留，原有条目不动，重试后不重复', async () => {
   const { storage, courseId, context } = await seeded();
   await createEvent(storage, { userId: 'u1', semesterId: context.semesterId, type: 'exam', title: '高数期中', subject: courseId });
-  const inputs: CreateEventInput[] = ['2026-10-13', '2026-10-14', '2026-10-15'].map((date) =>
+  const inputs = ['2026-10-13', '2026-10-14', '2026-10-15'].map((date) =>
     reviewEventInput({ ...SESSION, date }, { title: '高数期中', date: '2026-10-16', courseId }, context),
   );
-  let puts = 0;
-  const collection = storage.collection.bind(storage);
-  storage.collection = ((name: Parameters<typeof collection>[0]) => {
-    const inner = collection(name);
-    if (name !== 'events') return inner;
-    const copy = Object.create(inner) as typeof inner;
-    copy.put = async (value) => {
-      puts += 1;
-      if (puts === 3) throw new Error('磁盘已满');
-      return inner.put(value);
-    };
-    return copy;
-  }) as typeof storage.collection;
-  await assert.rejects(writeReviewSessions(storage, inputs), { message: '磁盘已满' });
+  await assert.rejects(writeReviewSessions(trackWrites(storage, ['events']).storage, inputs), { message: '写入失败' });
+  await assert.rejects(writeReviewSessions(storage, [...inputs, { ...inputs[0], type: 'nope' } as never]));
   assert.deepEqual((await liveEvents(storage)).map((row) => row.type), ['exam']);
-  await writeReviewSessions(storage, inputs);
+  const { storage: tracked, writes } = trackWrites(storage);
+  await writeReviewSessions(tracked, inputs);
+  assert.deepEqual(writes, [{ store: 'events', rows: 3 }], '整批一次写入');
   const reviews = (await liveEvents(storage)).filter((row) => row.type === 'todo');
   assert.deepEqual(reviews.map((row) => row.on_date).sort(), ['2026-10-13', '2026-10-14', '2026-10-15']);
+});
+
+const EXAM_ID = 'exam-1';
+const NOON = shanghai(13, 12);
+
+test('可替换的只有这场考试没动过、没开始的自动复习', () => {
+  const row = (id: string, overrides: Partial<EventRow> = {}) => eventRowOf({ id, start_at: shanghai(14, 19), ...overrides });
+  const todos = [
+    row(autoReviewId(EXAM_ID, 1)),
+    row(autoReviewId(EXAM_ID, 2), { updated_at: 2 }),
+    row(autoReviewId(EXAM_ID, 3), { start_at: shanghai(13, 11) }),
+    row(autoReviewId(EXAM_ID, 4), { done: 1 }),
+    row(manualReviewId(EXAM_ID, 'x')),
+    row(autoReviewId('exam-2', 1)),
+    row('plain'),
+  ];
+  assert.deepEqual(replaceableReviews(todos, EXAM_ID, NOON).map((item) => item.id), [autoReviewId(EXAM_ID, 1)]);
+  assert.deepEqual(replaceableReviews(todos, undefined, NOON), [], '没保存的考试没有可替换的');
+});
+
+test('手动安排写好后替换自动排的；写入失败时自动排的还在', async () => {
+  const { storage, context } = await seeded();
+  const exam = { id: EXAM_ID, title: '高数期中', date: '2026-10-16', courseId: null };
+  const autoIds = [autoReviewId(EXAM_ID, 1), autoReviewId(EXAM_ID, 2)];
+  await createEvents(storage, autoIds.map((id) => ({ ...reviewEventInput(SESSION, exam, context), id })), { now: () => NOON });
+  const inputs = [reviewEventInput({ ...SESSION, date: '2026-10-15' }, exam, context)];
+
+  await assert.rejects(writeReviewSessions(trackWrites(storage, ['events']).storage, inputs, autoIds));
+  assert.deepEqual((await liveEvents(storage)).map((row) => row.id).sort(), autoIds);
+
+  await writeReviewSessions(storage, inputs, autoIds);
+  const rows = await liveEvents(storage);
+  assert.deepEqual(rows.map((row) => row.on_date), ['2026-10-15']);
+  assert.deepEqual(reviewRefOf(rows[0]?.id ?? ''), { examId: EXAM_ID, auto: false }, '记为手动写入');
 });

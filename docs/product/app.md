@@ -44,11 +44,9 @@
 ## Android 小组件
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-phone-widgets-dark.png">
-  <img src="../images/beta-phone-widgets-light.png" width="300" alt="Android 小组件，取自 0.15.0 测试版">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/phone-widgets-dark.png">
+  <img src="../images/phone-widgets-light.png" width="300" alt="Android 小组件">
 </picture>
-
-图取自 0.15.0 测试版。
 
 | 尺寸 | 内容 |
 |---|---|

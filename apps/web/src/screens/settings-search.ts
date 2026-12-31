@@ -4,11 +4,12 @@ import { snapshotsCopy } from '../copy/backup-snapshots.ts';
 import { freeTimeCopy } from '../copy/free-time.ts';
 import { systemCalendarCopy } from '../copy/system-calendar.ts';
 import { calendarFeedsCopy } from '../copy/calendar-feeds.ts';
-import { supportsCalendarFeeds } from '../lib/capabilities.ts';
+import { canServeMcp, supportsCalendarFeeds } from '../lib/capabilities.ts';
 import { systemCalendarAvailable } from '../lib/system-calendar.ts';
 import { maintenanceCopy } from '../copy/backup-maintenance.ts';
 import { storageCopy } from '../copy/backup-storage.ts';
 import { transferCopy } from '../copy/backup-transfer.ts';
+import { mcpAccessCopy } from '../copy/mcp-access.ts';
 import { mcpCopy } from '../copy/mcp.ts';
 import { aboutCopy } from '../copy/settings-about.ts';
 import { aiCopy } from '../copy/settings-ai.ts';
@@ -103,7 +104,7 @@ function settingsIndex(): GroupIndex[] {
       widgetCopy.semesterCountdownLabel,
       widgetCopy.holidayCountdownLabel,
     ]),
-    page('time', [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : []), ...(supportsCalendarFeeds() ? [calendarFeedsCopy.label] : [])]),
+    page('time', [timeCopy.timeZoneLabel, timeCopy.autoTimeZone, timeCopy.todoSortLabel, timeCopy.autoReviewLabel, ...(systemCalendarAvailable() ? [systemCalendarCopy.label] : []), ...(supportsCalendarFeeds() ? [calendarFeedsCopy.label] : [])]),
     ...(featureVisible('ai')
       ? [
           page('ai', [
@@ -112,6 +113,7 @@ function settingsIndex(): GroupIndex[] {
             aiCopy.keyLabel,
             aiCopy.modelLabel,
             ...(featureVisible('mcp') ? [mcpCopy.title] : []),
+            ...(featureVisible('mcpAccess') && canServeMcp() ? [mcpAccessCopy.title] : []),
           ]),
         ]
       : []),

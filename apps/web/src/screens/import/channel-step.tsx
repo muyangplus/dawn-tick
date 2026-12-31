@@ -1,5 +1,7 @@
+import type { Storage } from '@dawn-tick/core';
 import { FileSpreadsheet, MonitorSmartphone, PencilLine, type LucideIcon } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
+import { AdaptReceipts } from './adapt-receipts.tsx';
 import { BACKUP_IMPORT_HINT, CHANNELS, type ImportChannel } from './import-flow-model.ts';
 
 const CHANNEL_ICONS: Record<ImportChannel, LucideIcon> = {
@@ -9,6 +11,7 @@ const CHANNEL_ICONS: Record<ImportChannel, LucideIcon> = {
 };
 
 export interface ChannelStepProps {
+  storage: Storage;
   onPick: (channel: ImportChannel) => void;
 }
 
@@ -16,7 +19,7 @@ export interface ChannelStepProps {
  * 第一步：三个渠道平铺，每张卡一句话说清「适用场景 / 产出」。
  * 手动添加是动作而不是步骤，点它由宿主打开课程表单。
  */
-export function ChannelStep({ onPick }: ChannelStepProps) {
+export function ChannelStep({ storage, onPick }: ChannelStepProps) {
   return (
     <section className="flex flex-col gap-2" data-role="import-channels">
       <div className="grid gap-2 tablet:grid-cols-3">
@@ -51,6 +54,7 @@ export function ChannelStep({ onPick }: ChannelStepProps) {
         })}
       </div>
       <p className="text-2xs text-muted">{BACKUP_IMPORT_HINT}</p>
+      <AdaptReceipts storage={storage} />
     </section>
   );
 }

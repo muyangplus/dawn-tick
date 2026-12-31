@@ -33,7 +33,7 @@ Describes the rules for semesters, the week and day views, rescheduling, cancell
 
 - When editing a course, the teacher, location and room can be picked from values used in any semester or typed in.
 - Cards show the course's short name, teacher, location and color. The tags 「非本周」 (Not this week), 「停课」 (Cancelled), 「已调课」 (Moved) and 「放假」 (Holiday) follow the course name.
-- Depending on the settings, classes not held this week are shown with a dashed outline.
+- Depending on the settings, classes not held this week are shown in a pale color. A time slot is no longer shown once its last teaching week has passed.
 - Schedules and items can have custom start and end times. They are then positioned by actual time rather than by period.
 - Labs appear on the timetable by week number, tagged 「实验」 (Lab), and cannot be dragged. Without a custom time, they use the period's time.
 - When copying a course, you can copy only the course information or include its schedules.

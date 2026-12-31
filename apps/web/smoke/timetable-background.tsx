@@ -26,7 +26,7 @@ type Check = (name: string, ok: boolean, detail?: string) => void;
 const DB_NAME = 'dawn-tick-smoke-timetable-background';
 const IMAGE = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const COURSE = '背景课';
-/** 只在第 1–2 周上，周视图上是半透明的非本周课 */
+/** 只在第 1、2、20 周上，周视图上是半透明的非本周课 */
 const OTHER_WEEK_COURSE = '非本周课';
 
 /** jsdom 不解码图片，也没有画布：解码与导出都换成固定结果，`readable` 为假时模拟打不开的文件。 */
@@ -65,7 +65,7 @@ export async function runTimetableBackgroundCases(check: Check): Promise<void> {
     await createSchedule(storage, { courseId: String(course['id']), dayOfWeek, periodStart: 1, periodEnd: 2, weeks });
   };
   await addLesson(COURSE, 1, Array.from({ length: 20 }, (_, index) => index + 1));
-  await addLesson(OTHER_WEEK_COURSE, 2, [1, 2]);
+  await addLesson(OTHER_WEEK_COURSE, 2, [1, 2, 20]);
   await writeSettings(storage, { viewDays: 7, showOtherWeeks: true });
 
   let readable = true;

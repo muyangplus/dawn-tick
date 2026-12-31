@@ -7,3 +7,4 @@ export * from './actions-query.ts';
 export * from './actions-timetable.ts';
 export * from './mcp.ts';
 export * from './external-tools.ts';
+export * from './mcp-server.ts';

@@ -15,7 +15,7 @@
 | `reminders` | 提醒 | `target_type`、`target_id`、`advance_minutes`、`dnd`、`snooze_minutes` |
 | `app_meta` | 键值数据 | `key`、`value` |
 
-除 `app_meta` 外，每张表都有 `id`（UUIDv7）、`created_at`、`updated_at`、`deleted_at`、`rev` 与 `dirty`。`rev` 与 `dirty` 预留给行级同步，目前没有使用它们的同步流程。
+除 `app_meta` 外，每张表都有 `id`（UUIDv7，考前复习除外）、`created_at`、`updated_at`、`deleted_at`、`rev` 与 `dirty`。`rev` 与 `dirty` 预留给行级同步，目前没有使用它们的同步流程。
 
 ### 条目类型
 
@@ -35,6 +35,7 @@
 - 日程与待办带 `repeat_freq`（`day`、`week`、`month`）时按日期重复，从 `on_date` 到 `repeat_until` 当天，最长两年，不受学期限制。每月重复跳过没有这一天的月份。
 - 按日期重复的条目只存一行：`done_dates` 记已完成的日期，`skip_dates` 记跳过的日期，均为升序、逗号分隔的 `YYYY-MM-DD`。`done` 为 1 表示每一次都已完成。跳过某一次用 `setEventSkipped`，展开日期用 `ruleDates`。
 - `priority` 取 1（高）、2（中）、3（低）或空，用于日程、待办、作业、考试与实验。
+- 考前复习的 `id` 带考试 id，格式与判断见 `packages/core/src/auto-review.ts`。已软删的行用来防止重复安排，不要清除。
 - 作业的步骤是 `parent_id` 指向该作业的 `todo` 行，只用 `title` 与 `done`。读取条目时用 `isStepRow` 排除。
 - 调课动作写入时只使用 `move` 与 `cancel`；`move` 必须有 `new_date`。
 - 假期来源的优先级为 `manual`、`from_school`、`builtin`。

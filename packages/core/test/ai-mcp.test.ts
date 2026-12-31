@@ -371,8 +371,8 @@ for (const [label, reject] of Object.entries(LEGACY_REJECTS)) {
 }
 
 const NO_FALLBACK: Record<string, [Handler, RegExp]> = {
-  '401': [() => ({ status: 401 }), /401.*令牌/],
-  '403': [(sent) => rpcFail(sent, -32000, 403), /403.*令牌/],
+  '401': [() => ({ status: 401 }), /401.*检查访问令牌.*暂不支持需要网页登录的服务/],
+  '403': [(sent) => rpcFail(sent, -32000, 403), /403.*检查访问令牌.*暂不支持需要网页登录的服务/],
   '429': [() => ({ status: 429 }), /429/],
   '500': [() => ({ status: 500 }), /500/],
   '503': [(sent) => rpcFail(sent, -32000, 503), /错误 -32000/],

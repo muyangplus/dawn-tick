@@ -13,7 +13,7 @@ pnpm install
 pnpm -C apps/web dev --host 127.0.0.1   # web dev server
 pnpm test                               # core + web + tools tests
 pnpm typecheck                          # tsc across the workspace
-pnpm ui:smoke                           # jsdom smoke test of the UI (tools/verify/smoke-ui.mjs)
+pnpm ui:smoke                           # jsdom smoke test of the UI; append case names to run only those (apps/web/smoke/entry.tsx)
 pnpm -C packages/core test              # one package
 node --test packages/core/test/weeks.test.ts   # one test file
 python tools/schema-check/validate_schema.py   # replay SQL schema + migrations on SQLite

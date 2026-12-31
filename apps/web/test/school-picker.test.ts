@@ -25,6 +25,7 @@ import {
   adapterInfo,
   loadPresetContext,
   matchingEntrySchools,
+  presetSchoolEntries,
   requestSchoolUrl,
   resolveSchoolTimetable,
   schoolSubtitle,
@@ -231,4 +232,27 @@ test('次要行是「标签 · 门类」，空标签不留下孤零零的分隔�
   const subtitle = schoolSubtitle(findByName('清华大学'));
   assert.ok(subtitle.includes('985') && subtitle.includes('综合'), subtitle);
   assert.equal(schoolSubtitle({ id: 'x', name: '无标签学校', tags: [] }), '');
+});
+
+test('预设里的教务入口：只取有网址的学校，系统不认识时按其他处理', async () => {
+  const context = await builtinContext();
+  assert.ok(context.index !== null);
+  const school = { ...context.index.schools[0], generic: undefined, default: undefined };
+  const entries = presetSchoolEntries({
+    ...context.index,
+    systems: [{ id: 'jwglxt', name: '正方教务' }],
+    schools: [
+      { ...school, id: 'a', name: '示例大学', system: 'jwglxt', entryUrl: ' https://jw.example.edu.cn/login ' },
+      { ...school, id: 'b', name: '样本学院', system: 'mystery', entryUrl: 'http://jw.sample.example.edu.cn' },
+      { ...school, id: 'c', name: '没有入口', system: 'jwglxt', entryUrl: undefined },
+      { ...school, id: 'd', name: '不是网址', system: 'jwglxt', entryUrl: 'javascript:alert(1)' },
+      { ...school, id: 'e', name: '类型不对', system: 'jwglxt', entryUrl: 1 },
+      { ...school, id: 'f', name: '通用作息', system: 'jwglxt', entryUrl: 'https://f.example.edu.cn', generic: true },
+      { ...school, id: 'g', name: '默认作息', system: 'jwglxt', entryUrl: 'https://g.example.edu.cn', default: true },
+    ],
+  } as unknown as Parameters<typeof presetSchoolEntries>[0]);
+  assert.deepEqual(entries, [
+    { id: 'a', name: '示例大学', system: 'jwglxt', url: 'https://jw.example.edu.cn/login', source: 'builtin' },
+    { id: 'b', name: '样本学院', system: 'other', url: 'http://jw.sample.example.edu.cn', source: 'builtin' },
+  ]);
 });

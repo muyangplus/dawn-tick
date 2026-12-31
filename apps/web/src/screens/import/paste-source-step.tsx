@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { PAGE_BOOKMARKLET } from '@dawn-tick/core';
 import { Upload } from 'lucide-react';
 import { Button } from '../../components/ui/button.tsx';
@@ -20,11 +21,12 @@ export interface PasteSourceStepProps {
   paste: PasteSourceApi;
   image: ImageSourceApi;
   source: PasteSource;
+  adaptEntry: ReactNode;
   onPickSource: (source: PasteSource) => void;
 }
 
 /** 渠道 ① 的取材面板：粘贴网页文本 / 选择文件 / 截图识别，共用一个表面；没有 AI 的渠道不显示截图识别。 */
-export function PasteSourceStep({ paste, image, source, onPickSource }: PasteSourceStepProps) {
+export function PasteSourceStep({ paste, image, source, adaptEntry, onPickSource }: PasteSourceStepProps) {
   const tabs: readonly { id: PasteSource; label: string }[] = [
     { id: 'page', label: importPasteCopy.tabs.page },
     { id: 'file', label: importPasteCopy.tabs.file },
@@ -56,14 +58,14 @@ export function PasteSourceStep({ paste, image, source, onPickSource }: PasteSou
         ))}
       </div>
 
-      {source === 'page' && <PagePane paste={paste} />}
+      {source === 'page' && <PagePane paste={paste} adaptEntry={adaptEntry} />}
       {source === 'file' && <FilePane paste={paste} />}
       {source === 'image' && <ImagePane source={image} />}
     </ImportSurface>
   );
 }
 
-function PagePane({ paste }: { paste: PasteSourceApi }) {
+function PagePane({ paste, adaptEntry }: { paste: PasteSourceApi; adaptEntry: ReactNode }) {
   return (
     <div className="flex flex-col gap-3" data-role="paste-source-page">
       <HelpLink entryId="import-paste-page" />
@@ -109,14 +111,14 @@ function PagePane({ paste }: { paste: PasteSourceApi }) {
           className="w-full tablet:w-auto"
           loading={paste.busy}
           disabled={paste.text.trim().length === 0}
-          onClick={paste.runPage}
+          onClick={() => void paste.runPage()}
         >
           {importPasteCopy.recognize}
         </Button>
         <Button
           variant="secondary"
           className="w-full tablet:w-auto"
-          onClick={paste.openMapping}
+          onClick={() => void paste.openMapping()}
         >
           {importPasteCopy.openMapping}
         </Button>
@@ -149,7 +151,7 @@ function PagePane({ paste }: { paste: PasteSourceApi }) {
           <InlineError>
             {fail(importPasteCopy.recognizeFailWhat, paste.pageFailure.reason, importPasteCopy.pageFailNext).text}
           </InlineError>
-          <Button size="sm" variant="secondary" className="w-full tablet:w-auto" onClick={paste.openMapping}>
+          <Button size="sm" variant="secondary" className="w-full tablet:w-auto" onClick={() => void paste.openMapping()}>
             {importPasteCopy.useMapping}
           </Button>
         </div>
@@ -157,15 +159,19 @@ function PagePane({ paste }: { paste: PasteSourceApi }) {
 
       <ManualMappingSheet
         open={paste.mappingOpen}
-        onOpenChange={(open) => (open ? paste.openMapping() : paste.closeMapping())}
+        onOpenChange={(open) => {
+          if (open) void paste.openMapping();
+          else paste.closeMapping();
+        }}
         inspection={paste.inspection}
         failure={paste.mappingFailure}
         mapHeaderRow={paste.mapHeaderRow}
         mapDayStart={paste.mapDayStart}
         mapDayCount={paste.mapDayCount}
         mapPeriodColumn={paste.mapPeriodColumn}
+        onForget={paste.mappingRemembered ? () => void paste.forgetMapping() : null}
         onReadTables={paste.readTables}
-        onApply={paste.applyMapping}
+        onApply={() => void paste.applyMapping()}
         onMapHeaderRow={paste.setMapHeaderRow}
         onMapDayStart={paste.setMapDayStart}
         onMapDayCount={paste.setMapDayCount}
@@ -178,7 +184,9 @@ function PagePane({ paste }: { paste: PasteSourceApi }) {
           defaultOpen={paste.pageFailure !== null || paste.mappingFailure !== null}
           onCopy={paste.copyDiagnostics}
           onExport={paste.exportDiagnostics}
-        />
+        >
+          {adaptEntry}
+        </ImportDiagnosticsPanel>
       )}
     </div>
   );

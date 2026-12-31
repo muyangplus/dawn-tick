@@ -8,7 +8,7 @@ import type { AiFetch, AiFetchResponse } from './client.ts';
 export const MCP_MODERN_VERSION = '2026-07-28';
 export const MCP_LEGACY_VERSION = '2025-11-25';
 /** 能按旧版握手交谈的协议版本 */
-const LEGACY_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+export const MCP_LEGACY_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 export const MCP_LIST_TIMEOUT_MS = 30_000;
 export const MCP_CALL_TIMEOUT_MS = 60_000;
@@ -377,7 +377,7 @@ function createClient(wire: McpWire, info: McpClientInfo): McpClient {
       { legacy: '', signal },
     );
     const version = isRecord(result) ? result['protocolVersion'] : undefined;
-    if (typeof version !== 'string' || !LEGACY_VERSIONS.includes(version)) throw new McpError('外部服务的 MCP 版本不受支持');
+    if (typeof version !== 'string' || !MCP_LEGACY_VERSIONS.includes(version)) throw new McpError('外部服务的 MCP 版本不受支持');
     await wire.notify('notifications/initialized', { legacy: version, signal });
     return version;
   };
@@ -488,7 +488,7 @@ function httpError(status: number, body: string): McpHttpError {
   const rpc = isRecord(parsed) && isRecord(parsed['error']) ? rpcError(parsed['error']) : null;
   const message =
     status === 401 || status === 403
-      ? `外部服务拒绝访问（${status}），检查访问令牌`
+      ? `外部服务拒绝访问（${status}），检查访问令牌。暂不支持需要网页登录的服务`
       : (rpc?.message ?? `外部服务返回错误（${status}）`);
   return new McpHttpError(status, message, rpc?.code ?? null, rpc?.data);
 }
@@ -496,7 +496,7 @@ function httpError(status: number, body: string): McpHttpError {
 function isLegacyCode(error: McpError): boolean {
   if (error.code === UNSUPPORTED_VERSION) {
     const supported = isRecord(error.data) ? error.data['supported'] : undefined;
-    return Array.isArray(supported) && supported.some((item) => LEGACY_VERSIONS.includes(String(item)));
+    return Array.isArray(supported) && supported.some((item) => MCP_LEGACY_VERSIONS.includes(String(item)));
   }
   return error.code !== HEADER_MISMATCH && error.code !== MISSING_CAPABILITY;
 }

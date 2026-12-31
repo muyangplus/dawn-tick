@@ -78,6 +78,9 @@ export const AI_SERVICES_META_KEY = 'ai_services_v1';
 /** AI 助手接入的外部服务（MCP）：令牌与环境变量加密在内，只存本机，不进备份与同步。 */
 export const MCP_SERVERS_META_KEY = 'mcp_servers_v1';
 
+/** 外部 AI 访问（MCP 服务端）：开关、端口与加密后的令牌。只存本机，不进备份与同步。 */
+export const MCP_ACCESS_META_KEY = 'mcp_access_v1';
+
 /** 写入手机系统日历（安卓）的开关与上次结果。只对本机有效，不进备份与同步。 */
 export const SYSTEM_CALENDAR_META_KEY = 'system_calendar_v1';
 
@@ -96,6 +99,15 @@ export const TIMETABLE_BACKGROUND_FADE_META_KEY = 'timetable_background_fade';
 
 /** 「新建下学期」提示：点了「不再提示」的学期 id。只存本机，不进备份与同步。 */
 export const NEXT_SEMESTER_DISMISSED_META_KEY = 'next_semester_dismissed';
+
+/** 自动安排复习：点了「不用」的考试 id。只存本机，不进备份与同步。 */
+export const AUTO_REVIEW_DISMISSED_META_KEY = 'auto_review_dismissed';
+
+/** 学校适配：问过的学校与「以后别问」、上传回执。只存本机，不进备份与同步。 */
+export const ADAPT_PROMPT_META_KEY = 'adapt_prompt_v1';
+export const ADAPT_RECEIPTS_META_KEY = 'adapt_receipts_v1';
+/** 手动指定过的课表表格：`{ [教务地址]: 行列 }`。只存本机，不进备份与同步。 */
+export const PAGE_MAPPINGS_META_KEY = 'page_mappings_v1';
 
 /** 库内 JSON 快照：正文键为 `backup:<createdAt>`，列表索引见下。 */
 export const SNAPSHOT_META_PREFIX = 'backup:';
@@ -142,6 +154,7 @@ export const APP_META_KEYS: readonly string[] = [
     AI_KEY_ORIGIN_META_KEY,
     AI_SERVICES_META_KEY,
     MCP_SERVERS_META_KEY,
+    MCP_ACCESS_META_KEY,
     SYSTEM_CALENDAR_META_KEY,
     FREE_TIME_PEERS_META_KEY,
     NEXT_SEMESTER_DISMISSED_META_KEY,
@@ -149,6 +162,10 @@ export const APP_META_KEYS: readonly string[] = [
     TIMETABLE_OVERLAY_META_KEY,
     TIMETABLE_BACKGROUND_META_KEY,
     TIMETABLE_BACKGROUND_FADE_META_KEY,
+    AUTO_REVIEW_DISMISSED_META_KEY,
+    ADAPT_PROMPT_META_KEY,
+    ADAPT_RECEIPTS_META_KEY,
+    PAGE_MAPPINGS_META_KEY,
   ]),
 ];
 

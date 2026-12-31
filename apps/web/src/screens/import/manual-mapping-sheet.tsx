@@ -20,6 +20,8 @@ export interface ManualMappingSheetProps {
   mapDayStart: number;
   mapDayCount: number;
   mapPeriodColumn: number;
+  /** 记住过这个教务地址的表格时给出，点了清除 */
+  onForget: (() => void) | null;
   onReadTables: () => void;
   onApply: () => void;
   onMapHeaderRow: (value: number) => void;
@@ -41,6 +43,7 @@ export function ManualMappingSheet({
   mapDayStart,
   mapDayCount,
   mapPeriodColumn,
+  onForget,
   onReadTables,
   onApply,
   onMapHeaderRow,
@@ -83,6 +86,15 @@ export function ManualMappingSheet({
       >
         {importMappingCopy.readTables}
       </Button>
+
+      {onForget !== null && (
+        <div className="flex flex-wrap items-center gap-2" data-role="mapping-remembered">
+          <span className="grow text-xs text-muted">{importMappingCopy.remembered}</span>
+          <Button size="sm" variant="ghost" onClick={onForget}>
+            {importMappingCopy.forget}
+          </Button>
+        </div>
+      )}
 
       {inspection !== null && (
         <>

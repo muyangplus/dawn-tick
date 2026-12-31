@@ -74,7 +74,12 @@ export const NATIVE_COMMANDS = [
   'mcp_stdio_start',
   'mcp_stdio_send',
   'mcp_stdio_stop',
+  'mcp_access_start',
+  'mcp_access_stop',
+  'mcp_access_poll',
+  'mcp_access_respond',
   'set_global_shortcuts',
+  'submit_adapt_pack',
 ] as const;
 
 /** 已注册的 Tauri 命令名。 */
@@ -88,6 +93,9 @@ export const REMINDER_ACTION_EVENT = 'reminder-action';
 
 /** 全局快捷键的动作事件名，与 Rust `global_shortcut::QUICK_ACTION_EVENT` 逐字一致；负载是动作名。 */
 export const QUICK_ACTION_EVENT = 'quick-action';
+
+/** 外部 AI 有新请求待取，与 Rust `mcp_access::REQUEST_EVENT` 逐字一致；不带内容。 */
+export const MCP_ACCESS_EVENT = 'mcp-access-request';
 
 /** 悬浮窗尺寸来源：默认 / 记住的 / 按内容 / 手动拉伸。 */
 export type WidgetSizeSource = 'default' | 'remembered' | 'content' | 'manual';
@@ -131,6 +139,23 @@ export interface LanSyncRequest {
   authorization: string | null;
   body: string;
   receivedAt: number;
+}
+
+/** `mcp_access_poll` 取到的一条请求；令牌已由原生层核对，不在里面。 */
+export interface McpAccessRequest {
+  id: number;
+  body: string;
+  /** `mcp-` 开头的请求头，键为小写；没有时不带这个字段 */
+  headers?: Record<string, string>;
+}
+
+/** 开始监听的结果。 */
+export interface McpAccessListen {
+  port: number;
+  /** 局域网地址；没开局域网或没连网络时为空 */
+  lanHost?: string | null;
+  /** 晓刻的程序路径，仅 Windows */
+  program?: string | null;
 }
 
 /** 把 `invoke` 的拒绝值（Rust `Err(String)` / JS Error / 其他）归一成一行文本。 */

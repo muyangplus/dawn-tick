@@ -30,7 +30,7 @@ export const weekCopy = {
   outsideDescription: '当前日期不在学期内',
   outsideAction: '回到学期内',
   otherWeeksTitle: '这段时间只有非本周课程',
-  otherWeeksDescription: '打开「显示非本周课程」可看到虚线课卡',
+  otherWeeksDescription: '打开「显示非本周课程」可看到淡色课卡',
   otherWeeksAction: '添加课程',
   firstTitle: '还没有课程',
   firstDescription: '选一种方式开始',
