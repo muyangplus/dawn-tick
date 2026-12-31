@@ -488,7 +488,7 @@ function httpError(status: number, body: string): McpHttpError {
   const rpc = isRecord(parsed) && isRecord(parsed['error']) ? rpcError(parsed['error']) : null;
   const message =
     status === 401 || status === 403
-      ? `外部服务拒绝访问（${status}），检查访问令牌`
+      ? `外部服务拒绝访问（${status}），检查访问令牌。暂不支持需要网页登录的服务`
       : (rpc?.message ?? `外部服务返回错误（${status}）`);
   return new McpHttpError(status, message, rpc?.code ?? null, rpc?.data);
 }

@@ -54,7 +54,7 @@ Conversations are stored only on this device and are not included in backups or 
 
 ## External services (MCP)
 
-The assistant can call external services added by the user. This is currently available only in the dev channel.
+The assistant can call external services added by the user. This is currently available in the dev and beta channels.
 
 - Add them in 「设置 → AI」 (Settings → AI). A remote service needs an address and access token and works on all three platforms. A local program needs a program, arguments and environment variables, and works only on Windows.
 - Saving first connects and fetches the tool list, where tools can be turned on or off one by one. The assistant can use up to 40 enabled tools.
