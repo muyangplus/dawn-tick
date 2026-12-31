@@ -181,10 +181,10 @@ export async function runTimetableWindowCases(check: Check): Promise<void> {
     (eventCell?.textContent ?? '(未找到条目)').slice(0, 40),
   );
 
-  // ③ 放假优先于非本周：周一既放假、又只在第 1-2 周上的「概率论」必须按放假渲染
-  const holidayGhostCard = [...view.container.querySelectorAll('[data-tone]')].find((item) =>
-    (item.textContent ?? '').includes('概率'),
-  );
+  // ③ 放假优先于非本周：今天既放假、又不在上课周的「概率论」必须按放假渲染；组会条目也带「概率论」，要排除
+  const holidayGhostCard = [
+    ...view.container.querySelectorAll(`[data-date="${todayText}"] [data-role="course-card"]`),
+  ].find((item) => (item.textContent ?? '').includes('概率') && item.querySelector('[data-role="lab-label"]') === null);
   const holidayGhostTone = holidayGhostCard?.getAttribute('data-tone') ?? '(未找到)';
   check(
     '放假与非本周同时成立时按放假渲染',

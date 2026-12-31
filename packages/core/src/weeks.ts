@@ -21,6 +21,11 @@ export function hasWeek(mask: number, week: number): boolean {
   return ((mask >>> (week - 1)) & 1) === 1;
 }
 
+/** 位图里最后一个上课周；没有任何周次时为 0。 */
+export function lastWeekOf(mask: number): number {
+  return 32 - Math.clz32(mask);
+}
+
 export function weeksToMask(weeks: Iterable<number>): number {
   let mask = 0;
   for (const week of weeks) mask = setWeek(mask, week);

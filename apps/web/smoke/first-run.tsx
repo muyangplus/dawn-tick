@@ -179,7 +179,7 @@ export async function runFirstRunCases(check: Check): Promise<void> {
   check('渲染当前时间指示线', view.container.querySelector('[aria-hidden="true"]') !== null, '');
   check('高亮当天列', view.container.querySelector('[data-today="true"]') !== null, '');
   check(
-    '非本周课程用虚线框显示',
+    '非本周课程淡色显示',
     text.includes('大物') && view.container.querySelector('[data-dashed="true"]') !== null,
     '',
   );

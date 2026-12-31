@@ -53,7 +53,7 @@ export async function runSearchCases(check: Check): Promise<void> {
   const scheduleStore = validatedStorage(await openIndexedDbStorage());
   const activeSemesterRow = await activeSemester(scheduleStore, USER_ID);
   const weekOneStart = String(activeSemesterRow?.['start_date'] ?? '');
-  // 概率论只在第 1-2 周：命中时必须翻到那两周的窗口，再打开课程详情
+  // 概率论这一周不上：命中时必须翻到它的第一个上课周（第 1 周），再打开课程详情
   const pickedCourse = await pickSearchResult(
     '概率',
     (text) => text.includes('概率') && text.includes('排课'),

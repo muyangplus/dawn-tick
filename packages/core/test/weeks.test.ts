@@ -4,6 +4,7 @@ import {
   clearWeek,
   describeWeeks,
   hasWeek,
+  lastWeekOf,
   maskToWeeks,
   parityMask,
   setWeek,
@@ -48,6 +49,15 @@ test('清除与反向转换', () => {
 test('单双周掩码', () => {
   assert.equal(parityMask(16, 'even'), 43690);
   assert.equal(parityMask(16, 'odd'), 21845);
+});
+
+test('最后一个上课周', () => {
+  assert.equal(lastWeekOf(0), 0);
+  assert.equal(lastWeekOf(weeksToMask([1])), 1);
+  assert.equal(lastWeekOf(weeksToMask([30])), 30);
+  assert.equal(lastWeekOf(weeksToMask(weekRange(1, 30))), 30);
+  assert.equal(lastWeekOf(parityMask(16, 'odd')), 15);
+  assert.equal(lastWeekOf(parityMask(16, 'even')), 16);
 });
 
 test('周次文本', () => {

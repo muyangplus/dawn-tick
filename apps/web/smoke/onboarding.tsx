@@ -3,6 +3,7 @@ import {
   activeSemester,
   createCourse,
   createSchedule,
+  readSettings,
   toBase64Utf8,
   updateSemester,
   validatedStorage,
@@ -221,34 +222,55 @@ export async function runOnboardingCases(check: Check): Promise<void> {
     `空态=${pastEmpty?.getAttribute('data-empty-state') ?? '(无)'}`,
   );
 
-  // 恢复学期起始日，再造「只有非本周」：只排第 1 周，翻到后续周次后虚线课卡可见时不得再报「没有课程」
+  // 恢复学期起始日，再造「只有非本周」：只排第 1、3 周，翻到第 2 周后非本周课卡可见时不得再报「没有课程」；另一门第 1 周就结课
   if (emptySemester !== undefined) {
     await updateSemester(emptyStore, String(emptySemester['id']), {
       start_date: String(emptySemester['start_date']),
     });
     const ghostCourse = await createCourse(emptyStore, {
       semesterId: String(emptySemester['id']),
-      name: '只在第一周',
+      name: '隔周再上',
     });
     await createSchedule(emptyStore, {
       courseId: String(ghostCourse['id']),
       dayOfWeek: 1,
       periodStart: 5,
       periodEnd: 6,
+      weeks: [1, 3],
+    });
+    const endedCourse = await createCourse(emptyStore, {
+      semesterId: String(emptySemester['id']),
+      name: '首周结课',
+    });
+    await createSchedule(emptyStore, {
+      courseId: String(endedCourse['id']),
+      dayOfWeek: 2,
+      periodStart: 5,
+      periodEnd: 6,
       weeks: [1],
     });
   }
-  // 直接改库同样不会刷新：清掉缓存，先用「上一屏」触发重载（窗口被夹回第 1 周），再翻到第 2 周看第 1 周的虚线课
+  // 直接改库同样不会刷新：清掉缓存，先用「上一屏」触发重载（窗口被夹回第 1 周），再翻到第 2 周看非本周课
   resetReadCacheForTests();
   if (clickByLabel(remounted.container, '上一屏')) await flush(40);
+  const endedShownInWeekOne = (remounted.container.textContent ?? '').includes('首周结课');
   if (clickByLabel(remounted.container, '下一屏')) await flush(40);
   check(
     '只有非本周课时不再出现「没有课程」空态',
-    (remounted.container.textContent ?? '').includes('只在第一周') &&
+    (remounted.container.textContent ?? '').includes('隔周再上') &&
       remounted.container.querySelector('[data-role="week-empty"]') === null &&
       remounted.container.querySelector('[data-tone="ghost"]') !== null,
     `周=${remounted.container.querySelector('[data-role="window-nav"]')?.getAttribute('data-window-week') ?? '(无)'} 空态=${
       remounted.container.querySelector('[data-role="week-empty"]')?.getAttribute('data-empty-state') ?? '无'
+    }`,
+  );
+
+  const otherWeeksOn = (await readSettings(emptyStore)).showOtherWeeks;
+  check(
+    '显示非本周课程打开时，已结课的课不出现',
+    otherWeeksOn && endedShownInWeekOne && !(remounted.container.textContent ?? '').includes('首周结课'),
+    `开关=${otherWeeksOn ? '开' : '关'} 第 1 周=${endedShownInWeekOne ? '有' : '无'} 第 2 周=${
+      (remounted.container.textContent ?? '').includes('首周结课') ? '有' : '无'
     }`,
   );
 

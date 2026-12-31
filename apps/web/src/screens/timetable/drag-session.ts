@@ -129,7 +129,7 @@ export function lessonDropPeriod(dropPeriod: number, lesson: LessonCell, periodC
   return Math.min(periodCount - span + 1, Math.max(1, dropPeriod));
 }
 
-/** 课次卡片是否参与拖动：本周的普通课程；停课、已调课、调课落点、实验与虚线课都不拖。 */
+/** 课次卡片是否参与拖动：本周的普通课程；停课、已调课、调课落点、实验与淡色课都不拖。 */
 export function lessonDraggable(
   lesson: Pick<LessonCell, 'inWeek' | 'cancelled' | 'movedOut' | 'movedIn' | 'lab'>,
 ): boolean {

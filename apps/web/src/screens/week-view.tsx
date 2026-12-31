@@ -33,7 +33,7 @@ export interface QuickCreatePreset {
 
 export interface WeekViewProps {
   data: AppData;
-  /** 非本周课程是否用虚线显示 */
+  /** 是否淡色显示非本周课程 */
   showOtherWeeks: boolean;
   /** 停课课次是否显示 */
   showCancelled: boolean;
@@ -100,9 +100,9 @@ export function WeekView({
       return week < 1 || week > semester.total_weeks;
     });
   }, [data.semester, data.windowDates]);
-  /** 窗口里存在非本周课（虚线课）：据此把「真空课表」与「这段只有别周的课」区分开 */
+  /** 窗口里存在非本周课：据此把「真空课表」与「这段只有别周的课」区分开 */
   const onlyOtherWeeks = lessons.some((lesson) => !lesson.inWeek);
-  /** 空态三态：有可见课程（含按设置显示的虚线课）时不显示空态 */
+  /** 空态三态：有可见课程（含按设置显示的非本周课）时不显示空态 */
   const emptyKind = weekEmptyKind({
     visibleLessons: shownLessons.length,
     outsideSemester,
@@ -187,7 +187,7 @@ export function WeekView({
         if (direction === 'next') onNextWindow();
       }}
     >
-      {/* 空态判据＝窗口内没有任何可见课程：非本周虚线课算可见，只有非本周 / 学期外 / 真空课表分开说 */}
+      {/* 空态判据＝窗口内没有任何可见课程：非本周课算可见，只有非本周 / 学期外 / 真空课表分开说 */}
       {emptyKind !== 'none' && (
         <WeekEmptyState
           kind={emptyKind}

@@ -6,6 +6,7 @@ import {
   formatTime,
   hasWeek,
   LAB_COLOR,
+  lastWeekOf,
   periodAtClock,
   plusMinutesText,
   ruleDates,
@@ -66,7 +67,7 @@ export function lessonShown(
 
 /**
  * 铺课表网格：主课次按列日期所属周次判定，调课落点画到目标格，
- * 实验按周次位图铺，窗口外的周次按设置虚线显示。
+ * 实验按周次位图铺，还没结课的排课在不上的周次标为非本周。
  */
 export function buildGrid(input: GridInput): GridResult {
   const { semester, slots, schedules, events, windowDates, weekOfDay, holidays } = input;
@@ -291,7 +292,7 @@ export function buildGrid(input: GridInput): GridResult {
     }
   }
 
-  // 窗口外的周次：课程仍在课表里，但那一周不上，按设置虚线显示
+  // 非本周：这一周不上、之后还有课的排课，按设置淡色显示；最后一个上课周过后不再铺
   for (const schedule of schedules) {
     if (schedule.deleted_at !== null || !activeIds.has(schedule.course_id)) continue;
     const course = courseById.get(schedule.course_id);
@@ -299,7 +300,8 @@ export function buildGrid(input: GridInput): GridResult {
     for (let index = 0; index < windowDates.length; index += 1) {
       const date = windowDates[index] as string;
       if (lessonDayOf(date) !== schedule.day_of_week) continue;
-      if (hasWeek(schedule.weeks_mask, weekOfDay[index] as number)) continue;
+      const week = weekOfDay[index] as number;
+      if (hasWeek(schedule.weeks_mask, week) || week > lastWeekOf(schedule.weeks_mask)) continue;
       const key = `${date}:${schedule.period_start}`;
       const list = grid.get(key) ?? [];
       if (list.some((cell) => cell.scheduleId === schedule.id)) continue;
