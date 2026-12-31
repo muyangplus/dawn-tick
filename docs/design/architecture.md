@@ -35,7 +35,7 @@
 | `reminders.ts`、`quiet-hours.ts` | 提醒时刻与勿扰判定 |
 | `backup.ts`、`share.ts`、`zip.ts` | 备份、分享文件与打包，见[存储与同步](storage-and-sync.md) |
 | `import/` | ICS、CSV、Excel 与网页课表识别 |
-| `ai/` | AI 识别、生成、助手动作与外部服务（MCP）客户端 |
+| `ai/` | AI 识别、生成、助手动作与MCP 客户端与服务端 |
 | `settings.ts` | 设置项的描述表：键、解析、编码与校验 |
 | `config/` | 内置预设快照 |
 | `schools/` | 学校目录，体积大，不从包入口导出，由选校界面经 `@dawn-tick/core/schools` 引用 |
@@ -51,7 +51,7 @@
 | `db/` | 各平台存储驱动、自检与恢复 |
 | `lib/native.ts`、`lib/plugins.ts` | 调用 Rust 命令与 Android 插件的唯一入口 |
 | `lan-sync*.ts`、`lan-pair*.ts` | 局域网同步 |
-| `assistant/`、`mcp/` | 助手的动作与对话，外部服务的配置与连接，见 [AI 与助手](ai.md) |
+| `assistant/`、`mcp/`、`mcp-access/` | 助手的动作与对话，外部服务的配置与连接，外部 AI 访问，见 [AI 与助手](ai.md) |
 | `mini/` | 悬浮窗页面 |
 
 构建入口有三个：`index.html`、悬浮窗的 `mini.html`，以及教务窗口回传用的 `import-submit.html`。
