@@ -1,6 +1,6 @@
 # AI 与助手
 
-说明 AI 请求、草稿校验、助手动作、外部服务（MCP）与外部 AI 访问的实现。用户可见的行为见 [AI](../product/assistant.md)。
+说明 AI 请求、草稿校验、助手动作、外部服务（MCP）与外部 AI 访问的实现。外部服务与外部 AI 访问只在 dev 与 beta 渠道显示，登记在 `apps/web/src/channel.ts`。用户可见的行为见 [AI](../product/assistant.md)。
 
 ## 模块
 
