@@ -16,6 +16,11 @@
 | 截图识别 | 把一张课表截图或照片发给同一个 AI 服务，需要模型支持图片 |
 | 手动添加 | 逐条录入课程与排课 |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/import-dark.png">
+  <img src="../images/import-light.png" width="820" alt="导入课表的预览">
+</picture>
+
 - 导入流程在当前页面上打开，关闭后停在原来的页面。
 - 除手动添加外，都先进入预览，确认后才写入。
 - 单双周按每一段分别识别，例如 `1-8周,9-15周(单)`。识别不了的周次按全部周导入，并在预览中提示。

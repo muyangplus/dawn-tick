@@ -16,6 +16,11 @@ Describes the import sources and recognition rules for timetables and exam sched
 | Screenshot recognition | Sends a timetable screenshot or photo to the same AI service. The model must support images |
 | Manual entry | Add courses and schedules one by one |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/import-dark.png">
+  <img src="../../images/import-light.png" width="820" alt="Import preview of a timetable">
+</picture>
+
 - The import opens on the current page, and closing it returns to that page.
 - Every source except manual entry goes to a preview first, and nothing is written until you confirm.
 - Odd and even weeks are recognized separately for each segment, for example `1-8周,9-15周(单)` (weeks 1–8, and odd weeks from 9 to 15). Week numbers that cannot be recognized are imported as all weeks and flagged in the preview.

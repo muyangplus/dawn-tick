@@ -46,6 +46,11 @@ Homework that does not repeat can be split into steps that are checked off one b
 
 When creating an item, type a sentence in Chinese and click 「填入」 (Fill in) or press Enter. The recognized details fill the form, and you can edit them before saving. Recognition runs only on the device, without a network connection.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/phone-add-todo-dark.png">
+  <img src="../../images/phone-add-todo-light.png" width="300" alt="Adding homework by sentence on a phone">
+</picture>
+
 | Content | Examples |
 |---|---|
 | Date | 明天 (tomorrow), 周五 (Friday), 下周二 (next Tuesday), 第 18 周周五 (Friday of week 18), 12 月 25 日 (December 25), 1/5, 月底 (end of the month), 3 天后 (in 3 days) |
@@ -63,6 +68,11 @@ When creating an item, type a sentence in Chinese and click 「填入」 (Fill i
 ### Automatic planning
 
 Turn this on in 「设置 → 时间与日程 → 自动安排复习」 (Settings → Time and agenda → Plan revision automatically); it is off by default. Once on, opening DawnTick from 14 days before an exam plans revision in your free time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/review-dark.png">
+  <img src="../../images/review-light.png" width="820" alt="Confirming planned revision">
+</picture>
 
 | Mode | Behavior |
 |---|---|
@@ -112,6 +122,11 @@ Classes, exams and rescheduling records cannot be selected.
 ## Month view
 
 Click 「月历」 (Month view) on the agenda page to replace the timeline.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/month-dark.png">
+  <img src="../../images/month-light.png" width="820" alt="The month view on a computer">
+</picture>
 
 - Each cell lists the day's exams, homework and events, along with holidays, make-up workdays and make-up classes. Up to 3 are shown, followed by the number remaining. Exams come first, and completed items are struck through.
 - Homework is listed on its due date, and each occurrence of repeating homework and events is listed separately. Classes and labs are not listed.

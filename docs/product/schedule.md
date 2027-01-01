@@ -46,6 +46,11 @@
 
 新建时输入一句话，点「填入」或按回车，识别结果填进表单，保存前可以修改。只在本机识别，不联网。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/phone-add-todo-dark.png">
+  <img src="../images/phone-add-todo-light.png" width="300" alt="手机上用一句话添加作业">
+</picture>
+
 | 内容 | 例子 |
 |---|---|
 | 日期 | 明天、周五、下周二、第 18 周周五、12 月 25 日、1/5、月底、3 天后 |
@@ -63,6 +68,11 @@
 ### 自动安排
 
 在「设置 → 时间与日程 → 自动安排复习」里开启，默认关闭。开启后，考前 14 天起，打开晓刻时按空档排好复习。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/review-dark.png">
+  <img src="../images/review-light.png" width="820" alt="考前复习安排的确认">
+</picture>
 
 | 方式 | 行为 |
 |---|---|
@@ -112,6 +122,11 @@
 ## 月历
 
 在日程页点「月历」打开，替换时间线。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/month-dark.png">
+  <img src="../images/month-light.png" width="820" alt="电脑上的月历">
+</picture>
 
 - 每格列出当天的考试、作业、日程，以及放假、调休上班与补课。最多 3 条，其余显示数量。考试排在前面，勾选完成的划掉。
 - 作业列在截止日期那天，重复的作业与日程每次各列一条。课程和实验不列出。
