@@ -4,15 +4,19 @@
 
 | 文件 | 版本 | 说明 |
 |---|---|---|
-| `week-light.png`、`week-dark.png` | 0.16.0 正式版 | 电脑周课表：一周课程按节次排开，标出今天与当前时间 |
-| `agenda-light.png`、`agenda-dark.png` | 0.16.0 正式版 | 电脑当天日程：课程、日程与作业，下方是倒计时与学期概览 |
-| `phone-week-light.png`、`phone-week-dark.png` | 0.16.0 正式版 | 手机周课表：一屏看完周一到周五 |
-| `phone-agenda-light.png`、`phone-agenda-dark.png` | 0.16.0 正式版 | 手机当天日程：课程、日程与作业，可直接勾选完成 |
-| `floating-window-light.png`、`floating-window-dark.png` | 0.16.0 正式版 | Windows 悬浮窗的今日课表样式，显示正在上的课还剩多久 |
+| `week-light.png`、`week-dark.png` | 0.18.1 正式版 | 电脑周课表：一周课程按节次排开，标出今天与当前时间 |
+| `agenda-light.png`、`agenda-dark.png` | 0.18.1 正式版 | 电脑当天日程：课程、日程与作业，下方是倒计时与学期概览 |
+| `month-light.png`、`month-dark.png` | 0.18.1 正式版 | 电脑月历：一个月的考试、作业、日程与放假 |
+| `import-light.png`、`import-dark.png` | 0.18.1 正式版 | 电脑导入预览：从 CSV 识别出的排课，勾选后导入 |
+| `review-light.png`、`review-dark.png` | 0.18.1 正式版 | 电脑自动安排复习：提示条与确认列表，功能默认关闭 |
+| `phone-week-light.png`、`phone-week-dark.png` | 0.18.1 正式版 | 手机周课表：一屏看完周一到周五 |
+| `phone-agenda-light.png`、`phone-agenda-dark.png` | 0.18.1 正式版 | 手机当天日程：课程、日程与作业，可直接勾选完成 |
+| `phone-add-todo-light.png`、`phone-add-todo-dark.png` | 0.18.1 正式版 | 手机添加待办：用一句话填好表单 |
+| `floating-window-light.png`、`floating-window-dark.png` | 0.18.1 正式版 | Windows 悬浮窗的今日课表样式，显示正在上的课还剩多久 |
 | `phone-widgets-light.png`、`phone-widgets-dark.png` | 0.16.0 正式版 | Android 小组件：下一节课、考试倒计时、今日课表、待办与一周概览 |
 
 - 浅色与深色使用同一窗口、同一份数据。只在测试版提供的画面，文件名以 `beta-` 开头。
 - 电脑窗口 1280×800、手机 390×844，2 倍清晰度。悬浮窗 268×126，4 倍清晰度。小组件图为 1008×2593。
-- 前五组在浏览器中运行对应版本的界面截取。小组件图由应用的小组件代码渲染，背景是演示用的渐变色，不是真机截图。
-- 主题统一用「清爽学院」。数据停在 2026-10-15 10:20。小组件里的考试是另加的模拟数据，其余与别的图一致。
+- 除小组件外，都在浏览器中运行对应版本的界面截取，按正式版渠道显示功能。小组件图由应用的小组件代码渲染，背景是演示用的渐变色，不是真机截图。
+- 主题统一用「清爽学院」。数据停在 2026-10-15 10:20。月历、自动安排复习、添加待办与小组件另加了作业、日程或考试，导入预览用的是另一份模拟课表。
 - 界面有变化时重新截取，并更新表中的版本与引用处的说明。
