@@ -2,6 +2,7 @@
 import { addDays, builtinHolidays, validatedStorage } from '@dawn-tick/core';
 import type { AppData } from '../src/data.ts';
 import { SemesterStatsCard } from '../src/screens/cards/semester-stats-card.tsx';
+import { countdownCopy } from '../src/copy/home-countdown.ts';
 import { adjustCopy } from '../src/copy/timetable-adjust.ts';
 import { openIndexedDbStorage } from '../src/db/idb-storage.ts';
 import {
@@ -674,5 +675,28 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
       widgetSettingsText.includes('小组件背景') &&
       !widgetSettingsText.includes('导出日志'),
     settingsText.slice(0, 60),
+  );
+
+  // 假期徽标：时钟拨到元旦当天，回到前台补一次时刻。会重载数据，放在最后
+  clickByText(view.container, '日程');
+  const badgesText = (): string => view.container.querySelector('[data-role="countdown-badges"]')?.textContent ?? '';
+  await waitFor(() => badgesText() !== '');
+  const frozenNow = Date.now;
+  let newYearBadges = '';
+  try {
+    Date.now = () => Date.parse('2027-01-01T09:00:00+08:00');
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await waitFor(() => badgesText().includes(countdownCopy.onHoliday('元旦')));
+    await flush(12);
+    newYearBadges = badgesText();
+  } finally {
+    Date.now = frozenNow;
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await flush(12);
+  }
+  check(
+    '元旦当天倒计时卡片显示今天放假，不再倒数元旦',
+    newYearBadges.includes('今天放假：元旦') && !newYearBadges.includes('距元旦还有') && newYearBadges.includes('距春节还有 35 天'),
+    newYearBadges || '(无徽标)',
   );
 }

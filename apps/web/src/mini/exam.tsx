@@ -33,7 +33,7 @@ export function ExamWidgetBody({ exams, now, timeZone }: ExamWidgetBodyProps) {
       </div>
       <div className="mini-row">
         <span className="mini-count" data-role="mini-exam-countdown">
-          {examCountdownText(next.startAt, now)}
+          {examCountdownText(next.startAt, now, timeZone)}
         </span>
         <span className="mini-meta" data-role="mini-exam-meta">
           {next.date}

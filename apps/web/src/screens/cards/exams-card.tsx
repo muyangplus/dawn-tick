@@ -1,11 +1,12 @@
 import { type ReactNode } from 'react';
 import { GraduationCap } from 'lucide-react';
-import { formatDate, type EventRow } from '@dawn-tick/core';
+import { dateWallClockToEpoch, diffDays, formatDate, type EventRow } from '@dawn-tick/core';
 import { Card } from '../../components/ui/card.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatDayCountdown } from '../../lib/format.ts';
+import { holidayCountdown as holidayCountdownOf } from '../../lib/holiday-countdown.ts';
 import { useNowTick } from '../../lib/use-now.ts';
 import { countdownRows } from '../../lib/repeats.ts';
 import { PriorityTag } from './priority-tag.tsx';
@@ -29,14 +30,11 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
   const { data, onAddExam, onOpenEvent, semesterCountdown, holidayCountdown } = ctx;
   // 结束后、勾选完成次日起不再显示；随节拍刷新，不等数据重载
   const rows = countdownRows(data.countdowns, now, data.timeZone);
-  const daysUntil = (date: string): number =>
-    Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${data.today}T00:00:00Z`)) / 86_400_000);
+  // 按节拍的当前时刻取今天，过零点不等数据重载
+  const today = formatDate(now, data.timeZone);
   const semesterStart = data.semester?.start_date ?? null;
-  const semesterDays = semesterStart === null ? null : daysUntil(semesterStart);
-  const nextHolidayDate =
-    holidayCountdown
-      ? [...data.holidayLabels.keys()].filter((date) => date > data.today).sort()[0] ?? null
-      : null;
+  const semesterDays = semesterStart === null ? null : diffDays(semesterStart, today);
+  const holiday = holidayCountdown ? holidayCountdownOf(data.holidayLabels, today) : null;
   const badges: ReactNode[] = [];
   if (semesterCountdown && semesterDays !== null && semesterDays > 0) {
     badges.push(
@@ -48,13 +46,15 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
       </span>,
     );
   }
-  if (nextHolidayDate !== null) {
+  const holidayTexts = [
+    holiday?.current == null ? null : countdownCopy.onHoliday(holiday.current),
+    holiday?.next == null ? null : countdownCopy.untilHoliday(holiday.next.name, holiday.next.days),
+  ];
+  for (const text of holidayTexts) {
+    if (text === null) continue;
     badges.push(
-      <span
-        key="holiday"
-        className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink"
-      >
-        {countdownCopy.untilHoliday(data.holidayLabels.get(nextHolidayDate) ?? '', daysUntil(nextHolidayDate))}
+      <span key={text} className="dt-surface flex min-h-tap items-center rounded-md px-3 text-xs text-ink">
+        {text}
       </span>,
     );
   }
@@ -114,7 +114,7 @@ function CountdownCardBody({ ctx }: { ctx: Extract<ScheduleCardContext, { scope:
                     </span>
                   </span>
                   <span className="tabular shrink-0 text-sm font-semibold text-danger-strong">
-                    {formatDayCountdown(countdownTarget(row), now)}
+                    {formatDayCountdown(countdownTarget(row, data.timeZone), now, data.timeZone)}
                   </span>
                 </button>
                 {/* 倒计时条目也能直接勾完成，不必进详情；label 给 16px 勾选框补足 44px 命中区 */}
@@ -151,9 +151,9 @@ function courseNameOf(data: ScheduleCardContext['data'], courseId: string): stri
 }
 
 /** 倒计时条目的目标时刻：开考时间优先，其次截止时间，再退到当天 00:00。 */
-function countdownTarget(row: EventRow): number {
+function countdownTarget(row: EventRow, timeZone: string): number {
   if (row.start_at !== null && row.start_at !== undefined) return row.start_at;
   if (row.due_at !== null && row.due_at !== undefined) return row.due_at;
-  if (row.on_date !== null && row.on_date !== undefined) return Date.parse(`${row.on_date}T00:00:00Z`);
+  if (row.on_date !== null && row.on_date !== undefined) return dateWallClockToEpoch(row.on_date, '00:00', timeZone);
   return 0;
 }

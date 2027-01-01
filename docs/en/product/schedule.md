@@ -19,6 +19,8 @@ Describes the rules for homework, exams, labs and events, as well as subscribed 
 - Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the period table.
 - New items default to the day being viewed: the selected date on the agenda page and in the day view, and today on other pages.
 - Click a countdown card or timeline item to edit it, even if it is done. Existing reminders stay the same unless you change how far in advance they fire.
+- Days left are counted by calendar date. On the day itself, 「今天」 (today) is shown.
+- The holiday countdown runs to the first day of each holiday. During a holiday it shows 「今天放假：元旦」 (day off today: New Year) and counts down to the next one.
 - Countdown items disappear the day after they end or are marked as done. The floating window and the Android exam widget follow the same rule.
 - After deleting a course, schedule, rescheduling record or item, click 「撤销」 (Undo) in the message within 8 seconds to restore it along with its reminders and steps.
 
