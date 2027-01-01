@@ -20,7 +20,7 @@
 
 1. 启动时 `apps/web/src/db/platform.ts` 选择存储驱动，必要时执行迁移与恢复。
 2. 界面经 `apps/web/src/data.ts` 读取学期快照，由 core 展开成每天的课次。
-3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，翻页与提醒扫描据此判断能否复用已读出的数据（`read-cache.ts`）。`app_meta` 的写入不计入。
+3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，翻页与提醒扫描据此判断能否复用已读出的数据（`read-cache.ts`）。`app_meta` 的写入不计入。翻页复用快照时，与查看窗口无关的课次、重复条目与假期也沿用上次的结果（`data/load.ts`）。
 4. 数据变化后，界面层更新[提醒计划](reminders.md)，并把数据写给悬浮窗和 Android 小组件。
 
 ## 核心模块
@@ -33,9 +33,10 @@
 | `repository.ts`、`mutations/`、`validation.ts` | 读取、写入与校验 |
 | `expand.ts` | 把排课、调课与假期展开成课次 |
 | `reminders.ts`、`quiet-hours.ts` | 提醒时刻与勿扰判定 |
+| `review-plan.ts`、`auto-review.ts` | 考前复习的空档排布与自动调整 |
 | `backup.ts`、`share.ts`、`zip.ts` | 备份、分享文件与打包，见[存储与同步](storage-and-sync.md) |
-| `import/` | ICS、CSV、Excel 与网页课表识别 |
-| `ai/` | AI 识别、生成、助手动作与MCP 客户端与服务端 |
+| `import/` | ICS、CSV、Excel 与网页课表识别，[学校适配信息](adapt.contract.md)的整理 |
+| `ai/` | AI 识别、生成、助手动作，MCP 客户端与服务端 |
 | `settings.ts` | 设置项的描述表：键、解析、编码与校验 |
 | `config/` | 内置预设快照 |
 | `schools/` | 学校目录，体积大，不从包入口导出，由选校界面经 `@dawn-tick/core/schools` 引用 |

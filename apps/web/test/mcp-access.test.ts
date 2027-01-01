@@ -1,6 +1,18 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_QUERY_ACTIONS, AI_TIMETABLE_ACTIONS, MCP_MODERN_VERSION, activeSemester, exportBackup, handleMcpRequest, type EventRow } from '@dawn-tick/core';
+import {
+  AI_QUERY_ACTIONS,
+  AI_TIMETABLE_ACTIONS,
+  MCP_MODERN_VERSION,
+  activateSemester,
+  activeSemester,
+  createSemester,
+  exportBackup,
+  handleMcpRequest,
+  listTimeSlots,
+  type EventRow,
+  type Storage,
+} from '@dawn-tick/core';
 import { createStorage } from '@dawn-tick/core/testing';
 import { AI_ADJUST_ACTIONS } from '../src/assistant/actions-adjust.ts';
 import { AI_APP_ACTIONS } from '../src/assistant/actions-app.ts';
@@ -32,7 +44,7 @@ import {
 } from '../src/mcp-access/config.ts';
 import { ACCESS_ACTIONS, ACCESS_TOOLS, isDirectWrite } from '../src/mcp-access/tools.ts';
 import { cipherStore } from './kit/mcp.ts';
-import { accessFixture, courseNames, type AccessFixture } from './kit/mcp-access.ts';
+import { USER_ID, accessFixture, courseNames, type AccessFixture } from './kit/mcp-access.ts';
 
 const call = (calls: AccessCalls, name: string, args: Record<string, unknown> = {}, client: string | null = null): Promise<unknown> =>
   calls.call({ name, args, client });
@@ -433,6 +445,108 @@ test('cancelAll：等待中的全部作废，正在等的调用收到拒绝', as
   assert.equal(await statusOf(calls, first), mcpAccessModelCopy.denied);
   await calls.decide(waiting.map((item) => item.id), waiting.map((item) => item.id));
   assert.deepEqual(await courseNames(fixture.storage), ['高等数学']);
+});
+
+// ---- 写入哪个学期 ----
+
+/** 再建一个学期，不切换过去。 */
+async function otherSemester(storage: Storage): Promise<string> {
+  const row = await createSemester(storage, { userId: USER_ID, name: '下学期', startDate: '2026-09-07', isActive: false });
+  return String(row['id']);
+}
+
+const periodTimes = async (storage: Storage, semesterId: string): Promise<string[]> =>
+  (await listTimeSlots(storage, semesterId)).map((slot) => `${slot.period_no} ${slot.start_time}-${slot.end_time}`);
+
+for (const [label, args] of [
+  ['没写', {}],
+  ['null', { semesterId: null }],
+  ['空串', { semesterId: '' }],
+  ['纯空格', { semesterId: '  ' }],
+] as const) {
+  test(`等确认时切换学期，仍写进提交时的学期：semesterId ${label}`, async () => {
+    const { calls, storage, semesterId, waiting } = await setup();
+    const other = await otherSemester(storage);
+    const before = await periodTimes(storage, other);
+    await call(calls, 'update_period', { ...args, period: 1, start: '07:30' });
+    const { id } = waiting[0]!;
+    await activateSemester(storage, other);
+    await calls.decide([id], [id]);
+    assert.equal(calls.view().log[0]?.kind, 'changed');
+    assert.equal((await listTimeSlots(storage, semesterId))[0]?.start_time, '07:30');
+    assert.deepEqual(await periodTimes(storage, other), before);
+    assert.equal((await activeSemester(storage, USER_ID))?.id, other, '不改回当前学期');
+  });
+}
+
+test('快照期间切换学期，直接写入仍写进提交时的学期', async () => {
+  for (const [name, args] of [
+    ['add_period', { start: '23:00', end: '23:30' }],
+    ['create_event', { kind: 'todo', title: '交材料', date: '2026-03-10' }],
+  ] as const) {
+    const fixture = await accessFixture();
+    const { storage, semesterId } = fixture;
+    const calls = createAccessCalls(fixture.deps);
+    const other = await otherSemester(storage);
+    const before = { own: await periodTimes(storage, semesterId), other: await periodTimes(storage, other) };
+    fixture.hold = () => activateSemester(storage, other);
+    await call(calls, name, args);
+    assert.equal((await activeSemester(storage, USER_ID))?.id, other, '写入前已经切换');
+    assert.deepEqual(await periodTimes(storage, other), before.other, name);
+    const own = await periodTimes(storage, semesterId);
+    const events = (await storage.collection<EventRow>('events').getAll()).map((row) => row.semester_id);
+    if (name === 'add_period') {
+      assert.deepEqual(own, [...before.own, `${before.own.length + 1} 23:00-23:30`]);
+      assert.deepEqual(events, []);
+    } else {
+      assert.deepEqual(own, before.own);
+      assert.deepEqual(events, [semesterId]);
+    }
+  }
+});
+
+test('按学期的改动一律写明学期名称，不按学期的不写', async () => {
+  const { calls, courseId, storage, semesterId, waiting } = await setup();
+  const other = await otherSemester(storage);
+  const args = { period: 1, start: '07:30', end: '08:15' };
+  const plain = '第 1 节改为 07:30-08:15';
+  for (const [given, preview] of [
+    [{ semesterId: other }, `学期「下学期」：${plain}`],
+    [{ semesterId }, `学期「测试学期」：${plain}`],
+    [{}, `学期「测试学期」：${plain}`],
+  ] as const) {
+    const reply = await call(calls, 'update_period', { ...args, ...given });
+    const change = waiting.at(-1)!;
+    assert.equal(change.step.preview, preview);
+    assert.equal(reply, mcpAccessModelCopy.waiting(change.id, preview));
+  }
+  await call(calls, 'update_course', { id: courseId, name: '高数' });
+  assert.equal(waiting.length, 4);
+  assert.doesNotMatch(waiting[3]!.step.preview, /学期「/);
+
+  // 没写学期的排队后切换当前学期，仍写着原学期
+  const unnamed = waiting[2]!.id;
+  await activateSemester(storage, other);
+  const shown = calls.view().waiting.find((item) => item.id === unnamed)?.step.preview;
+  assert.equal(shown, `学期「测试学期」：${plain}`);
+  assert.equal(await statusOf(calls, unnamed), mcpAccessModelCopy.waiting(unnamed, `学期「测试学期」：${plain}`));
+
+  // 写明的学期照样是写入的学期
+  const { id } = waiting[0]!;
+  const before = await periodTimes(storage, semesterId);
+  await calls.decide([id], [id]);
+  assert.equal((await listTimeSlots(storage, other))[0]?.start_time, '07:30');
+  assert.deepEqual(await periodTimes(storage, semesterId), before);
+});
+
+test('学期不存在：报错并留失败记录，不排队也不写入', async () => {
+  const { calls, snapshots, waiting } = await setup();
+  await assert.rejects(call(calls, 'update_period', { semesterId: '没有', period: 1, start: '07:30' }), /找不到学期 没有/);
+  await assert.rejects(call(calls, 'add_period', { semesterId: '没有', start: '23:00', end: '23:30' }), /找不到学期 没有/);
+  const { log, waiting: queued } = calls.view();
+  assert.deepEqual(log.map((entry) => entry.kind), ['failed', 'failed']);
+  for (const entry of log) assert.match(entry.text, /找不到学期 没有/);
+  assert.deepEqual([queued.length, waiting.length, snapshots.length], [0, 0, 0]);
 });
 
 // ---- 从协议到存储 ----

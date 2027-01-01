@@ -2,7 +2,7 @@
 
 [中文](../../product/assistant.md) · English
 
-Describes the behavior of AI recognition, agenda generation, the assistant and external services. For the implementation, see [AI and the assistant](../../design/ai.md) (in Chinese).
+Describes the behavior of AI recognition, agenda generation, the assistant, external services and access from other AI apps. For the implementation, see [AI and the assistant](../../design/ai.md) (in Chinese).
 
 ## Setup
 
@@ -54,7 +54,7 @@ Conversations are stored only on this device and are not included in backups or 
 
 ## External services (MCP)
 
-The assistant can call external services added by the user. This is currently available in the dev and beta channels.
+The assistant can call external services added by the user. This is available only in the dev and beta versions and is not shown in the release version.
 
 - Add them in 「设置 → AI」 (Settings → AI). A remote service needs an address and access token and works on all three platforms. A local program needs a program, arguments and environment variables, and works only on Windows.
 - Saving first connects and fetches the tool list, where tools can be turned on or off one by one. The assistant can use up to 40 enabled tools.
@@ -68,13 +68,13 @@ The assistant can call external services added by the user. This is currently av
 
 ## Access from other AI apps
 
-Other AI apps that support MCP, such as Claude Desktop and Claude Code, can look up and change the timetable and agenda in DawnTick. This is currently available in the dev and beta channels, on Windows and Android.
+Other AI apps that support MCP, such as Claude Desktop and Claude Code, can look up and change the timetable and agenda in DawnTick. This works on Windows and Android. It is available only in the dev and beta versions and is not shown in the release version.
 
 - Turn it on in 「设置 → AI」 (Settings → AI). It is off by default. Then copy the configuration and paste it into the AI app. The configuration contains an access token, so do not share it.
 - Windows accepts only apps on the same computer by default, and devices on the LAN can be allowed separately. Android accepts devices on the same LAN. LAN traffic is not encrypted, so do not use it on public networks.
 - DawnTick must keep running on Windows, and may stay in the tray. On Android it must be open in the foreground.
 - Timetables, agenda items, semesters, free time and statistics can be looked up. What the AI app reads, including notes, is sent to its provider.
-- New courses, class times, periods, extra lessons and agenda items are written directly. Editing, deleting, rescheduling, marking as done and similar changes open a confirmation in DawnTick, where each can be selected. They expire if not handled within 10 minutes.
+- New courses, class times, periods, extra lessons and agenda items are written directly. Editing, deleting, rescheduling, marking as done and similar changes open a confirmation in DawnTick, where each can be selected. They expire if not handled within 10 minutes. Switching the current semester while they wait does not matter: changes are written to the semester that was current when they were submitted.
 - A snapshot is taken before writing, and 「恢复快照」 (Restore snapshot) can undo the changes.
 - Settings, passwords and keys cannot be read or changed. Restoring snapshots, exporting, syncing and deleting a semester are not available.
 - The settings page can replace the token, change the port and show the access log of the current run. Copy the configuration again after replacing the token.

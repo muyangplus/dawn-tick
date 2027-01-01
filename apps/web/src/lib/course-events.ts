@@ -48,7 +48,7 @@ export function courseEventsOf(
         event,
         kind: event.type === 'exam' ? ('exam' as const) : ('homework' as const),
         when: at === null ? event.on_date : `${formatDate(at, data.timeZone)} ${formatTime(at, data.timeZone)}`,
-        countdown: at === null || at <= now ? null : formatDayCountdown(at, now),
+        countdown: at === null || at <= now ? null : formatDayCountdown(at, now, data.timeZone),
         overdue: event.type === 'homework' && at !== null && at <= now,
       };
     });

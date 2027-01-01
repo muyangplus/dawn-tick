@@ -16,9 +16,11 @@ Describes the rules for homework, exams, labs and events, as well as subscribed 
 
 - Countdown, manual completion, custom times and whether to show on the timetable can be set for each item.
 - Homework, exams, labs and events can all be linked to a course and given high, medium or low priority. Priority is shown in the agenda list and countdowns.
-- Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the period table.
+- Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the semester's period times.
 - New items default to the day being viewed: the selected date on the agenda page and in the day view, and today on other pages.
 - Click a countdown card or timeline item to edit it, even if it is done. Existing reminders stay the same unless you change how far in advance they fire.
+- Days left are counted by calendar date. On the day itself, 「今天」 (today) is shown.
+- The holiday countdown runs to the first day of each holiday. During a holiday it shows 「今天放假：元旦」 (day off today: New Year) and counts down to the next one.
 - Countdown items disappear the day after they end or are marked as done. The floating window and the Android exam widget follow the same rule.
 - After deleting a course, schedule, rescheduling record or item, click 「撤销」 (Undo) in the message within 8 seconds to restore it along with its reminders and steps.
 
@@ -44,6 +46,11 @@ Homework that does not repeat can be split into steps that are checked off one b
 
 When creating an item, type a sentence in Chinese and click 「填入」 (Fill in) or press Enter. The recognized details fill the form, and you can edit them before saving. Recognition runs only on the device, without a network connection.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/phone-add-todo-dark.png">
+  <img src="../../images/phone-add-todo-light.png" width="300" alt="Adding homework by sentence on a phone">
+</picture>
+
 | Content | Examples |
 |---|---|
 | Date | 明天 (tomorrow), 周五 (Friday), 下周二 (next Tuesday), 第 18 周周五 (Friday of week 18), 12 月 25 日 (December 25), 1/5, 月底 (end of the month), 3 天后 (in 3 days) |
@@ -61,6 +68,11 @@ When creating an item, type a sentence in Chinese and click 「填入」 (Fill i
 ### Automatic planning
 
 Turn this on in 「设置 → 时间与日程 → 自动安排复习」 (Settings → Time and agenda → Plan revision automatically); it is off by default. Once on, opening DawnTick from 14 days before an exam plans revision in your free time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/review-dark.png">
+  <img src="../../images/review-light.png" width="820" alt="Confirming planned revision">
+</picture>
 
 | Mode | Behavior |
 |---|---|
@@ -110,6 +122,11 @@ Classes, exams and rescheduling records cannot be selected.
 ## Month view
 
 Click 「月历」 (Month view) on the agenda page to replace the timeline.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/month-dark.png">
+  <img src="../../images/month-light.png" width="820" alt="The month view on a computer">
+</picture>
 
 - Each cell lists the day's exams, homework and events, along with holidays, make-up workdays and make-up classes. Up to 3 are shown, followed by the number remaining. Exams come first, and completed items are struck through.
 - Homework is listed on its due date, and each occurrence of repeating homework and events is listed separately. Classes and labs are not listed.
