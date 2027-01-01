@@ -239,6 +239,10 @@ export function AdaptReview({ storage, semesterId, origin, school, presetContext
         {!page.consistent && origin.by !== 'failed' && <span className="text-xs text-muted">{copy.inconsistent}</span>}
       </section>
 
+      <span className="text-xs text-muted" data-role="adapt-retention">
+        {copy.retention}
+      </span>
+
       {failure !== null && <InlineError>{copy.failures[failure]}</InlineError>}
       {failure === null && tooLarge && <InlineError>{copy.tooLarge}</InlineError>}
       {open !== true && !tooLarge && (
