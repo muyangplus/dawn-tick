@@ -2,7 +2,16 @@
  * 外部 AI 的调用：查询直接回答，纯新增先做快照再写，其余写入排队等用户确认。
  * 不依赖界面与原生层，时钟、快照与通知由调用方给出。
  */
-import { executePlan, findAction, type AiPlanStep, type McpServerCall } from '@dawn-tick/core';
+import {
+  executePlan,
+  findAction,
+  semesterOf,
+  type AiAction,
+  type AiArgs,
+  type AiPlanStep,
+  type McpServerCall,
+  type SemesterRow,
+} from '@dawn-tick/core';
 import type { AssistantContext } from '../assistant/host.ts';
 import { mcpAccessCopy, mcpAccessModelCopy as copy } from '../copy/mcp-access.ts';
 import { errorMessage } from '../lib/errors.ts';
@@ -70,6 +79,15 @@ export interface AccessCalls {
   sweep(): void;
   /** 停用时作废全部等待中的改动 */
   cancelAll(): void;
+}
+
+/**
+ * 按学期写入的动作写进哪个学期；不按学期的为 null。
+ * 没写学期的定在提交时的当前学期：排队和等确认期间当前学期可能换掉，写入会落到另一个学期。
+ */
+async function targetSemester(action: AiAction<AssistantContext>, args: AiArgs, context: AssistantContext): Promise<SemesterRow | null> {
+  const fields = action.parameters['properties'] as Record<string, unknown> | undefined;
+  return fields?.['semesterId'] === undefined ? null : semesterOf(context, args);
 }
 
 export function createAccessCalls(deps: AccessCallsDeps): AccessCalls {
@@ -211,14 +229,25 @@ export function createAccessCalls(deps: AccessCallsDeps): AccessCalls {
       let step: AiPlanStep;
       try {
         const context = deps.context();
-        const params = await action.parse(args, context);
         if (action.risk === 'query') {
-          const result = await action.run(params, context);
+          const result = await action.run(await action.parse(args, context), context);
           record('read', label);
           return result;
         }
         sequence += 1;
-        step = { id: `${prefix}${sequence}`, action: name, args, params: null, preview: await action.preview(params, context), risk: 'write' };
+        const id = `${prefix}${sequence}`;
+        const semester = await targetSemester(action, args, context);
+        const fixed = semester === null ? args : { ...args, semesterId: semester.id };
+        const preview = await action.preview(await action.parse(fixed, context), context);
+        step = {
+          id,
+          action: name,
+          args: fixed,
+          params: null,
+          // 一直写明学期：确认时的当前学期可能已不是提交时的那个
+          preview: semester === null ? preview : mcpAccessCopy.inSemester(semester.name, preview),
+          risk: 'write',
+        };
         if (isDirectWrite(name, args)) {
           const summary = await addNow(step);
           record('added', summary);

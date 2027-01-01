@@ -12,7 +12,7 @@
 | [课表](product/timetable.md) | 学期、周视图与日视图、调课停课、假期 |
 | [日程](product/schedule.md) | 作业、考试、实验与日程，月历与订阅日历 |
 | [导入](product/import.md) | 课表与考试安排的来源和识别规则 |
-| [AI](product/assistant.md) | 识别、生成、助手与外部服务 |
+| [AI](product/assistant.md) | 识别、生成、助手、外部服务与外部 AI 访问 |
 | [提醒](product/reminders.md) | 提前提醒、每晚预告、上课静音与勿扰 |
 | [应用与界面](product/app.md) | 搜索、快捷键、桌面组件、外观、数据与更新 |
 | [范围与决策](product/scope.md) | 做什么、不做什么，已定的口径与术语 |
@@ -45,7 +45,7 @@
 | 文档 | 内容 |
 |---|---|
 | [发布流程](release/process.md) | 渠道、版本号、发版步骤与密钥 |
-| [分发与更新](release/distribution.md) | 产物、下载源与应用更新 |
+| [分发与更新](release/distribution.md) | 产物、更新来源与应用更新 |
 | [截图](images/README.md) | 首页、文档与官网使用的应用截图 |
 
 ## 契约与工具文档

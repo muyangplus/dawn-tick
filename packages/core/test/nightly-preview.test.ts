@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNightlyPreview, type NightlyPreviewInput } from '../src/nightly-preview.ts';
 import { loadReminderData } from '../src/repository.ts';
+import { addDays } from '../src/time.ts';
 import type { CourseRow, CourseScheduleRow, EventRow } from '../src/types.ts';
 import { weeksToMask } from '../src/weeks.ts';
 import { NOW, SEMESTER_ID, courseRow, createStorage, eventRow, scheduleRow, seedStorage } from './kit/index.ts';
@@ -304,4 +305,64 @@ test('不需要手动确认的作业到点即视为完成，不算逾期；只�
   assert.equal(await overdueOf([eventRow('e-hw', 'homework', { ...auto, due_at: at('2026-09-20', '18:00') })]), null);
   const dateOnly = await overdueOf([eventRow('e-hw', 'homework', { ...auto, on_date: '2026-09-20' })]);
   assert.equal(dateOnly?.body, '逾期作业 1 项：9月20日 报告');
+});
+
+/** 9 月 21 日起连着 45 晚：每晚 21:00 发出，预告第二天。 */
+const NIGHTS = Array.from({ length: 45 }, (_, index) => addDays(MONDAY, index));
+const nightsOf = (input: NightlyPreviewInput, rowsOf: () => readonly EventRow[]) =>
+  NIGHTS.map((night) =>
+    buildNightlyPreview({ ...input, occurrences: [], events: rowsOf(), date: addDays(night, 1), sentAt: at(night, '21:00') }),
+  );
+/** 每晚都用全新的行对象，不会用到之前展开的结果。 */
+const freshNightsOf = (input: NightlyPreviewInput, rows: readonly EventRow[]) => nightsOf(input, () => rows.map((row) => ({ ...row })));
+const bodyOn = (previews: ReturnType<typeof nightsOf>, night: string): string | undefined => previews[NIGHTS.indexOf(night)]?.body;
+
+test('同一批重复作业连算多晚，与每晚用新行算出的一致', async () => {
+  const rows = [
+    repeatedHomework(),
+    repeatedHomework({ id: 'e-date', title: '周记', due_at: null, weeks_mask: weeksToMask([3, 5, 6]), done_mask: weeksToMask([5]) }),
+    repeatedHomework({ id: 'e-auto', title: '打卡', manual_done: 0, repeat_freq: 'day', repeat_until: '2026-10-05', weeks_mask: null }),
+    eventRow('e-once', 'homework', { title: '报告', manual_done: 1, due_at: at('2026-10-01', '18:00') }),
+  ];
+  const input = await inputOf(TUESDAY);
+  const previews = nightsOf(input, () => rows);
+  assert.deepEqual(previews, freshNightsOf(input, rows));
+  assert.deepEqual(nightsOf(input, () => rows), previews, '再扫一遍结果不变');
+  assert.equal(bodyOn(previews, MONDAY), '作业 3 项：周记、23:00 习题、23:00 打卡');
+  assert.equal(bodyOn(previews, '2026-10-19'), '作业 1 项：23:00 习题\n逾期作业 5 项：10月13日 周记、10月1日 报告、9月29日 习题 等');
+});
+
+test('勾掉重复作业的某一周后，预告与逾期按新行更新', async () => {
+  const input = await inputOf(TUESDAY);
+  const row = repeatedHomework();
+  const before = nightsOf(input, () => [row]);
+  const checked = { ...row, done_mask: weeksToMask([4]) };
+  const after = nightsOf(input, () => [checked]);
+  assert.equal(bodyOn(before, '2026-09-28'), '作业 1 项：23:00 习题\n逾期作业 1 项：9月22日 习题');
+  assert.equal(bodyOn(after, '2026-09-28'), '逾期作业 1 项：9月22日 习题');
+  assert.equal(bodyOn(before, '2026-10-05'), '逾期作业 2 项：9月29日 习题、9月22日 习题');
+  assert.equal(bodyOn(after, '2026-10-05'), '逾期作业 1 项：9月22日 习题');
+  assert.deepEqual(after, freshNightsOf(input, [checked]));
+  assert.deepEqual(nightsOf(input, () => [row]), before, '取消勾选后恢复');
+});
+
+test('换时区、学期起始日或周数后，同一行重复作业重新展开', async () => {
+  const input = await inputOf(TUESDAY);
+  const { semester } = input;
+  assert.ok(semester !== undefined);
+  const rows = [repeatedHomework({ weeks_mask: weeksToMask([3, 4, 7, 9]) })];
+  const base = nightsOf(input, () => rows);
+  const variants: Array<[name: string, input: NightlyPreviewInput, night: string, body: string | undefined]> = [
+    // 纽约 11 月 1 日退出夏令时，当地钟点仍是 11:00
+    ['时区', { ...input, timeZone: 'America/New_York' }, '2026-11-02', '作业 1 项：11:00 习题\n逾期作业 3 项：10月20日 习题、9月29日 习题、9月22日 习题'],
+    ['起始日', { ...input, semester: { ...semester, start_date: '2026-09-14' } }, '2026-10-05', '作业 1 项：23:00 习题\n逾期作业 1 项：9月29日 习题'],
+    ['周数', { ...input, semester: { ...semester, total_weeks: 6 } }, '2026-10-19', '逾期作业 2 项：9月29日 习题、9月22日 习题'],
+  ];
+  for (const [name, changed, night, body] of variants) {
+    const previews = nightsOf(changed, () => rows);
+    assert.deepEqual(previews, freshNightsOf(changed, rows), name);
+    assert.notDeepEqual(previews, base, name);
+    assert.equal(bodyOn(previews, night), body, name);
+    assert.deepEqual(nightsOf(input, () => rows), base, `${name}换回去`);
+  }
 });

@@ -28,7 +28,27 @@ test('倒计时：分钟补零、超一小时带小时位、到点文案各不�
 
   assert.equal(formatShortCountdown(30_000), '1 分钟');
   assert.equal(formatShortCountdown(90 * 60_000), '1 小时 30 分');
-  assert.equal(formatDayCountdown(now + 2 * 86_400_000, now), '2 天');
+  assert.equal(formatDayCountdown(now + 2 * 86_400_000, now, 'Asia/Shanghai'), '2 天');
+});
+
+test('剩余天数：按日历日算，不按满 24 小时', () => {
+  const days = (target: string, now: string): string =>
+    formatDayCountdown(Date.parse(`${target}+08:00`), Date.parse(`${now}+08:00`), 'Asia/Shanghai');
+  assert.equal(days('2026-10-14T14:00', '2026-10-14T08:00'), '今天', '当天稍晚');
+  assert.equal(days('2026-10-15T09:00', '2026-10-14T08:00'), '1 天', '25 小时后仍是明天');
+  assert.equal(days('2026-10-15T00:30', '2026-10-14T23:59'), '1 天', '不到一小时但已过零点');
+  assert.equal(days('2027-01-01T09:00', '2026-12-31T20:00'), '1 天', '跨年');
+  assert.equal(days('2027-01-02T00:00', '2026-12-30T23:00'), '3 天', '跨年多天');
+  assert.equal(days('2026-10-14T07:00', '2026-10-14T08:00'), '今天', '当天已过');
+  assert.equal(days('2026-10-12T08:00', '2026-10-14T08:00'), '今天', '早已过去');
+});
+
+test('剩余天数：同一对时刻在不同时区可以差一天', () => {
+  // 上海 10/14 23:00 → 10/15 01:00；纽约都在 10/14
+  const now = Date.parse('2026-10-14T23:00:00+08:00');
+  const target = Date.parse('2026-10-15T01:00:00+08:00');
+  assert.equal(formatDayCountdown(target, now, 'Asia/Shanghai'), '1 天');
+  assert.equal(formatDayCountdown(target, now, 'America/New_York'), '今天');
 });
 
 test('日期戳：本地与 UTC 两种口径', () => {

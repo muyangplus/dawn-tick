@@ -37,6 +37,7 @@ import { isScanAvailable, type ScannedPairRequest } from './lib/scan.ts';
 import { connectShareTarget, routeShare, type IncomingShare } from './lib/share-target.ts';
 import { connectQuickActions, type QuickAction } from './lib/quick-actions.ts';
 import { useBreakpoint, useMediaQuery } from './lib/use-media.ts';
+import { useStableHandlers } from './lib/use-stable-handlers.ts';
 import { CourseForm } from './screens/course-form.tsx';
 import { LessonDetailOpener } from './screens/cards/schedule-cards.tsx';
 import { ScheduleView } from './screens/schedule-view.tsx';
@@ -46,6 +47,7 @@ import { TimetablePage } from './screens/timetable/timetable-page.tsx';
 import { WeekView } from './screens/week-view.tsx';
 import { storageStatusLabel } from './storage-config.ts';
 import { formatWindowRange } from './app/lesson-cell.ts';
+import type { LessonCell } from './data.ts';
 import { NoticeDialog, RemoteNewerDialog, UpdateDialog } from './components/app-dialogs.tsx';
 import { ReleaseNotesDialog } from './components/update/release-notes-dialog.tsx';
 import { ErrorScreen, LoadingScreen, StorageFallbackBanner, StorageFallbackFirstRun } from './components/app-screens.tsx';
@@ -338,6 +340,18 @@ export function App() {
     }
   });
 
+  /** 翻页时先改窗口、数据随后才到：回调引用不变，周视图不必跟着空画一遍 */
+  const weekHandlers = useStableHandlers({
+    onImport: actions.openImport,
+    onAddCourse: actions.addActions.course,
+    onRestore: () => openSetting({ group: 'storage', setting: transferCopy.importBackup }),
+    onSelectLesson: (cell: LessonCell) => void actions.openLesson(cell),
+    onMoveLesson: (cell: LessonCell, date: string, period: number) => actions.openAdjustForDrop(cell, date, period),
+    onQuickCreate: actions.openQuickCreate,
+    onPrevWindow: () => session.shiftWindow(-settings.viewDays),
+    onNextWindow: () => session.shiftWindow(settings.viewDays),
+  });
+
   if (session.error !== null) {
     return (
       <>
@@ -436,14 +450,7 @@ export function App() {
                   showCancelled={settings.showCancelled}
                   compact={!isDesktop}
                   fontSize={settings.fontSize}
-                  onImport={actions.openImport}
-                  onAddCourse={actions.addActions.course}
-                  onRestore={() => openSetting({ group: 'storage', setting: transferCopy.importBackup })}
-                  onSelectLesson={(cell) => void actions.openLesson(cell)}
-                  onMoveLesson={(cell, date, period) => actions.openAdjustForDrop(cell, date, period)}
-                  onQuickCreate={actions.openQuickCreate}
-                  onPrevWindow={() => session.shiftWindow(-settings.viewDays)}
-                  onNextWindow={() => session.shiftWindow(settings.viewDays)}
+                  {...weekHandlers}
                 />
               ) : (
                 <TodayView

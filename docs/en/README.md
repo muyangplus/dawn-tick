@@ -14,7 +14,7 @@ The app interface is in Chinese only, so these pages quote interface labels in C
 | [Timetable](product/timetable.md) | Semesters, week and day views, rescheduling, cancellations and holidays |
 | [Agenda](product/schedule.md) | Homework, exams, labs and events, the month view and subscribed calendars |
 | [Import](product/import.md) | Sources and recognition rules for timetables and exam schedules |
-| [AI](product/assistant.md) | Recognition, generation, the assistant and external services |
+| [AI](product/assistant.md) | Recognition, generation, the assistant, external services and access from other AI apps |
 | [Reminders](product/reminders.md) | Advance reminders, the nightly preview, silencing during class and Do Not Disturb |
 | [App and interface](product/app.md) | Search, shortcuts, widgets, appearance, data and updates |
 | [Scope and decisions](product/scope.md) | What the app does and does not do, settled rules and terminology |

@@ -1,5 +1,5 @@
 import { expandEventDates } from './event-dates.ts';
-import { expandRepeats, isDoneOn } from './event-repeats.ts';
+import { expandRepeats, isDoneOn, isRepeating } from './event-repeats.ts';
 import type { Occurrence } from './expand.ts';
 import { eventAnchors, type ReminderInput } from './reminders.ts';
 import { DEFAULT_TIME_ZONE, WEEKDAY_LABELS, dateWallClockToEpoch, dayOfWeek, formatDate, formatTime } from './time.ts';
@@ -30,10 +30,24 @@ interface DayEvent {
   event: EventRow;
 }
 
-/** 作业的各次截止时刻，每周重复的逐周展开。 */
+/** 已展开的作业：一次扫描要算十几晚的预告，同一行只展开一次；行改动后是新对象，自然失效。 */
+const expandedHomework = new WeakMap<EventRow, { key: string; rows: readonly EventRow[] }>();
+
+/** 作业的各次，每周重复的逐周一行；没有学期时原样返回。 */
+function homeworkRows(event: EventRow, input: NightlyPreviewInput, timeZone: string): readonly EventRow[] {
+  const { semester } = input;
+  if (semester === undefined || !isRepeating(event)) return [event];
+  const key = `${semester.start_date}|${semester.total_weeks}|${timeZone}`;
+  const cached = expandedHomework.get(event);
+  if (cached?.key === key) return cached.rows;
+  const rows = expandRepeats([event], semester, timeZone);
+  expandedHomework.set(event, { key, rows });
+  return rows;
+}
+
+/** 作业的各次截止时刻。 */
 function dueTimes(event: EventRow, input: NightlyPreviewInput, timeZone: string): number[] {
-  const rows = input.semester === undefined ? [event] : expandRepeats([event], input.semester, timeZone);
-  return rows.flatMap((row) => row.due_at ?? []);
+  return homeworkRows(event, input, timeZone).flatMap((row) => row.due_at ?? []);
 }
 
 /** 该类型当天的未完成条目，按时刻排序。作业看截止时刻，其余看开始时刻；放假当天没有实验。 */
@@ -60,8 +74,8 @@ function monthDay(date: string): string {
 function overdueLine(input: NightlyPreviewInput, sentAt: number, timeZone: string): string | null {
   const today = formatDate(sentAt, timeZone);
   const homework = input.events.filter((event) => event.deleted_at === null && event.type === 'homework');
-  const rows = input.semester === undefined ? homework : expandRepeats(homework, input.semester, timeZone);
-  const items = rows
+  const items = homework
+    .flatMap((event) => homeworkRows(event, input, timeZone))
     .flatMap((row) => {
       const at = row.due_at ?? row.end_at ?? row.start_at;
       const date = at === null ? row.on_date : formatDate(at, timeZone);

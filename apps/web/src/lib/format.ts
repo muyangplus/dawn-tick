@@ -1,3 +1,4 @@
+import { diffDays, formatDate } from '@dawn-tick/core';
 import { formatCopy } from '../copy/format.ts';
 
 /**
@@ -39,8 +40,9 @@ export function formatShortCountdown(milliseconds: number): string {
   return minutes === 0 ? formatCopy.hours(hours) : formatCopy.hoursMinutes(hours, minutes);
 }
 
-export function formatDayCountdown(targetEpochMs: number, nowEpochMs: number): string {
-  const days = Math.ceil((targetEpochMs - nowEpochMs) / 86_400_000);
+/** 剩余天数按 `timeZone` 的日历日算，不按满 24 小时；当天及以前为「今天」。 */
+export function formatDayCountdown(targetEpochMs: number, nowEpochMs: number, timeZone: string): string {
+  const days = diffDays(formatDate(targetEpochMs, timeZone), formatDate(nowEpochMs, timeZone));
   if (days <= 0) return formatCopy.today;
   return formatCopy.days(days);
 }
