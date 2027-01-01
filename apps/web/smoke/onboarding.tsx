@@ -147,7 +147,7 @@ export async function runOnboardingCases(check: Check): Promise<void> {
   const vacuumEmpty = remounted.container.querySelector<HTMLElement>('[data-role="week-empty"]');
   const vacuumButtons = [...(vacuumEmpty?.querySelectorAll('button') ?? [])].map((item) => (item.textContent ?? '').trim());
   check(
-    '还没有课程的空态：依次给出导入课表、手动添加、恢复备份',
+    '暂无课程的空态：依次给出导入课表、手动添加、恢复备份',
     vacuumEmpty?.getAttribute('data-empty-state') === 'vacuum' &&
       (vacuumEmpty.textContent ?? '').includes(weekCopy.firstTitle) &&
       !(vacuumEmpty.textContent ?? '').includes(weekCopy.vacuumTitle) &&
@@ -161,12 +161,12 @@ export async function runOnboardingCases(check: Check): Promise<void> {
   const countdownEntries = remounted.container.querySelector<HTMLElement>('[data-role="countdown-entries"]');
   const countdownBadges = remounted.container.querySelector<HTMLElement>('[data-role="countdown-badges"]');
   check(
-    '倒计时卡徽标区与条目区固定分区，空条目区给「加考试」',
+    '倒计时卡徽标区与条目区固定分区，空条目区给「添加考试」',
     countdownBadges !== null &&
       countdownEntries !== null &&
       (countdownEntries.textContent ?? '').includes(countdownCopy.emptyTitle) &&
       countdownEntries.querySelectorAll('button').length === 1 &&
-      (countdownEntries.querySelector('button')?.textContent ?? '').trim() === '加考试',
+      (countdownEntries.querySelector('button')?.textContent ?? '').trim() === '添加考试',
     `徽标区=${countdownBadges === null ? '无' : '有'} 条目区=${countdownEntries?.textContent?.trim().slice(0, 40) ?? '(无)'}`,
   );
   // 倒计时空态按钮与打开的表单类型一致：点「加考试」后类型按钮必须是考试
@@ -174,7 +174,7 @@ export async function runOnboardingCases(check: Check): Promise<void> {
   await flush(14);
   const countdownExamKind = document.querySelector('[aria-label="待办类型：考试"]');
   check(
-    'P1-01 倒计时空态「加考试」打开考试表单',
+    'P1-01 倒计时空态「添加考试」打开考试表单',
     countdownExamKind?.getAttribute('aria-pressed') === 'true' &&
       document.querySelector('[aria-label="开考时间"]') !== null,
     `类型选中=${countdownExamKind?.getAttribute('aria-pressed') ?? '(无表单)'}`,
@@ -292,7 +292,7 @@ export async function runOnboardingCases(check: Check): Promise<void> {
     '',
   );
 
-  // 引导页导入与设置页对齐：文件接受 JSON / Base64 文本 / 整包 zip，提示同一句话
+  // 引导页导入与设置页对齐：文件接受 JSON / Base64 文本 / ZIP 整包，提示同一句话
   const onboardFileInput = remounted.container.querySelector<HTMLInputElement>('input[aria-label="选择备份文件"]');
   const onboardImportText = remounted.container.querySelector<HTMLTextAreaElement>(
     '[data-role="onboarding-import-text"]',
@@ -300,13 +300,13 @@ export async function runOnboardingCases(check: Check): Promise<void> {
   const onboardFormats =
     remounted.container.querySelector('[data-role="onboarding-import-formats"]')?.textContent?.trim() ?? '';
   check(
-    '引导页导入支持整包 zip 且格式提示与设置页一致',
+    '引导页导入支持 ZIP 整包且格式提示与设置页一致',
     onboardFileInput !== null &&
       onboardFileInput.accept.includes('.zip') &&
       onboardFileInput.accept.includes('.json') &&
       onboardImportText !== null &&
       onboardFormats === onboardingCopy.importFormats &&
-      ['JSON', 'Base64', 'zip'].every((format) => transferCopy.importFormatsHint.includes(format)),
+      ['JSON', 'Base64', 'ZIP'].every((format) => transferCopy.importFormatsHint.includes(format)),
     `accept=${onboardFileInput?.accept ?? '(无)'} 提示=${onboardFormats || '(无)'}`,
   );
   // 粘贴 Base64 走同一套解析：解析成功后先出现覆盖后果，再让用户确认
@@ -385,13 +385,13 @@ export async function runOnboardingCases(check: Check): Promise<void> {
     ),
     remounted.container.querySelector('[data-role="onboarding-school-picked"]')?.textContent?.trim() ?? '(无)',
   );
-  if (clickByText(remounted.container, '创建并开始')) await flush(30);
+  if (clickByText(remounted.container, '新建并开始')) await flush(30);
   if (clickByText(remounted.container, '设置')) await flush(16);
   await openSettingsGroup(remounted.container, '作息与选校');
   const onboardClock = (period: number, field: '开始' | '结束'): string =>
     remounted.container.querySelector<HTMLInputElement>(`input[aria-label="第 ${period} 节${field}时间"]`)?.value ?? '';
   check(
-    '引导页所选学校在创建学期时套用为该校作息',
+    '引导页所选学校在新建学期时套用为该校作息',
     startInputs(remounted.container).length === 14 &&
       onboardClock(3, '开始') === '09:55' &&
       onboardClock(3, '结束') === '10:40',

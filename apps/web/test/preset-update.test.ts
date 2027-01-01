@@ -355,7 +355,7 @@ test('checkPresetUpdate：离线、404、JSON 非法都收敛成可读错误', a
   });
   assert.equal(offline.available, false);
   assert.equal(offline.version, null);
-  assert.match(String(offline.error), /无法连接预设源/);
+  assert.match(String(offline.error), /无法连接预设来源/);
 
   const notFound = await checkPresetUpdate({
     cachedVersion: '1.0.0',
@@ -463,13 +463,13 @@ test('checkPresetUpdate：两个来源都失败时给可读文案（最后一条
   assert.equal(network.available, false);
   assert.equal(network.version, null);
   assert.equal(network.source, undefined);
-  assert.match(String(network.error), /^无法连接预设源（.*fetch failed.*）$/);
+  assert.match(String(network.error), /^无法连接预设来源（.*fetch failed.*）$/);
 
   const notFound = await checkPresetUpdate({
     cachedVersion: '1.0.0',
     fetchImpl: async () => jsonResponse({}, false, 404),
   });
-  assert.equal(notFound.error, '预设源返回 404', '保留旧文案口径，调用方不必改');
+  assert.equal(notFound.error, '预设来源返回 404', '保留旧文案口径，调用方不必改');
 
   const undecodable = await checkPresetUpdate({
     cachedVersion: '1.0.0',
@@ -483,7 +483,7 @@ test('checkPresetUpdate：两个来源都失败时给可读文案（最后一条
     fetchImpl: async (input) =>
       isRaw(input) ? jsonResponse({}, false, 404) : jsonResponse({ encoding: 'none', content: '' }),
   });
-  assert.equal(wrongEncoding.error, '预设源返回的 contents 编码不受支持：none');
+  assert.equal(wrongEncoding.error, '预设来源返回的 contents 编码不受支持：none');
 });
 
 test('fetchSnapshot：正常下载并通过哈希校验', async () => {
@@ -508,14 +508,14 @@ test('fetchSnapshot：哈希不符、结构不对、HTTP 失败、版本号非�
   );
   await assert.rejects(
     () => fetchSnapshot('1.1.0', async () => jsonResponse({}, false, 500)),
-    /预设快照下载失败：预设源返回 500/,
+    /预设快照下载失败：预设来源返回 500/,
   );
   await assert.rejects(
     () =>
       fetchSnapshot('1.1.0', async () => {
         throw new Error('fetch failed');
       }),
-    /无法连接预设源/,
+    /无法连接预设来源/,
   );
   await assert.rejects(() => fetchSnapshot('../evil', async () => jsonResponse(DEMO_SNAPSHOT)), /版本号不合法/);
 });
@@ -541,14 +541,14 @@ test('fetchSnapshot：两个来源都失败时给出可读错误', async () => {
         if (isRaw(input)) throw new Error('fetch failed');
         return jsonResponse({}, false, 500);
       }),
-    /预设快照下载失败：预设源返回 500/,
+    /预设快照下载失败：预设来源返回 500/,
   );
   await assert.rejects(
     () =>
       fetchSnapshot('1.1.0', async () => {
         throw new Error('fetch failed');
       }),
-    /预设快照下载失败：无法连接预设源（fetch failed）/,
+    /预设快照下载失败：无法连接预设来源（fetch failed）/,
   );
 });
 
@@ -931,7 +931,7 @@ test('索引：结构或类型异常都只被拒绝，绝不抛非预期异常',
 test('索引：schemaVersion 高于本版能消费的版本时提示升级', () => {
   const index = cloneIndex();
   index['schemaVersion'] = PRESET_SCHEMA_VERSION + 1;
-  assert.match(String(describePresetIndexProblem(index)), /schemaVersion 2.*请升级应用/);
+  assert.match(String(describePresetIndexProblem(index)), /schemaVersion 2.*请更新晓刻/);
 });
 
 // —— 预设下载源：官网优先，GitHub 兜底与确认 ——
@@ -1047,7 +1047,7 @@ test('checkPresetUpdate：不允许换源时官网失败不请求 GitHub，也�
   const down = presetRoutes({ [SITE_PRESET_VERSION]: notFound });
   const failed = await checkPresetUpdate({ cachedVersion: '1.0.0', source: 'site', fetchImpl: down.fetchImpl });
   assert.deepEqual(down.seen, [SITE_PRESET_VERSION]);
-  assert.equal(failed.error, '预设源返回 404');
+  assert.equal(failed.error, '预设来源返回 404');
 
   const current = presetRoutes({ [SITE_PRESET_VERSION]: presetVersion('1.0.0') });
   await checkPresetUpdate({ cachedVersion: '1.0.0', source: 'site', fetchImpl: current.fetchImpl });

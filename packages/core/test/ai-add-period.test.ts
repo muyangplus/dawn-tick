@@ -39,8 +39,8 @@ test('add_period：最后一节 23:20 下课，追加 23:30-23:50 成功且时�
   const context = await seeded();
   await withLatePeriod(context);
   const { preview, result } = await addPeriod(context, { start: '23:30', end: '23:50' });
-  assert.equal(preview, '追加第 8 节 23:30-23:50');
-  assert.equal(result, '已追加第 8 节');
+  assert.equal(preview, '添加第 8 节 23:30-23:50');
+  assert.equal(result, '已添加第 8 节');
   const slots = await slotsOf(context);
   assert.equal(slots.length, 8);
   assert.deepEqual(slots.at(-1), [8, '23:30', '23:50']);
@@ -99,7 +99,7 @@ test('add_period：白天追加非 45 分钟的一节，时间与间隔都按目
   const context = await seeded();
   // 种子最后一节 14:55-15:40；隔 20 分钟追加 90 分钟的一节
   const { preview } = await addPeriod(context, { start: '16:00', end: '17:30' });
-  assert.equal(preview, '追加第 7 节 16:00-17:30');
+  assert.equal(preview, '添加第 7 节 16:00-17:30');
   assert.deepEqual((await slotsOf(context)).at(-1), [7, '16:00', '17:30']);
 });
 
@@ -122,7 +122,7 @@ test('add_period：计划里连续两次晚间追加，执行时各自接在当�
   }
   const execution = await executePlan(plan, ACTIONS, context);
   assert.equal(execution.failed, null);
-  assert.deepEqual(execution.done.map((done) => done.summary), ['已追加第 8 节', '已追加第 9 节']);
+  assert.deepEqual(execution.done.map((done) => done.summary), ['已添加第 8 节', '已添加第 9 节']);
   assert.deepEqual((await slotsOf(context)).slice(-2), [
     [8, '23:25', '23:40'],
     [9, '23:45', '23:58'],

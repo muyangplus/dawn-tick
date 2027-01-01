@@ -7,7 +7,7 @@ test('非安卓平台没有主屏小组件', async () => {
   assert.equal(hasMobileWidgets(), false);
   assert.deepEqual(await pinWidget('next'), {
     status: 'unsupported',
-    reason: '当前平台没有主屏小组件',
+    reason: '当前平台没有桌面小组件',
   });
   assert.equal(await readMobileWidgetStates(), null);
 });

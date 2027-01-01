@@ -238,7 +238,7 @@ test('探测：先快速 /ping，再刷新令牌；401 失效、连不上离线'
     const offline = await probeLanPairing(pairing, NOW);
     assert.equal(offline.state, 'offline');
     assert.match(offline.error ?? '', /ECONNREFUSED/);
-    assert.deepEqual(calls, ['ping'], '旧地址连不上时不再等完整的刷新超时');
+    assert.deepEqual(calls, ['ping'], '旧地址无法连接时不再等完整的刷新超时');
   } finally {
     restore();
   }

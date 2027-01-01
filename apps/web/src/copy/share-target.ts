@@ -7,7 +7,7 @@ export const shareTargetCopy = {
   unnamed: '未命名文件',
   retryNext: '请重新分享，或在晓刻里选择文件导入',
   busy: '请先保存或关闭正在编辑的内容，再重新分享',
-  importShareTitle: '导入同学的课表？',
-  importShareDescription: '会新建一个学期，不影响当前学期。',
+  importShareTitle: '导入同学的课表',
+  importShareDescription: '会新建一个学期，不影响当前学期',
   importShareConfirm: '导入',
 } as const;

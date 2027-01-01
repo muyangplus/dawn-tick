@@ -29,9 +29,9 @@ export async function runBackupTransferCases(check: Check): Promise<void> {
     '',
   );
   // 整包 zip：可选把预设与日志一起打包，导出格式仍是三选一
-  if (clickByLabel(document.body, '导出为整包 zip')) await flush(6);
+  if (clickByLabel(document.body, '导出为 ZIP 整包')) await flush(6);
   check(
-    '整包 zip 可选打包预设与日志',
+    'ZIP 整包 可选打包预设与日志',
     document.querySelector('input[aria-label="整包包含预设"]') !== null &&
       document.querySelector('input[aria-label="整包包含日志文件"]') !== null,
     '',

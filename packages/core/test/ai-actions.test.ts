@@ -153,8 +153,8 @@ test('semesterOf：不给学期 id 时用当前学期', async () => {
 
 test('semesterOf：没有任何学期时提示先新建', async () => {
   const context = contextOf(createStorage());
-  await rejectsArg(context, 'list_courses', {}, /^还没有学期/);
-  await rejectsArg(context, 'get_lessons', { from: '2026-09-07' }, /^还没有学期/);
+  await rejectsArg(context, 'list_courses', {}, /^暂无学期/);
+  await rejectsArg(context, 'get_lessons', { from: '2026-09-07' }, /^暂无学期/);
 });
 
 test('semesterOf：别人的学期、已删除的学期都找不到', async () => {
@@ -669,7 +669,7 @@ test('delete_semester：高危，连同课程与日程删除', async () => {
   assert.deepEqual(await alive<CourseScheduleRow>(context.storage, 'course_schedules'), []);
   assert.deepEqual(await alive<EventRow>(context.storage, 'events'), []);
   await rejectsArg(context, 'delete_semester', { id: SEMESTER_ID }, `找不到学期 ${SEMESTER_ID}`);
-  await rejectsArg(context, 'list_courses', {}, /^还没有学期/);
+  await rejectsArg(context, 'list_courses', {}, /^暂无学期/);
 });
 
 // ---- 节次 ----
@@ -699,8 +699,8 @@ test('update_period：参数校验', async () => {
 test('add_period：在最后一节后追加', async () => {
   const context = await seeded();
   const { preview, result } = await call(context, 'add_period', { start: '15:50', end: '16:35' });
-  assert.equal(preview, '追加第 7 节 15:50-16:35');
-  assert.equal(result, '已追加第 7 节');
+  assert.equal(preview, '添加第 7 节 15:50-16:35');
+  assert.equal(result, '已添加第 7 节');
   const slots = (await alive<TimeSlotRow>(context.storage, 'time_slots')).filter((slot) => slot.semester_id === SEMESTER_ID);
   const added = slots.find((slot) => slot.period_no === 7);
   assert.deepEqual([added?.start_time, added?.end_time], ['15:50', '16:35']);
@@ -711,7 +711,7 @@ test('add_period：没有节次时从第 1 节开始，时刻补齐前导零', a
   const context = await seeded();
   await context.storage.collection<SemesterRow>('semesters').put(semesterRow({ id: 'sem-e', name: '空学期', is_active: 0 }));
   const { preview } = await call(context, 'add_period', { semesterId: 'sem-e', start: '8:05', end: '8:50' });
-  assert.equal(preview, '追加第 1 节 08:05-08:50');
+  assert.equal(preview, '添加第 1 节 08:05-08:50');
   const slots = (await alive<TimeSlotRow>(context.storage, 'time_slots')).filter((slot) => slot.semester_id === 'sem-e');
   assert.deepEqual(slots.map((slot) => [slot.period_no, slot.start_time, slot.end_time]), [[1, '08:05', '08:50']]);
 });
@@ -722,7 +722,7 @@ test('add_period：参数校验', async () => {
   await rejectsArg(context, 'add_period', { start: '17:00', end: '16:00' }, '下课时间要晚于上课时间');
   await rejectsArg(context, 'add_period', { start: '15:30', end: '16:15' }, '上课时间不能早于第 6 节下课（15:40）');
   // 正好接在下课时刻可以
-  assert.equal(await previewOf(context, 'add_period', { start: '15:40', end: '16:25' }), '追加第 7 节 15:40-16:25');
+  assert.equal(await previewOf(context, 'add_period', { start: '15:40', end: '16:25' }), '添加第 7 节 15:40-16:25');
 
   await context.storage.collection<SemesterRow>('semesters').put(semesterRow({ id: 'sem-full', name: '满节', is_active: 0 }));
   const slots = context.storage.collection<TimeSlotRow>('time_slots');
@@ -741,10 +741,10 @@ test('add_period：同一计划里两次追加，执行时各自接在当时的�
     ['add_period', { start: '16:45', end: '17:30' }],
   ]);
   // 生成计划时两步都看到 6 节
-  assert.deepEqual(plan.map((planned) => planned.preview), ['追加第 7 节 15:50-16:35', '追加第 7 节 16:45-17:30']);
+  assert.deepEqual(plan.map((planned) => planned.preview), ['添加第 7 节 15:50-16:35', '添加第 7 节 16:45-17:30']);
   const execution = await executePlan(plan, ACTIONS, context);
   assert.equal(execution.failed, null);
-  assert.deepEqual(execution.done.map((done) => done.summary), ['已追加第 7 节', '已追加第 8 节']);
+  assert.deepEqual(execution.done.map((done) => done.summary), ['已添加第 7 节', '已添加第 8 节']);
   const slots = (await alive<TimeSlotRow>(context.storage, 'time_slots'))
     .filter((slot) => slot.semester_id === SEMESTER_ID)
     .sort((a, b) => a.period_no - b.period_no);
@@ -807,8 +807,8 @@ test('create_course：带排课时段，周次缺省为全学期', async () => {
     ],
   };
   const { preview, result } = await call(context, 'create_course', args);
-  assert.equal(preview, '新建课程「线性代数」（赵老师）：周二 第 3-4 节，1-20周 A-101；周四 第 1 节，1-3周');
-  assert.equal(result, '已新建课程「线性代数」');
+  assert.equal(preview, '添加课程「线性代数」（赵老师）：周二 第 3-4 节，1-20周 A-101；周四 第 1 节，1-3周');
+  assert.equal(result, '已添加课程「线性代数」');
   const course = (await alive<CourseRow>(context.storage, 'courses')).find((item) => item.name === '线性代数');
   assert.ok(course !== undefined);
   assert.deepEqual(
@@ -830,7 +830,7 @@ test('create_course：带排课时段，周次缺省为全学期', async () => {
 test('create_course：不带时段与教师时预览只有课程名，学分可为空', async () => {
   const context = await seeded();
   const { preview } = await call(context, 'create_course', { name: '体育', credits: null });
-  assert.equal(preview, '新建课程「体育」');
+  assert.equal(preview, '添加课程「体育」');
   const course = (await alive<CourseRow>(context.storage, 'courses')).find((item) => item.name === '体育');
   assert.deepEqual([course?.credits, course?.teacher], [null, null]);
 });
@@ -893,7 +893,7 @@ test('update_course：参数校验', async () => {
 test('delete_course：连同时段删除', async () => {
   const context = await seeded();
   const { preview, result } = await call(context, 'delete_course', { id: 'c-1' });
-  assert.equal(preview, '删除课程「高等数学」及其全部时段');
+  assert.equal(preview, '删除课程「高等数学」及其全部排课');
   assert.equal(result, '已删除课程「高等数学」');
   assert.notEqual((await row<CourseRow>(context.storage, 'courses', 'c-1')).deleted_at, null);
   assert.notEqual((await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1')).deleted_at, null);
@@ -905,8 +905,8 @@ test('delete_course：连同时段删除', async () => {
 test('add_schedule：按课程所在学期校验节次与周次', async () => {
   const context = await seeded();
   const { preview, result } = await call(context, 'add_schedule', { courseId: 'c-2', dayOfWeek: 5, periodStart: 1, periodEnd: 2, weeks: [1, 2], room: '实验楼' });
-  assert.equal(preview, `给「大学物理」加时段：周五 第 1-2 节，${describeWeeks(weeksToMask([1, 2]), 20)} 实验楼`);
-  assert.equal(result, '已给「大学物理」加时段');
+  assert.equal(preview, `给「大学物理」添加排课：周五 第 1-2 节，${describeWeeks(weeksToMask([1, 2]), 20)} 实验楼`);
+  assert.equal(result, '已给「大学物理」添加排课');
   const added = (await alive<CourseScheduleRow>(context.storage, 'course_schedules')).filter((item) => item.course_id === 'c-2' && item.day_of_week === 5);
   assert.deepEqual(added.map((item) => [item.period_start, item.period_end, item.weeks_mask, item.room]), [[1, 2, weeksToMask([1, 2]), '实验楼']]);
 
@@ -921,7 +921,7 @@ test('add_schedule：周次上限随学期总周数', async () => {
   const context = await seeded();
   await context.storage.collection<SemesterRow>('semesters').put(semesterRow({ total_weeks: 16 }));
   await rejectsArg(context, 'add_schedule', { courseId: 'c-1', dayOfWeek: 1, periodStart: 1, weeks: [17] }, '参数 weeks 里的值应为 1-16 的整数');
-  assert.equal(await previewOf(context, 'add_schedule', { courseId: 'c-1', dayOfWeek: 2, periodStart: 1 }), '给「高等数学」加时段：周二 第 1 节，1-16周');
+  assert.equal(await previewOf(context, 'add_schedule', { courseId: 'c-1', dayOfWeek: 2, periodStart: 1 }), '给「高等数学」添加排课：周二 第 1 节，1-16周');
 });
 
 test('课程所在学期已删除时按找不到课程拒绝', async () => {
@@ -943,7 +943,7 @@ async function scheduleFixture(): Promise<AiCoreContext> {
 test('update_schedule：没给的字段沿用原值（含周次与教室）', async () => {
   const context = await scheduleFixture();
   const { preview, result } = await call(context, 'update_schedule', { id: 's-1', dayOfWeek: 2 });
-  assert.equal(preview, '「高等数学」的时段改为：周二 第 1-2 节，1-16周 R1');
+  assert.equal(preview, '「高等数学」的排课改为：周二 第 1-2 节，1-16周 R1');
   assert.equal(result, '已修改「高等数学」的时段');
   const updated = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
   assert.deepEqual(
@@ -954,12 +954,12 @@ test('update_schedule：没给的字段沿用原值（含周次与教室）', as
 
 test('update_schedule：只给开始节次时结束节次随之重置', async () => {
   const context = await scheduleFixture();
-  assert.equal(await previewOf(context, 'update_schedule', { id: 's-1', periodStart: 4 }), '「高等数学」的时段改为：周一 第 4 节，1-16周 R1');
+  assert.equal(await previewOf(context, 'update_schedule', { id: 's-1', periodStart: 4 }), '「高等数学」的排课改为：周一 第 4 节，1-16周 R1');
   await call(context, 'update_schedule', { id: 's-1', periodStart: 3, periodEnd: 4 });
   const updated = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
   assert.deepEqual([updated.period_start, updated.period_end], [3, 4]);
   // 显式 null 与不给一样：开始与结束节次都沿用原值
-  assert.equal(await previewOf(context, 'update_schedule', { id: 's-1', periodStart: null, dayOfWeek: 2 }), '「高等数学」的时段改为：周二 第 3-4 节，1-16周 R1');
+  assert.equal(await previewOf(context, 'update_schedule', { id: 's-1', periodStart: null, dayOfWeek: 2 }), '「高等数学」的排课改为：周二 第 3-4 节，1-16周 R1');
   // 只改结束节次：开始节次不变
   await call(context, 'update_schedule', { id: 's-1', periodEnd: 5 });
   const again = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
@@ -969,7 +969,7 @@ test('update_schedule：只给开始节次时结束节次随之重置', async ()
 test('update_schedule：改周次、空串清空教室', async () => {
   const context = await scheduleFixture();
   const { preview } = await call(context, 'update_schedule', { id: 's-1', weeks: [2, 4], room: '' });
-  assert.equal(preview, `「高等数学」的时段改为：周一 第 1-2 节，${describeWeeks(weeksToMask([2, 4]), 20)}`);
+  assert.equal(preview, `「高等数学」的排课改为：周一 第 1-2 节，${describeWeeks(weeksToMask([2, 4]), 20)}`);
   const updated = await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1');
   assert.deepEqual([updated.weeks_mask, updated.room], [weeksToMask([2, 4]), null]);
   await call(context, 'update_schedule', { id: 's-1', room: '新教室' });
@@ -1001,7 +1001,7 @@ test('update_schedule：参数校验', async () => {
   await context.storage.collection<CourseRow>('courses').put(courseRow('c-dead', '已删课', { deleted_at: NOW }));
   await schedules.put(scheduleRow('s-of-dead', 'c-dead', [1]));
   await rejectsArg(context, 'update_schedule', {}, '缺少参数 id');
-  await rejectsArg(context, 'update_schedule', { id: 's-dead', dayOfWeek: 2 }, '找不到排课时段 s-dead');
+  await rejectsArg(context, 'update_schedule', { id: 's-dead', dayOfWeek: 2 }, '找不到排课 s-dead');
   await rejectsArg(context, 'update_schedule', { id: 's-of-dead', dayOfWeek: 2 }, '找不到课程 c-dead');
   await rejectsArg(context, 'update_schedule', { id: 's-1', periodStart: 2, periodEnd: 1 }, '结束节次不能早于开始节次');
   await rejectsArg(context, 'update_schedule', { id: 's-1', periodEnd: 7 }, '参数 periodEnd 不能大于 6');
@@ -1013,11 +1013,11 @@ test('update_schedule：参数校验', async () => {
 test('delete_schedule：删除一个时段', async () => {
   const context = await seeded();
   const { preview, result } = await call(context, 'delete_schedule', { id: 's-1' });
-  assert.equal(preview, '删除「高等数学」周一 第 1-2 节的时段');
-  assert.equal(result, '已删除「高等数学」的一个时段');
+  assert.equal(preview, '删除「高等数学」周一 第 1-2 节的排课');
+  assert.equal(result, '已删除「高等数学」的一条排课');
   assert.notEqual((await row<CourseScheduleRow>(context.storage, 'course_schedules', 's-1')).deleted_at, null);
   assert.equal((await row<CourseRow>(context.storage, 'courses', 'c-1')).deleted_at, null);
-  await rejectsArg(context, 'delete_schedule', { id: 's-1' }, '找不到排课时段 s-1');
+  await rejectsArg(context, 'delete_schedule', { id: 's-1' }, '找不到排课 s-1');
 });
 
 // ---- 假日与上课日 ----
@@ -1335,7 +1335,7 @@ test('set_reminder：参数校验', async () => {
   await rejectsArg(context, 'set_reminder', { targetType: 'course' }, '缺少参数 targetId');
   await rejectsArg(context, 'set_reminder', { targetType: 'semester', targetId: 'c-1' }, '参数 targetType 只能是 course / schedule / event');
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-none' }, '找不到课程 c-none');
-  await rejectsArg(context, 'set_reminder', { targetType: 'schedule', targetId: 's-none' }, '找不到排课时段 s-none');
+  await rejectsArg(context, 'set_reminder', { targetType: 'schedule', targetId: 's-none' }, '找不到排课 s-none');
   await rejectsArg(context, 'set_reminder', { targetType: 'event', targetId: 'h-1' }, 'h-1 不是日程条目');
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: 10081 }, '参数 advanceMinutes 不能大于 10080');
   await rejectsArg(context, 'set_reminder', { targetType: 'course', targetId: 'c-1', advanceMinutes: -1 }, '参数 advanceMinutes 不能小于 0');

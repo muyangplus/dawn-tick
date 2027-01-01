@@ -178,7 +178,7 @@ export async function runTimetableBackgroundCases(check: Check): Promise<void> {
     await flush(4);
     const kept = await readTimetableBackground(storage);
     check(
-      '课表背景图：图片打不开时提示原因，原来的背景图不变',
+      '课表背景图：图片无法打开时提示原因，原来的背景图不变',
       refused && look(PREVIEW) === '图片 0.7' && kept?.image === IMAGE && kept.fade === 70,
       `提示=${refused} 预览=${look(PREVIEW)} 已存=${kept === null ? '(无)' : kept.fade}`,
     );

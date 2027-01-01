@@ -292,7 +292,7 @@ mod tests {
 
         let (id, code, message) = error_of(relay_line(CALL, &url, TOKEN));
         assert_eq!((id, code), (json!(7), -32603));
-        assert!(message.starts_with("连不上晓刻"), "{message}");
+        assert!(message.starts_with("无法连接晓刻"), "{message}");
 
         assert_eq!(error_of(relay_with(CALL, 504, "{}").1).2, crate::copy::mcp_access::HANDLER_TIMEOUT);
         assert_eq!(error_of(relay_with(CALL, 500, "oops").1).2, crate::copy::mcp_access::relay_status(500));

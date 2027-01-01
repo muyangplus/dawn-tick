@@ -9,6 +9,6 @@ export const nextSemesterCopy = {
   dismissWhat: '保存失败',
   dismissNext: '请重试',
   dialogTitle: '新建下学期',
-  dialogDescription: '创建后切换到新学期，接着导入课表',
-  dialogDescriptionLastWeek: '创建后切换到新学期并导入课表。本学期没上完的课可在课表页左上角切回',
+  dialogDescription: '新建后切换到新学期，接着导入课表',
+  dialogDescriptionLastWeek: '新建后切换到新学期并导入课表。本学期没上完的课可在课表页左上角切回',
 } as const;

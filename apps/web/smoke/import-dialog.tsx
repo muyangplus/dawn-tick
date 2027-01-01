@@ -223,7 +223,7 @@ export async function runImportDialogCases(check: Check): Promise<void> {
       `展开=${successToggle?.getAttribute('aria-expanded') ?? '(无)'}`,
     );
     if (clickByText(importApp.container, '识别并预览')) await flush(22);
-    // P2-02：预览支持全选 / 清空 / 反选
+    // P2-02：预览支持全选 / 全不选 / 反选
     const preview = importApp.container.querySelector('[data-role="import-preview"]');
     const previewBoxes = (): HTMLInputElement[] => [
       // 排除 P2-16 的「只看冲突项」开关：这里数的是行勾选框
@@ -244,7 +244,7 @@ export async function runImportDialogCases(check: Check): Promise<void> {
       preview !== null && previewBoxes().length > 0 && previewBoxes().every((box) => box.checked);
     const batchBar = preview?.querySelector<HTMLElement>('[data-role="import-batch"]');
     if (batchBar !== null && batchBar !== undefined) {
-      clickByText(batchBar, '清空');
+      clickByText(batchBar, '全不选');
       await flush(8);
       batchOk =
         batchOk &&
@@ -269,7 +269,7 @@ export async function runImportDialogCases(check: Check): Promise<void> {
       await flush(8);
     }
     check(
-      '预览支持全选 / 清空 / 反选',
+      '预览支持全选 / 全不选 / 反选',
       batchOk,
       `勾选=${previewBoxes().filter((box) => box.checked).length}/${previewBoxes().length} ${previewText().slice(0, 24)}`,
     );
@@ -373,7 +373,7 @@ export async function runImportDialogCases(check: Check): Promise<void> {
     const batchBar = previewBox()?.querySelector<HTMLElement>('[data-role="import-batch"]');
     let batchOk = batchBar !== null && batchBar !== undefined;
     if (batchBar !== null && batchBar !== undefined) {
-      clickByText(batchBar, '清空');
+      clickByText(batchBar, '全不选');
       await flush(6);
       batchOk =
         batchOk &&

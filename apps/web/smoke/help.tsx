@@ -53,7 +53,7 @@ export async function runHelpCases(check: Check): Promise<void> {
       helpApp.container.querySelector('[data-role="view-root"]')?.textContent ?? ''
     ).slice(0, 50)}`,
   );
-  if (helpSearch !== null) setInputValue(helpSearch, '下载源');
+  if (helpSearch !== null) setInputValue(helpSearch, '更新来源');
   await flush(8);
   const filteredEntries = [...helpApp.container.querySelectorAll<HTMLElement>('[data-role="help-entry"]')];
   const filteredCount = helpApp.container.querySelector<HTMLElement>('[data-role="help-result-count"]')?.textContent ?? '';

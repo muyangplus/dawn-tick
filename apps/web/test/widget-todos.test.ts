@@ -282,7 +282,7 @@ test('读库抛错的那条留着，其余写入并清掉；下次重来', async
   const second = await addTodo(storage);
   const fake = fakePlugin([{ id: first, date: '' }, { id: second, date: '' }]);
   const broken = interceptGet(storage, (id) => {
-    if (id === first) throw new Error('数据库打不开');
+    if (id === first) throw new Error('数据库无法打开');
   });
   assert.equal(await drainWidgetTodos(broken, fake.plugin), 1);
   assert.deepEqual(fake.state.pending, [{ id: first, date: '' }]);
@@ -472,11 +472,11 @@ test('读库抛错只记日志，不清也不刷新；下次事件重来', async
   const id = await addTodo(storage);
   let broken = true;
   const flaky = interceptGet(storage, () => {
-    if (broken) throw new Error('数据库打不开');
+    if (broken) throw new Error('数据库无法打开');
   });
   const fake = fakePlugin([{ id, date: '' }]);
   const { applied, stop } = await connected(flaky, fake);
-  assert.deepEqual(warnings('小组件勾选写入失败，下次重试'), ['数据库打不开']);
+  assert.deepEqual(warnings('小组件勾选写入失败，下次重试'), ['数据库无法打开']);
   assert.deepEqual([fake.state.cleared.length, fake.state.pending.length, applied.count], [0, 1, 0]);
 
   broken = false;

@@ -13,7 +13,7 @@ export interface Failure {
   text: string;
 }
 
-/** 去掉首尾空白与句末标点：拼接时统一补句号，避免出现「。。」或「；。」。 */
+/** 去掉首尾空白与句末标点：拼接时统一标点，避免出现「。。」或「；。」。 */
 function tidy(value: string): string {
   return value.trim().replace(/[。；;，,.\s]+$/u, '');
 }
@@ -23,8 +23,9 @@ export function fail(what: string, reason: string, next: string): Failure {
   const why = tidy(reason);
   const then = tidy(next);
   const sentences = [why, then].filter((part) => part !== '');
-  const body = sentences.length === 0 ? '' : `${sentences.join('。')}。`;
-  return { title, body, text: body === '' ? title : `${title}：${body}` };
+  const body = sentences.join('。');
+  if (body === '') return { title, body, text: title };
+  return { title, body, text: why === '' ? `${title}，${then}` : `${title}：${body}` };
 }
 
 /** 只取单行文案的便捷入口。 */

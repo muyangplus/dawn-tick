@@ -12,7 +12,7 @@ export const storageCopy = {
   locationAndroid: '存储位置：应用私有目录（不可改）',
   customLabel: '自定义存储位置',
   customHint: '留空用默认位置',
-  customHelp: '相对路径以程序目录为起点。重启后生效。',
+  customHelp: '相对路径以程序目录为起点。重启后生效',
   saveLabel: '保存存储位置',
   saveButton: '保存位置',
   resetLabel: '恢复默认存储位置',
@@ -20,7 +20,7 @@ export const storageCopy = {
   openDataDir: '打开数据目录',
   openDataDirNext: '请手动到程序目录查看',
   dbDetail: (file: string, sizeKb: number | null, sidecars: readonly string[]) =>
-    `数据库文件：${file}（${sizeKb === null ? '尚未创建' : `${sizeKb} KB`}）` +
+    `数据库文件：${file}（${sizeKb === null ? '未生成' : `${sizeKb} KB`}）` +
     (sidecars.length > 0 ? `，附带 ${sidecars.join(' / ')}` : '，无附带文件'),
 
   saving: '正在保存存储位置…',
@@ -41,7 +41,7 @@ export const storageCopy = {
 
   transferTitle: '导出与导入',
 
-  walLabel: '启用 WAL 日志模式',
+  walLabel: '使用 WAL 日志模式',
   walSaved: '已保存 WAL 日志模式',
   walAuto: (on: boolean) => `跟随默认：便携版关闭、安装版开启（当前${on ? '开启' : '关闭'}）`,
   walOn: '已手动开启：数据库旁有 -wal / -shm 两个文件',

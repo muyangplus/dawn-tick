@@ -162,7 +162,7 @@ export function useTimetableActions(input: {
   /** 拖动入口的加课：预填节次与周次后打开课程表单 */
   const openQuickCreate = useCallback(
     (preset: CourseFormPreset): void => {
-      if (!guardWrite('新建课程')) return;
+      if (!guardWrite('添加课程')) return;
       setEditingCourse(null);
       setQuickCreate(preset);
       setCourseFormOpenState(true);
@@ -271,7 +271,7 @@ export function useTimetableActions(input: {
 
   const openEvent = useCallback(
     (event: EventRow): void => {
-      if (!guardWrite('编辑日程')) return;
+      if (!guardWrite('编辑待办')) return;
       // 展开后的行只是其中一次，编辑的是整条；记下是哪一次，删除时可以只跳过它
       setEditingEvent(data?.repeats.get(event.id) ?? event);
       setEditingDate(event.on_date);
@@ -309,7 +309,7 @@ export function useTimetableActions(input: {
   const addActions = useMemo<AddActionHandlers>(
     () => ({
       course: () => {
-        if (!guardWrite('新建课程')) return;
+        if (!guardWrite('添加课程')) return;
         setEditingCourse(null);
         setQuickCreate(null);
         setCourseFormOpenState(true);

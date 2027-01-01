@@ -144,7 +144,7 @@ test('recognizeWithAi：学期没有作息时节次上限按 20', async () => {
 
 test('recognizeWithAi：学期不存在时不调用 AI', async () => {
   const { client, requests } = fakeClient('[]');
-  await assert.rejects(recognizeWithAi(client, new MemoryStorage(), 'missing', 'x'), /学期不存在/);
+  await assert.rejects(recognizeWithAi(client, new MemoryStorage(), 'missing', 'x'), /暂无学期/);
   assert.equal(requests.length, 0);
 });
 
@@ -213,6 +213,6 @@ test('recognizeImageWithAi：非法条目逐条跳过并说明，合法条目保
 
 test('recognizeImageWithAi：学期不存在时图片不外发', async () => {
   const { client, requests } = fakeClient('[]');
-  await assert.rejects(recognizeImageWithAi(client, new MemoryStorage(), 'missing', IMAGE), /学期不存在/);
+  await assert.rejects(recognizeImageWithAi(client, new MemoryStorage(), 'missing', IMAGE), /暂无学期/);
   assert.equal(requests.length, 0);
 });

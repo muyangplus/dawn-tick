@@ -398,7 +398,7 @@ test('网络与格式异常都有可读原因', async () => {
     fetchImpl: async () => manifestResponse({}, false, 404),
   });
   // 404 走 API 口径（旧文案「更新源返回 404」只用于其他非 2xx 状态）
-  assert.equal(httpError.error, '该渠道还没有发布记录');
+  assert.equal(httpError.error, '该渠道暂无发布记录');
 });
 
 test('GitHub 的 version.json 不可达时退回旧 Releases 接口（兼容兜底）', async () => {

@@ -62,7 +62,7 @@ export async function semesterOf(context: AiCoreContext, args: AiArgs, key = 'se
     return row;
   }
   const active = await activeSemester(context.storage, context.userId);
-  if (active === undefined) throw new AiArgError('还没有学期，先新建一个');
+  if (active === undefined) throw new AiArgError('暂无学期，请先新建');
   return active;
 }
 
@@ -158,7 +158,7 @@ export const listPeriodsAction = defineAction<AiCoreContext, SemesterRow>({
 
 export const listCoursesAction = defineAction<AiCoreContext, SemesterRow>({
   name: 'list_courses',
-  description: '列出某学期的课程及其排课时段（星期、节次、周次、教室），含课程 id 与时段 id',
+  description: '列出某学期的课程及其排课（星期、节次、周次、教室），含课程 id 与时段 id',
   parameters: objectSchema(semesterArg),
   risk: 'query',
   parse: (args, context) => semesterOf(context, args),

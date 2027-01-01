@@ -11,7 +11,7 @@ import { parsePairPayload } from '../src/lan-pair-payload.ts';
 
 test('Web / 桌面不可用，安卓桩可用', async () => {
   assert.equal(isScanAvailable(), false);
-  await assert.rejects(scanPairPayload(), /仅限安卓版/);
+  await assert.rejects(scanPairPayload(), /仅限 Android 版/);
   await stopScan();
 
   setPairScannerForTests({ scan: async () => null });

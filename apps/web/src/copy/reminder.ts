@@ -10,14 +10,14 @@ export const reminderCopy = {
   },
   snoozed: (minutes: number) => `已贪睡 ${minutes} 分钟`,
   muted: (minutes: number) => `已勿扰 ${minutes} 分钟`,
-  doneMissingTarget: '标记完成失败：找不到该条目',
-  doneFailed: '标记完成失败，请到条目里重试',
+  doneMissingTarget: '标记完成失败：找不到这条待办',
+  doneFailed: '标记完成失败，请在待办里重试',
   doneToast: '已标记完成',
   actionFailed: '处理提醒动作失败，请重试',
-  permissionDenied: '通知权限未授予，提醒不会弹出。请在系统设置开启通知',
+  permissionDenied: '通知权限未授权，提醒不会弹出。请在系统设置开启通知',
 
   notifyState: {
-    loading: '读取中…',
+    loading: '正在读取…',
     unsupported: '当前环境不支持通知',
     unreadable: '通知状态不可读',
     'not-applied': '未申请',

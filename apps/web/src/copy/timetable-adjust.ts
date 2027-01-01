@@ -55,7 +55,7 @@ export const adjustCopy = {
   },
   cancelTargetsAria: '停课对象',
   cancelTargets: {
-    schedule: '只这个上课时段',
+    schedule: '这条排课',
     course: '整门课',
   },
   cancelFromLabel: '开始日',
@@ -64,13 +64,13 @@ export const adjustCopy = {
   cancelNothing: '这段日期里没有要停的课，或者都已停课',
   cancelConfirmTitle: '批量停课',
   cancelConfirmDescription: (count: number, first: string, last: string) =>
-    `将写入 ${count} 条停课记录（${first} 至 ${last}），可在课表上单击课次逐条删除。`,
+    `将写入 ${count} 条停课记录（${first} 至 ${last}），可在课表上单击课次逐条删除`,
   cancelConfirmButton: (count: number) => `停课 ${count} 次`,
   endConfirmTitle: '结课',
   endConfirmDescription: (week: number, count: number) =>
     count === 0
-      ? `第 ${week} 周之后的周次将从排课里移除，可在课程编辑里改回周次。`
-      : `第 ${week} 周剩下的 ${count} 次课记停课，之后的周次从排课里移除，可在课程编辑里改回周次。`,
+      ? `第 ${week} 周之后的周次将从排课里移除，可在课程编辑里改回周次`
+      : `第 ${week} 周剩下的 ${count} 次课记停课，之后的周次从排课里移除，可在课程编辑里改回周次`,
   endConfirmButton: '确认结课',
   endDone: (week: number) => `已结课：第 ${week} 周之后不再上课`,
   examBusy: '正在改为考试…',
@@ -121,8 +121,8 @@ export const adjustCopy = {
   examEndAria: '考试结束节',
   examNoteLabel: '备注（可选）',
   examNoteAria: '考试备注',
-  examNotePlaceholder: '如 开卷、带计算器',
-  examFootnote: '考试写入日程并倒计时。原课次按停课处理。',
+  examNotePlaceholder: '如：开卷、带计算器',
+  examFootnote: '考试写入日程并倒计时。原课次按停课处理',
 
   /** 调休 */
   swapFromLabel: '原日期课表',
@@ -132,8 +132,8 @@ export const adjustCopy = {
   /** 临时加课 */
   extraCourseLabel: '已有课程',
   extraNameLabel: '或自定义课程名称',
-  extraNameHint: '填写后按此名称新建课程',
-  extraNamePlaceholder: '如 形势与政策（补课）',
+  extraNameHint: '填写后按此名称添加课程',
+  extraNamePlaceholder: '如：形势与政策（补课）',
   extraDateLabel: '加课日期',
   extraFootnote: '只加这一次，可在课程管理里删除',
 
@@ -152,7 +152,7 @@ export const adjustCopy = {
   targetWeekOutOfSemester: (first: string, last: string) =>
     `目标周超出学期范围（${first} 至 ${last}），请换一周`,
   thisScopeCrossWeek: '「这一次」只改本周；跨周请改用「指定日期」',
-  noSlotForPeriods: (start: number, end: number) => `第 ${start}–${end} 节没有作息时间，请先在节次设置中补上`,
+  noSlotForPeriods: (start: number, end: number) => `第 ${start}–${end} 节没有作息时间，请先在作息设置中补上`,
   pickExtraCourse: '请选择课程或填写课程名称',
 
   /** 写进数据的标题：调课记录、停课记录、考试与调休日程 */

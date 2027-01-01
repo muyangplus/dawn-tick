@@ -35,10 +35,10 @@ test('回退标记落在返回的 Storage 上，普通存储不会被误判', ()
   assert.equal(isFallbackStorage(plain), false);
   assert.equal(isFallbackStorage(null), false);
 
-  const opened = markStorageFallback(plain, '原生库打不开');
+  const opened = markStorageFallback(plain, '原生库无法打开');
   assert.equal(isFallbackStorage(opened), true);
   assert.equal(opened.fallback, true);
-  assert.equal(opened.fallbackReason, '原生库打不开');
+  assert.equal(opened.fallbackReason, '原生库无法打开');
   // 状态行：回退时一定带「临时回退」，否则维持真实类型
   assert.equal(storageStatusLabel('原生 SQLite', true), '原生 SQLite · 临时回退');
   assert.equal(storageStatusLabel('原生 SQLite', false), '原生 SQLite');
