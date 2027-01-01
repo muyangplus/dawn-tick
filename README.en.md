@@ -26,7 +26,7 @@ The app interface is currently in Chinese only. The English pages quote interfac
 - **Import**: ICS, CSV, Excel, academic system pages, and recognition from screenshots
 - **Agenda**: homework, exams, labs and events, adding items by typing a sentence, planning revision before exams, month view, subscribed calendars
 - **Reminders**: reminders before class, several reminders per item, a nightly preview, Do Not Disturb hours, and automatic silencing during class on Android
-- **AI**: recognize timetables and exams, create agenda items, and query or change your timetable in a chat. You supply your own service and key
+- **AI**: recognize timetable screenshots and images of notices and turn them into courses and agenda items, saved after you check them. You can also query or change your timetable in a chat. You supply your own service and key, and images need a model that supports them
 - **Widgets**: a floating window on Windows and five home screen widgets on Android
 - **Data**: automatic backups, export and import, sync over WebDAV or the local network
 

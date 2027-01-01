@@ -5,6 +5,12 @@
 
 ## [未发布]
 
+## [0.18.2] - 2027-01-01
+
+### 变更
+
+- **更正学校适配的保存说明**：此前撤回时只写「将删除已上传的内容」，没有提到云备份。官网的云备份包含上传的内容，每份保留 365 天，撤回或删除后，到期前仍可能留有副本。上传前与撤回时都会写明
+
 ## [0.18.1] - 2027-01-01
 
 ### 变更
@@ -773,7 +779,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.18.1...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.18.2...dev
+[0.18.2]: https://github.com/muyangplus/dawn-tick/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/muyangplus/dawn-tick/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/muyangplus/dawn-tick/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/muyangplus/dawn-tick/compare/v0.17.0...v0.17.1
