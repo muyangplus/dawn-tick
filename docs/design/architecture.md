@@ -20,7 +20,7 @@
 
 1. 启动时 `apps/web/src/db/platform.ts` 选择存储驱动，必要时执行迁移与恢复。
 2. 界面经 `apps/web/src/data.ts` 读取学期快照，由 core 展开成每天的课次。
-3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，翻页与提醒扫描据此判断能否复用已读出的数据（`read-cache.ts`）。`app_meta` 的写入不计入。
+3. 写操作经 core 的 `mutations` 校验后落库，并增加写入代数，翻页与提醒扫描据此判断能否复用已读出的数据（`read-cache.ts`）。`app_meta` 的写入不计入。翻页复用快照时，与查看窗口无关的课次、重复条目与假期也沿用上次的结果（`data/load.ts`）。
 4. 数据变化后，界面层更新[提醒计划](reminders.md)，并把数据写给悬浮窗和 Android 小组件。
 
 ## 核心模块

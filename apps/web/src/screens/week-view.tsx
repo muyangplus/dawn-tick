@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { dayOfWeek as nextDayOfWeek, WEEKDAY_LABELS, weekOfDate, type FontSizeMode } from '@dawn-tick/core';
 import { lessonShown, type AppData, type LessonCell } from '../data.ts';
 import { FONT_SCALE } from '../design/tokens.ts';
@@ -59,7 +59,8 @@ export interface WeekViewProps {
   background?: TimetableBackground | null;
 }
 
-export function WeekView({
+/** 数据与设置没变就不重画；各回调要用引用不变的版本（`lib/use-stable-handlers.ts`）。 */
+export const WeekView = memo(function WeekView({
   data,
   showOtherWeeks,
   showCancelled,
@@ -395,4 +396,4 @@ export function WeekView({
       {drag !== null && <DragGhost drag={drag} />}
     </section>
   );
-}
+});

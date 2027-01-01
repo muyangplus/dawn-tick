@@ -34,6 +34,9 @@ interface Input {
   onChanged: () => void;
 }
 
+/** 清空时用同一个数组：状态没变，不会让整个界面重画一遍 */
+const NO_PLANS: readonly AutoReviewPlan[] = [];
+
 /** 有没有要看的：没有考试也没有自动排的复习时，不去读整张表。 */
 function relevant(data: AppData): boolean {
   return data.exams.length > 0 || data.todos.some((row) => row.type === 'exam' || reviewRefOf(row.id)?.auto === true);
@@ -58,7 +61,7 @@ function toastWithUndo(message: string, undo: () => Promise<void>, onUndone: () 
 
 /** 考试临近时排复习：数据每次载入后，先调整已排的，再给没排过的考试排一份。 */
 export function useAutoReview({ storage, userId, mode, data, onChanged }: Input): AutoReview {
-  const [plans, setPlans] = useState<readonly AutoReviewPlan[]>([]);
+  const [plans, setPlans] = useState<readonly AutoReviewPlan[]>(NO_PLANS);
   const [postponed, setPostponed] = useState<ReadonlySet<string>>(new Set());
   const changed = useRef(onChanged);
   changed.current = onChanged;
@@ -76,7 +79,7 @@ export function useAutoReview({ storage, userId, mode, data, onChanged }: Input)
       if (loaded.semester === null) return;
       const context = { userId, semesterId: loaded.semester.id, timeZone: loaded.timeZone };
       const ids = await writeAutoReviews(target, next, context, Date.now());
-      setPlans([]);
+      setPlans(NO_PLANS);
       if (ids.length > 0) {
         logInfo('todo', '已自动安排复习', { exams: next.length, count: ids.length });
         toastWithUndo(copy.added(ids.length), () => deleteEvents(target, ids), () => changed.current());
@@ -88,7 +91,7 @@ export function useAutoReview({ storage, userId, mode, data, onChanged }: Input)
 
   useEffect(() => {
     if (storage === null || data === null || data.semester === null || mode === 'off' || !relevant(data)) {
-      setPlans([]);
+      setPlans(NO_PLANS);
       return undefined;
     }
     let stale = false;
@@ -112,7 +115,7 @@ export function useAutoReview({ storage, userId, mode, data, onChanged }: Input)
       const next = planAutoReviews(data, rows, now, new Set(await readDismissed(storage)));
       if (stale) return;
       if (mode === 'write' && next.length > 0) await write(storage, data, next);
-      else setPlans(next);
+      else setPlans(next.length === 0 ? NO_PLANS : next);
     });
     return () => {
       stale = true;
@@ -138,7 +141,7 @@ export function useAutoReview({ storage, userId, mode, data, onChanged }: Input)
         if (storage === null) return;
         try {
           await addDismissed(storage, shown.map((plan) => plan.exam.id));
-          setPlans([]);
+          setPlans(NO_PLANS);
         } catch (cause: unknown) {
           toast.error(copy.dismissFailed(errorMessage(cause)));
           throw cause;

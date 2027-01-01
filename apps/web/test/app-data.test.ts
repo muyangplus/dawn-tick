@@ -703,6 +703,128 @@ test('翻页复用学期快照：库没写过不再整表读，写过之后重�
   assert.ok(fresh.courses.some((item) => item.name === '大学物理'));
 });
 
+/** 一个学期：周二的高数（全部周）、周三的物理（第 7 周）、每周重复的作业、考试与调课。 */
+async function openForFlip(name: string) {
+  const { storage: counting, reads } = countReads(await openIndexedDbStorage(name));
+  const storage = validatedStorage(counting);
+  const semester = await createSemester(storage, { userId: USER_ID, name: '测试学期', startDate: '2026-09-07', totalWeeks: 20, timeZone: TIME_ZONE });
+  const semesterId = String(semester['id']);
+  const own = { userId: USER_ID, semesterId };
+  const math = await createCourse(storage, { semesterId, name: '高等数学' });
+  const physics = await createCourse(storage, { semesterId, name: '大学物理' });
+  const weeks = Array.from({ length: 20 }, (_, index) => index + 1);
+  const tuesday = await createSchedule(storage, { courseId: String(math['id']), dayOfWeek: 2, periodStart: 1, periodEnd: 2, weeks });
+  await createSchedule(storage, { courseId: String(physics['id']), dayOfWeek: 3, periodStart: 3, periodEnd: 4, weeks: [7] });
+  const due = Date.UTC(2026, 9, 15, 12, 0);
+  await createEvent(storage, {
+    ...own, type: 'homework', title: '周报', onDate: '2026-10-15', startAt: due, dueAt: due,
+    weeksMask: weeksToMask([6, 7, 9, 10]), asDayOfWeek: 4, countdown: true,
+  });
+  await createEvent(storage, { ...own, type: 'exam', title: '期中', startAt: Date.UTC(2026, 10, 10, 1, 0), countdown: true });
+  await createEvent(storage, { ...own, type: 'holiday', title: '校庆', onDate: '2026-10-16' });
+  await createReschedule(storage, { ...own, refScheduleId: String(tuesday['id']), onDate: '2026-10-20', action: 'cancel' });
+  /** 学期列表每次都读，不在复用范围内 */
+  const bodyReads = (): string[] => reads.filter((store) => store !== 'semesters');
+  return { storage, semesterId, own, reads, bodyReads };
+}
+
+const FLIP_SETTINGS = { ...DEFAULT_SETTINGS, viewDays: 7, hideWeekends: false };
+
+test('翻页复用：与窗口无关的结果沿用同一份，网格随窗口变，内容与重新读取一致', async () => {
+  const { storage, reads, bodyReads } = await openForFlip('flow-flip-view');
+  const first = await loadAppData(storage, FLIP_SETTINGS, { windowStart: '2026-10-12' });
+  reads.length = 0;
+  const flipped = await loadAppData(storage, FLIP_SETTINGS, { windowStart: '2026-10-19', reuseSnapshot: true });
+  assert.deepEqual(bodyReads(), []);
+
+  const shared = [
+    'courses', 'exams', 'todos', 'countdowns', 'reschedules', 'repeats', 'steps',
+    'holidayLabels', 'workdayDates', 'makeupDays', 'undecidedWorkdays',
+  ] as const;
+  for (const key of shared) assert.equal(flipped[key], first[key], key);
+  assert.deepEqual(flipped.todos.map((row) => row.on_date), ['2026-10-15', '2026-10-22', '2026-11-05', '2026-11-12']);
+
+  const namesAt = (data: typeof first, key: string) => (data.grid.get(key) ?? []).filter((cell) => cell.inWeek).map((cell) => cell.name);
+  assert.deepEqual(namesAt(first, '2026-10-13:1'), ['高等数学']);
+  assert.deepEqual(namesAt(flipped, '2026-10-13:1'), []);
+  assert.deepEqual(namesAt(first, '2026-10-21:3'), []);
+  assert.deepEqual(namesAt(flipped, '2026-10-21:3'), ['大学物理']);
+
+  assert.deepEqual(flipped, await loadAppData(storage, FLIP_SETTINGS, { windowStart: '2026-10-19' }));
+  const back = await loadAppData(storage, FLIP_SETTINGS, { windowStart: '2026-10-12', reuseSnapshot: true });
+  assert.deepEqual(back, first, '翻回去');
+});
+
+test('翻页复用：写入后再载入能看到新条目与新状态', async () => {
+  const { storage, own } = await openForFlip('flow-flip-write');
+  const windowStart = '2026-10-19';
+  const before = await loadAppData(storage, FLIP_SETTINGS, { windowStart });
+  const weekly = before.todos.find((row) => row.title === '周报');
+  assert.ok(weekly !== undefined);
+
+  await createEvent(storage, { ...own, type: 'homework', title: '新作业', onDate: '2026-10-21', countdown: true });
+  const added = await loadAppData(storage, FLIP_SETTINGS, { windowStart, reuseSnapshot: true });
+  for (const rows of [added.todos, added.countdowns]) assert.ok(rows.some((row) => row.title === '新作业'));
+  assert.ok(!before.todos.some((row) => row.title === '新作业'), '之前的结果不被改动');
+
+  await setEventDone(storage, weekly.id, true, '2026-10-22');
+  const done = await loadAppData(storage, FLIP_SETTINGS, { windowStart, reuseSnapshot: true });
+  assert.deepEqual(done.todos.filter((row) => row.id === weekly.id).map((row) => row.done), [0, 1, 0, 0]);
+
+  await createEvent(storage, { ...own, type: 'holiday', title: '停课一天', onDate: '2026-10-21' });
+  const holiday = await loadAppData(storage, FLIP_SETTINGS, { windowStart });
+  assert.equal(holiday.holidayLabels.get('2026-10-21'), '停课一天');
+  assert.deepEqual(holiday.lessonsByDate.get('2026-10-21') ?? [], []);
+});
+
+test('翻页复用：跨过零点后按新的今天计算', async (t) => {
+  const { storage, own, reads, bodyReads } = await openForFlip('flow-flip-midnight');
+  const midnight = Date.UTC(2026, 9, 20, 16, 0);
+  // 学期后很远的补课：12 月 20 日还在今天 60 天以外，过了零点才进范围
+  const semester = await createSemester(storage, { userId: USER_ID, name: '短学期', startDate: '2026-09-07', totalWeeks: 7, timeZone: TIME_ZONE, isActive: true });
+  const course = await createCourse(storage, { semesterId: String(semester['id']), name: '高等数学' });
+  const lesson = async (day: number): Promise<string> =>
+    String((await createSchedule(storage, { courseId: String(course['id']), dayOfWeek: day, periodStart: 1, periodEnd: 2, weeks: [7] }))['id']);
+  await lesson(2);
+  await lesson(3);
+  await createReschedule(storage, {
+    ...own, semesterId: String(semester['id']), refScheduleId: await lesson(4), onDate: '2026-10-22', action: 'move',
+    newDate: '2026-12-20', newPeriodStart: 1, newPeriodEnd: 2,
+  });
+
+  t.mock.timers.setTime(midnight - 10_000);
+  const before = await loadAppData(storage, FLIP_SETTINGS);
+  assert.equal(before.today, '2026-10-20');
+  assert.deepEqual(before.todayLessons.map((item) => item.date), ['2026-10-20']);
+  assert.equal(before.lessonsByDate.has('2026-12-20'), false);
+
+  t.mock.timers.setTime(midnight + 10_000);
+  reads.length = 0;
+  const after = await loadAppData(storage, FLIP_SETTINGS, { reuseSnapshot: true });
+  assert.deepEqual(bodyReads(), [], '用的还是同一份快照');
+  assert.equal(after.today, '2026-10-21');
+  assert.deepEqual(after.todayLessons.map((item) => item.date), ['2026-10-21']);
+  assert.deepEqual(after.tomorrowLessons, []);
+  assert.equal(after.lessonsByDate.has('2026-12-20'), true);
+  assert.deepEqual(after, await loadAppData(storage, FLIP_SETTINGS));
+});
+
+test('翻页复用：换显示时区后重复条目按新时区展开', async (t) => {
+  // 上海 20:00 = 纽约 08:00，两地同一天
+  t.mock.timers.setTime(Date.UTC(2026, 9, 13, 12, 0));
+  const { storage, reads, bodyReads } = await openForFlip('flow-flip-zone');
+  const shanghai = await loadAppData(storage, FLIP_SETTINGS);
+  reads.length = 0;
+  const settings = { ...FLIP_SETTINGS, timeZone: 'America/New_York' };
+  const newYork = await loadAppData(storage, settings, { reuseSnapshot: true });
+  assert.deepEqual(bodyReads(), [], '用的还是同一份快照');
+  assert.equal(newYork.today, shanghai.today);
+  // 纽约 11 月 1 日退出夏令时，当地钟点不变，之后的两次晚一小时
+  const shifts = newYork.todos.map((row, index) => (row.due_at ?? 0) - (shanghai.todos[index]?.due_at ?? 0));
+  assert.deepEqual(shifts, [0, 0, 3_600_000, 3_600_000]);
+  assert.deepEqual(newYork, await loadAppData(storage, settings));
+});
+
 test('课程详情带出本课程的全部提醒，不含已删除与别的对象的', async () => {
   const storage = await open('detail-reminders');
   const semester = await createSemester(storage, { userId: USER_ID, name: '测试学期', startDate: '2026-09-07', timeZone: TIME_ZONE });

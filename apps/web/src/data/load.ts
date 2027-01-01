@@ -16,12 +16,14 @@ import {
   type CourseScheduleRow,
   type EventRow,
   type ReminderRow,
+  type Occurrence,
   type SemesterRow,
+  type SemesterSnapshot,
   type Storage,
 } from '@dawn-tick/core';
 import { readCalendarFeeds } from '../lib/calendar-feeds.ts';
 import { dayRangeOf } from '../lib/day-nav.ts';
-import { loadHolidays, loadSemesterContext } from './context.ts';
+import { loadHolidays, loadSemesterContext, type HolidayContext } from './context.ts';
 import { buildGrid } from './grid.ts';
 import { buildTimelineData } from './timeline.ts';
 import { type AppData, type CourseDetail } from './types.ts';
@@ -116,6 +118,38 @@ function pickEvents(
   return { exams, todos, countdowns, reschedules };
 }
 
+/** 只由学期数据、今天与时区决定、与查看窗口无关的部分。 */
+interface SnapshotView {
+  today: string;
+  timeZone: string;
+  holidays: HolidayContext;
+  occurrences: readonly Occurrence[];
+  picked: ReturnType<typeof pickEvents>;
+  courses: AppData['courses'];
+  repeats: AppData['repeats'];
+}
+
+const snapshotViews = new WeakMap<SemesterSnapshot, SnapshotView>();
+
+/** 翻页复用同一份快照时不重算课次与重复条目；快照重读后是新对象，自然失效。 */
+function snapshotViewOf(snapshot: SemesterSnapshot, today: string, timeZone: string): SnapshotView {
+  const cached = snapshotViews.get(snapshot);
+  if (cached !== undefined && cached.today === today && cached.timeZone === timeZone) return cached;
+  const { semester, courses, schedules, events } = snapshot;
+  const range = occurrenceRange(semester, today);
+  const view: SnapshotView = {
+    today,
+    timeZone,
+    holidays: loadHolidays(events),
+    occurrences: expand(expandInputOf(snapshot, range.from, range.to)),
+    picked: pickEvents(events, semester, timeZone),
+    courses: managedCoursesOf(courses, schedules),
+    repeats: new Map(events.filter(isRepeating).map((row) => [row.id, row])),
+  };
+  snapshotViews.set(snapshot, view);
+  return view;
+}
+
 export async function loadAppData(
   storage: Storage,
   settings: AppSettings,
@@ -138,7 +172,8 @@ export async function loadAppData(
   if (snapshot === undefined) return emptyAppData({ timeZone, today });
 
   const { semester, slots, courses, schedules, events: semesterEvents } = snapshot;
-  const holidays = loadHolidays(semesterEvents);
+  const view = snapshotViewOf(snapshot, today, timeZone);
+  const { holidays, picked } = view;
   const context = loadSemesterContext({ semester, today, settings, options, makeupDays: holidays.makeupDays });
   const { grid, labs } = buildGrid({
     semester,
@@ -153,10 +188,7 @@ export async function loadAppData(
   });
 
   const now = Date.now();
-  const range = occurrenceRange(semester, today);
-  const occurrences = expand(expandInputOf(snapshot, range.from, range.to));
-  const timeline = buildTimelineData({ occurrences, today, now });
-  const picked = pickEvents(semesterEvents, semester, timeZone);
+  const timeline = buildTimelineData({ occurrences: view.occurrences, today, now });
 
   return {
     timeZone,
@@ -173,7 +205,7 @@ export async function loadAppData(
     slots,
     grid,
     hasLessons: [...grid.values()].some((list) => list.length > 0),
-    courses: managedCoursesOf(courses, schedules),
+    courses: view.courses,
     holidayLabels: holidays.holidayLabels,
     workdayDates: holidays.workdays,
     makeupDays: holidays.makeupDays,
@@ -190,7 +222,7 @@ export async function loadAppData(
     labs,
     countdowns: picked.countdowns,
     steps: snapshot.steps,
-    repeats: new Map(semesterEvents.filter(isRepeating).map((row) => [row.id, row])),
+    repeats: view.repeats,
     reschedules: picked.reschedules,
     feeds: await readCalendarFeeds(storage),
   };
