@@ -5,6 +5,8 @@
 
 ## [未发布]
 
+## [0.18.0] - 2027-01-01
+
 ### 变更
 
 - **界面用语统一**：三端的叫法、按钮、提示、报错与标点按同一份规范改写，如「添加待办」「ZIP 整包」「诊断日志」。功能与数据不变
@@ -758,7 +760,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.17.1...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.18.0...dev
+[0.18.0]: https://github.com/muyangplus/dawn-tick/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/muyangplus/dawn-tick/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/muyangplus/dawn-tick/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/muyangplus/dawn-tick/compare/v0.15.0...v0.16.0
