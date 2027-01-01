@@ -4,7 +4,7 @@
     DOWNLOADS_TOKEN=dl_... python3 push.py --to https://后台的网址/接口前缀 --channel release dist/
 
 文件夹里要有 version.signed.json 和清单里的每个安装包。没有签名的小文件，例如预设：文件夹里放 version.json，再写上
---files snapshot/presets-0.3.0.json。断了会接着传，跑几遍都行；已经有这一版的直接结束，比网站上旧的不会换，算没推成。
+--files snapshot/presets-0.4.0.json。断了会接着传，跑几遍都行；已经有这一版的直接结束，比网站上旧的不会换，算没推成。
 """
 
 import argparse
