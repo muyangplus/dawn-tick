@@ -52,6 +52,7 @@ export const mcpAccessCopy = {
   confirmDeny: '全部拒绝',
   confirmApplying: '正在写入…',
   confirmItemAria: (text: string) => `允许：${text}`,
+  inSemester: (name: string, preview: string) => `学期「${name}」：${preview}`,
   notifyTitle: '外部 AI 请求改动，请到晓刻确认',
 
   snapshotFailed: '快照生成失败，未写入',
