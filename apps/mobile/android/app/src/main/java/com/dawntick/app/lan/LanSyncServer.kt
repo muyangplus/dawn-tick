@@ -115,7 +115,7 @@ class LanSyncServer private constructor(
     fun respond(id: Long, status: Int, body: String) {
         if (status !in 100..599) throw IllegalArgumentException("HTTP 状态码不合法：$status")
         if (body.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
-            throw IllegalArgumentException("响应体超过 20MB 上限")
+            throw IllegalArgumentException("响应体超过 20 MB 上限")
         }
         val waiter = waiters.remove(id) ?: throw IllegalStateException("请求已超时或不存在")
         waiter.offer(Reply(status, body))
@@ -195,7 +195,7 @@ class LanSyncServer private constructor(
                 }
                 val pairing = head.path == "/pair"
                 if (pairing && pairFailures.blocked(socket.inetAddress, nowMs())) {
-                    writeJson(socket, 429, errorBody("too_many_attempts", "配对失败次数过多，请稍后再试"))
+                    writeJson(socket, 429, errorBody("too_many_attempts", "配对失败次数过多，请稍后重试"))
                     return
                 }
                 val id = nextId.incrementAndGet()
@@ -286,7 +286,7 @@ class LanSyncServer private constructor(
                 name.equals("host", ignoreCase = true) -> host = value
                 name.equals("content-length", ignoreCase = true) -> {
                     val parsed = value.toIntOrNull() ?: throw RequestException(400, "Content-Length 不正确")
-                    if (parsed > MAX_BODY_BYTES) throw RequestException(413, "请求体超过 5MB 上限")
+                    if (parsed > MAX_BODY_BYTES) throw RequestException(413, "请求体超过 5 MB 上限")
                     contentLength = parsed
                 }
                 name.startsWith("mcp-", ignoreCase = true) -> headers[name.lowercase(Locale.ROOT)] = value

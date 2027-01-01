@@ -1097,7 +1097,7 @@ async function activeIds(storage: Storage): Promise<string[]> {
 }
 
 for (const [name, wrap] of [['不带校验', (inner: Storage) => inner], ['带校验', validatedStorage]] as const) {
-  test(`节次表写入失败时原表不动，成功时一次写完（${name}）`, async () => {
+  test(`作息写入失败时原表不动，成功时一次写完（${name}）`, async () => {
     const base = await seededStorage();
     const before = await base.collection('time_slots').getAll();
     await assert.rejects(replaceTimeSlots(wrap(trackWrites(base, ['time_slots']).storage), SEMESTER_ID, NEW_PERIODS), /写入失败/);

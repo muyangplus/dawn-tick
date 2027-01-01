@@ -16,7 +16,7 @@ export function checkGlobalShortcut(value: string): string | null {
   if (value === '') return null;
   const parts = value.split('+');
   const key = parts.pop() ?? '';
-  if (!MAIN_KEY.test(key)) return '只支持字母、数字与 F1 至 F12';
+  if (!MAIN_KEY.test(key)) return '只支持字母、数字与 F1–F12';
   const ordered = MODIFIERS.filter((item) => parts.includes(item));
   if (ordered.join('+') !== parts.join('+')) return '快捷键格式不对';
   if (parts.length < MIN_MODIFIERS) return '至少同时按住 Ctrl、Alt、Shift 中的两个';

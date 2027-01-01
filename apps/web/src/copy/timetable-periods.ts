@@ -32,8 +32,8 @@ export const periodsCopy = {
   generate: '自动生成节次',
   generating: '正在生成节次…',
   generated: (count: number) => `已生成节次 ${COUNT('period', count)}`,
-  append: '追加一节',
-  appending: '正在追加节次…',
+  append: '添加一节',
+  appending: '正在添加节次…',
   appended: (periodNo: number | string) => `已添加第 ${periodNo} 节`,
 
   empty: '没有节次，请先生成节次',
@@ -49,7 +49,7 @@ export const periodsCopy = {
 
   editHint: '每节起止时间可单独修改',
   editHelpLabel: '改节次时间',
-  editHelp: '改完会询问作用范围：只改这一节，或从这一节起按每节时长与课间顺延后面的节次。',
+  editHelp: '改完会询问作用范围：只改这一节，或从这一节起按每节时长与课间顺延后面的节次',
 
   scopeTitle: '调整范围',
   scopeDescription: '这次改动要应用到哪些节次？',

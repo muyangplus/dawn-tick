@@ -3,7 +3,7 @@ export const quietHoursCopy = {
   label: '勿扰时段',
   description: '时段内不弹提醒',
   modeLabel: '时段内的提醒',
-  modeHelp: '结束早于开始表示跨到次日。顺延后课已开始的提醒不再弹出。',
+  modeHelp: '结束早于开始表示跨到次日。顺延后课已开始的提醒不再弹出',
   mode: { defer: '顺延到结束', skip: '跳过' },
   weekdaysAria: '星期',
   startAria: '开始时间',

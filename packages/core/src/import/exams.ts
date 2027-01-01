@@ -295,7 +295,7 @@ function examsOf(raws: readonly RawExam[], context: ExamParseContext): ExamParse
     // 分页脚、空行与重复的表头行
     if (courseName === '' || fieldOfHeader(courseName) === 'course') continue;
     if ((raw.date ?? raw.time ?? raw.start ?? raw.week ?? raw.period) === undefined) {
-      warnings.push(`「${courseName}」还没有考试时间，已跳过`);
+      warnings.push(`「${courseName}」暂无考试时间，已跳过`);
       continue;
     }
     // 「1-16周 星期一」是上课时间，来自同页的课程清单

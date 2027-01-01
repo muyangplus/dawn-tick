@@ -212,7 +212,7 @@ export async function runDailyRepeatCases(check: Check): Promise<void> {
       tags.map(String).join('|'),
     );
 
-    await openAddAction(app.container, '加待办');
+    await openAddAction(app.container, '添加待办');
     await waitFor(() => document.querySelector('[data-role="todo-form"]') !== null);
     const title = byLabel(todoFormCopy.titleLabel.todo);
     if (title !== null) setInputValue(title, TITLE);

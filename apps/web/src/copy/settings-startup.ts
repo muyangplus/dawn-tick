@@ -11,7 +11,7 @@ export const startupCopy = {
     fail('注册', reason ?? '未知原因', enabling ? '请以管理员权限注册' : undefined),
   elevatingLabel: '正在申请管理员权限…',
   elevatingMessage: '请在系统弹窗中允许管理员权限',
-  elevateFailed: fail('提权', null, '请手动以管理员身份运行一次'),
+  elevateFailed: fail('获取管理员权限', null, '请手动以管理员身份运行一次'),
   elevatedRegistered: '开机自启已注册（管理员权限）',
   elevatedNotDetected: '未检测到启动项。请以管理员身份运行一次',
   elevateButton: '以管理员权限注册',

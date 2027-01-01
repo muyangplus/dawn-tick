@@ -68,8 +68,8 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
   fontSize: choice('字号：standard 标准 / large 较大 / xlarge 特大', FONT_SIZE_MODES),
   motion: choice('界面动效：system 跟随系统 / full 始终播放 / off 关闭', MOTION_MODES),
   widgetBackground: choice('小组件背景', WIDGET_BACKGROUNDS),
-  widgetStyle: choice('安卓桌面小组件样式：follow 跟随界面风格 / soft 柔和卡片 / glass 渐变玻璃 / block 课程色块', WIDGET_STYLES),
-  widgetTodoExams: choice('考试在安卓待办小组件里的位置：date 按日期混排 / first 最近一场置顶 / hidden 不显示', WIDGET_TODO_EXAMS),
+  widgetStyle: choice('Android 桌面小组件样式：follow 跟随界面风格 / soft 柔和卡片 / glass 渐变玻璃 / block 课程色块', WIDGET_STYLES),
+  widgetTodoExams: choice('考试在 Android 待办小组件里的位置：date 按日期混排 / first 最近一场置顶 / hidden 不显示', WIDGET_TODO_EXAMS),
   startHidden: bool('开机自启时只驻留托盘'),
   showOtherWeeks: bool('周视图淡色显示非本周课程，已结课的不显示'),
   showCancelled: bool('周视图与首页时间线显示停课的课次'),
@@ -79,21 +79,21 @@ const SETTING_SPECS: Partial<Record<SettingKey, SettingSpec>> = {
     description: '勿扰时段：{enabled, mode: defer 顺延 | skip 跳过, rules: [{days: [1-7], start: "HH:MM", end: "HH:MM"}]}，整体替换',
     schema: { type: 'object' },
   },
-  nightlyPreview: bool('每晚通知预告明天安排（安卓与 Windows）'),
+  nightlyPreview: bool('每晚通知预告明天安排（Android 与 Windows）'),
   nightlyPreviewTime: { description: '每晚预告的时间（HH:MM）', schema: { type: 'string' } },
-  nightlyAlarm: bool('每晚预告的通知上给出「设闹钟」，点一下按第一节课设系统闹钟（安卓，需开启每晚预告）'),
+  nightlyAlarm: bool('每晚预告的通知上给出「设闹钟」，点一下按第一节课设系统闹钟（Android，需开启每晚预告）'),
   nightlyAlarmMinutes: { description: '闹钟比第一节课提前的分钟数（0-240）', schema: { type: 'integer', minimum: 0, maximum: 240 } },
-  classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（安卓，需要勿扰权限）'),
-  classProgress: bool('上课时显示进度通知（安卓）'),
+  classMute: bool('上课自动静音：上课开启系统勿扰，下课恢复（Android，需要勿扰权限）'),
+  classProgress: bool('上课时显示进度通知（Android）'),
   tomorrowPreview: bool('某天没有日程时提示明日预告'),
   semesterCountdown: bool('显示开学倒计时'),
   holidayCountdown: bool('显示下一个假期倒计时'),
   widgetVariant: choice('Windows 悬浮窗样式', WIDGET_VARIANTS),
   receiveBeta: { description: '接收测试版更新；null 跟随渠道默认', schema: { type: ['boolean', 'null'] } },
   autoCheckUpdate: bool('自动检查更新：启动后一次，之后每天一次'),
-  autoDownloadUpdate: bool('自动下载更新：Windows 安装版，安卓只在 Wi-Fi 下'),
+  autoDownloadUpdate: bool('自动下载更新：Windows 安装版，Android 只在 Wi-Fi 下'),
   releaseNotesOnUpdate: bool('更新后弹出新版本内容'),
-  downloadSource: choice('更新下载源', DOWNLOAD_SOURCE_CHOICES),
+  downloadSource: choice('更新来源', DOWNLOAD_SOURCE_CHOICES),
   todoSort: choice('待办排序：start 按开始时间 / type 按类型 / priority 按优先级', TODO_SORTS),
   autoReview: choice('考试临近时自动安排复习：ask 排好后等用户确认 / write 直接写进日程 / off 关闭', AUTO_REVIEW_MODES),
   devFeatures: bool('开发者特性'),
@@ -222,7 +222,7 @@ export const semesterStatsAction = defineAction<AssistantContext, null>({
   parse: () => null,
   preview: () => '',
   async run(_params, context) {
-    return (await context.host.semesterStats()) ?? { error: '还没有学期' };
+    return (await context.host.semesterStats()) ?? { error: '暂无学期' };
   },
 });
 
@@ -288,11 +288,11 @@ export const listSnapshotsAction = defineAction<AssistantContext, null>({
 
 export const createSnapshotAction = defineAction<AssistantContext, null>({
   name: 'create_snapshot',
-  description: '给本机数据做一份快照',
+  description: '给本机数据新建一份快照',
   parameters: objectSchema({}),
   risk: 'write',
   parse: () => null,
-  preview: () => '做一份快照',
+  preview: () => '新建一份快照',
   run: (_params, context) => context.host.createSnapshot(),
 });
 
@@ -314,7 +314,7 @@ export const restoreSnapshotAction = defineAction<AssistantContext, string>({
 // ---- 同步 ----
 
 function requireDav(context: AssistantContext): void {
-  if (!context.host.webdavConfigured()) throw new AiArgError('还没有配置 WebDAV，先在 设置 → WebDAV 填好地址与密码');
+  if (!context.host.webdavConfigured()) throw new AiArgError('未配置 WebDAV，请先在「设置 → WebDAV 同步」填写地址与密码');
 }
 
 export const webdavUploadAction = defineAction<AssistantContext, null>({
@@ -381,7 +381,7 @@ export const lanSyncAction = defineAction<AssistantContext, { device: { id: stri
   risk: 'write',
   async parse(args, context) {
     const devices = await context.host.lanDevices();
-    if (devices.length === 0) throw new AiArgError('没有已配对的设备，配对要在 设置 → 局域网同步 里操作');
+    if (devices.length === 0) throw new AiArgError('没有已配对的设备，请在「设置 → 局域网同步」配对');
     const id = args['deviceId'] === undefined || args['deviceId'] === null ? undefined : reqString(args, 'deviceId');
     const device = id === undefined ? (devices.length === 1 ? devices[0] : undefined) : devices.find((item) => item.id === id);
     if (device === undefined) throw new AiArgError(id === undefined ? '有多台已配对设备，要给出 deviceId' : `找不到设备 ${id}`);

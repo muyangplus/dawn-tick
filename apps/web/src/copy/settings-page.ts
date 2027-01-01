@@ -52,7 +52,7 @@ export const settingsSummaryCopy = {
     exam: '考试倒计时',
   },
   widgetBackground: { light: '浅色', dark: '深色', transparent: '透明' },
-  noSemester: '还没有学期',
+  noSemester: '暂无学期',
   classReminderOn: (minutes: number) => `课前 ${COUNT('minute', minutes)}`,
   classReminderOff: '课前提醒已关闭',
   timetable: (viewDays: number, hideWeekends: boolean) =>

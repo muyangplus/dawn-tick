@@ -74,7 +74,7 @@ test('上下文说明：有学期时给出名称、id、开学日、总周数与
   for (const part of ['「2026 春」', 'id sem-1', '2026-03-02 开学', '共 20 周', '第 2 周']) {
     assert.ok(lines[1]?.includes(part), `缺少 ${part}：${lines[1]}`);
   }
-  assert.ok(!note.includes('还没有学期'));
+  assert.ok(!note.includes('暂无学期'));
 });
 
 test('上下文说明：星期 7 写作「日」，没有学期时写「还没有学期」', () => {
@@ -85,7 +85,7 @@ test('上下文说明：星期 7 写作「日」，没有学期时写「还没�
     semester: null,
     week: 0,
   });
-  assert.equal(note, '今天是 2026-03-15（星期日），时区 America/New_York。\n还没有学期。');
+  assert.equal(note, '今天是 2026-03-15（星期日），时区 America/New_York。\n暂无学期。');
 });
 
 test('上下文说明：星期 1-7 依次为一至日', () => {

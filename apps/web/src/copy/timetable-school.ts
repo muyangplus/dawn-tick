@@ -4,7 +4,7 @@ import { retryThen } from './common.ts';
 export const schoolCopy = {
   /** 选校弹窗 */
   dialogTitle: '选择学校',
-  dialogDescription: '创建学期时按该校作息排好节次',
+  dialogDescription: '新建学期时按该校作息排好节次',
   closeAria: '关闭选校',
   cancel: '取消',
 
@@ -55,12 +55,12 @@ export const schoolCopy = {
   indexUnavailable: '预设索引不可用',
   noSystemForSchool: '预设索引里没有该校教务系统',
   systemMissing: (systemId: string) => `预设索引里没有教务系统 ${systemId}`,
-  noParser: (systemName: string) => `教务系统 ${systemName} 还没有解析脚本`,
+  noParser: (systemName: string) => `教务系统 ${systemName} 暂无解析脚本`,
   schoolMissing: '预设索引里没有这所学校',
   noTimetablePath: '预设索引里该校没有作息路径',
   noTimetableInSnapshot: '快照里没有该校作息',
   timetableMissing: (id: string) => `生效的预设里没有作息 ${id}`,
-  fallbackUnavailable: '内置通用作息不可用，请重新安装应用',
+  fallbackUnavailable: '内置通用作息不可用，请重新安装晓刻',
 
   /** 按学校套用作息 */
   cardTitle: '按学校套用作息',
@@ -75,8 +75,8 @@ export const schoolCopy = {
   appliedMessageExclusive: (name: string, count: number) => `已套用 ${name} 的作息（${count} 节）`,
   appliedMessageFallback: '该校没有专属作息，已套用通用作息',
   applyFailWhat: '套用失败',
-  applyFailReason: '作息没能写入本机',
-  applyFailNext: retryThen('重启应用'),
+  applyFailReason: '作息未写入本机',
+  applyFailNext: retryThen('重启晓刻'),
   presetBuiltIn: (version: string) => `预设 ${version}（内置）`,
   presetCached: (version: string) => `预设 ${version}（已更新）`,
   slotsNone: '当前没有节次',

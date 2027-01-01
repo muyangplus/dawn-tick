@@ -21,15 +21,15 @@ export const appSystemCopy = {
   },
 
   widget: {
-    next: { label: '下一节课', description: '下一节课的课程、时间与地点' },
+    next: { label: '下一节课', description: '下一节课的课程、时间与教室' },
     today: { label: '今日课表', description: '今天所有课程与进行中的一节' },
     week: { label: '一周概览', description: '一周课程清单' },
     exam: { label: '考试倒计时', description: '最近的考试与剩余天数' },
     todo: { label: '待办', description: '近期作业与待办，可直接勾选完成' },
-    unsupported: '当前平台没有主屏小组件',
+    unsupported: '当前平台没有桌面小组件',
   },
 
   share: {
-    noSemester: '本机还没有学期，请先创建学期再导入分享课表',
+    noSemester: '本机暂无学期，请先新建学期再导入分享课表',
   },
 } as const;

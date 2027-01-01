@@ -608,7 +608,7 @@ test('安装包大于测速长度时先测速，用最快的线路下载', async
 });
 
 test('选定的线路失败时不换线，提示改回自动；自动时不提示', async () => {
-  const reason = '更新源返回 404';
+  const reason = '更新来源返回 404';
   for (const [choice, url, name] of [
     [{ source: 'site', mirror: 'auto' }, SITE_URL, '官网 0'],
     [github('direct'), GITHUB_URL, '直连 0'],
@@ -625,7 +625,7 @@ test('选定的线路失败时不换线，提示改回自动；自动时不提�
   const down = status(404);
   const auto = await runLines({ [SITE_URL]: down, [GITHUB_URL]: down, [ONE_URL]: down, [TWO_URL]: down });
   assert.equal(auto.final.phase, 'failed');
-  assert.match(String(auto.final.error), /^官网：更新源返回 404；GitHub：/);
+  assert.match(String(auto.final.error), /^官网：更新来源返回 404；GitHub：/);
   assert.doesNotMatch(String(auto.final.error), /改回自动/);
 });
 

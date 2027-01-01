@@ -11,7 +11,7 @@ export interface LanSyncQrCodeProps {
  * 配对二维码：只负责把纯函数生成的矩阵画成 SVG。
  *
  * 内容过长（例如设备名特别长）时退回一段可读提示，不抛错中断整个设备页；
- * 人类可读文本与「复制配对信息」仍在下方可用。扫码在安卓端由相机完成。
+ * 人类可读文本与「复制配对信息」仍在下方可用。扫码在安卓版由相机完成。
  */
 export function LanSyncQrCode({ text, size = 148 }: LanSyncQrCodeProps) {
   let matrix: boolean[][];

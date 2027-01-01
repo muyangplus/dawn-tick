@@ -89,7 +89,7 @@ const SLOTS = [
 test('时间解析与范围', () => {
   assert.equal(minutesOfDay('08:00'), 480);
   assert.equal(minutesOfDay('8:05'), 485);
-  assert.throws(() => minutesOfDay('八点'), /非法时间/);
+  assert.throws(() => minutesOfDay('八点'), /时间格式不对/);
   assert.deepEqual(timelineBounds(SLOTS), { start: 480, end: 645 });
   assert.equal(timelineBounds([]), null);
 });

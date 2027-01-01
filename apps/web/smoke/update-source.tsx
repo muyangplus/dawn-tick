@@ -125,8 +125,8 @@ export async function runUpdateSourceCases(check: Check): Promise<void> {
     );
     const siteDialog = document.querySelector<HTMLElement>('[data-role="update-dialog"]');
     check(
-      '更新弹窗显示实际的下载源 GitHub',
-      siteDialog !== null && (siteDialog.textContent ?? '').includes('下载源 GitHub'),
+      '更新弹窗显示实际的更新来源 GitHub',
+      siteDialog !== null && (siteDialog.textContent ?? '').includes('更新来源 GitHub'),
       (siteDialog?.textContent ?? '').slice(0, 60),
     );
     // 下载 URL 指向同源 raw 文件：清单只有文件名，绝对地址由 assets 仓库分支拼出
@@ -188,7 +188,7 @@ export async function runUpdateSourceCases(check: Check): Promise<void> {
     githubOption?.click();
     await flush(12);
     check(
-      'Web 版来源选 GitHub 也不显示镜像设置',
+      '网页版来源选 GitHub 也不显示镜像设置',
       (sourceSelect?.textContent ?? '').trim() === 'GitHub' &&
         view.container.querySelector('[data-role="github-mirror-select"]') === null,
       sourceSelect?.textContent?.trim() ?? '(无)',

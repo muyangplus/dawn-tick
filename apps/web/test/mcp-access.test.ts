@@ -201,7 +201,7 @@ test('查询不做快照、不要写入权限，只留记录', async () => {
 
 test('纯新增先做快照再直接写入，并通知界面刷新', async () => {
   const { calls, storage, snapshots, waiting, changed } = await setup();
-  assert.equal(await call(calls, 'create_course', { name: '大学英语' }), '已新建课程「大学英语」');
+  assert.equal(await call(calls, 'create_course', { name: '大学英语' }), '已添加课程「大学英语」');
   assert.deepEqual(await courseNames(storage), ['大学英语', '高等数学']);
   assert.deepEqual(snapshots, [1], '快照在写入之前');
   assert.deepEqual([waiting.length, changed.count], [0, 1]);

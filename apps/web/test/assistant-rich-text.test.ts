@@ -101,8 +101,8 @@ test('块：- * • 开头的行合成无序列表，项内认行内标记', () 
 });
 
 test('块：1. 1、 1) 开头的行合成有序列表', () => {
-  assert.deepEqual(parseRichText('1. 新建课程\n2、 设为假日\n10) 调课'), [
-    { kind: 'list', ordered: true, items: [[text('新建课程')], [text('设为假日')], [text('调课')]] },
+  assert.deepEqual(parseRichText('1. 添加课程\n2、 设为假日\n10) 调课'), [
+    { kind: 'list', ordered: true, items: [[text('添加课程')], [text('设为假日')], [text('调课')]] },
   ]);
 });
 
@@ -149,8 +149,8 @@ test('块：不像标记的行按原文显示', () => {
 });
 
 test('块：「1、」后不带空格也是有序列表项；「1.」「1)」后仍要空格', () => {
-  assert.deepEqual(parseRichText('1、新建课程\n2、设为假日'), [
-    { kind: 'list', ordered: true, items: [[text('新建课程')], [text('设为假日')]] },
+  assert.deepEqual(parseRichText('1、添加课程\n2、设为假日'), [
+    { kind: 'list', ordered: true, items: [[text('添加课程')], [text('设为假日')]] },
   ]);
   assert.deepEqual(parseRichText('1.没空格\n2)也没空格'), [{ kind: 'paragraph', inlines: [text('1.没空格\n2)也没空格')] }]);
 });

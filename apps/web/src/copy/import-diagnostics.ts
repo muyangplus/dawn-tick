@@ -14,7 +14,7 @@ export const importDiagnosticsCopy = {
     loading ? '是否仍在加载：是 · 请等课表显示完整后重新识别' : '是否仍在加载：否',
   pageLine: (system: string | null, url: string | null, title: string | null) =>
     `${system ?? '通用识别'} · ${url ?? '页面地址未知'} · ${title ?? '标题未知'}`,
-  estimatedNote: '内容不含书签或窗口诊断，表格数按粘贴内容估算。重新安装书签后再复制，可得到完整诊断。',
+  estimatedNote: '内容不含书签或窗口诊断，表格数按粘贴内容估算。重新安装书签后再复制，可得到完整诊断',
   mappingLine: (mapping: string) => `匹配字段映射：${mapping}`,
   samplesTitle: (rows: number, chars: number) => `前 ${rows} 行样例（每行截断到 ${chars} 字符）`,
   copyButton: '复制诊断信息',

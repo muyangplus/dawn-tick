@@ -103,7 +103,7 @@ async function nextSemesterCases(check: Check): Promise<void> {
     const active = await activeSemester(storage, USER_ID);
     const slots = active === undefined ? '' : await slotTexts(storage, active.id);
     check(
-      '「新建下学期」：填好才能提交，新学期成为当前学期，沿用旧学期的节次表与周数',
+      '「新建下学期」：填好才能提交，新学期成为当前学期，沿用旧学期的作息与周数',
       blocked &&
         active !== undefined &&
         active.id !== oldId &&

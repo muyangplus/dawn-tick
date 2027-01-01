@@ -135,14 +135,14 @@ interface SemesterInput {
 
 export const createSemesterAction = defineAction<AiCoreContext, SemesterInput>({
   name: 'create_semester',
-  description: '新建学期，可沿用已有学期的节次表',
+  description: '新建学期，可沿用已有学期的作息',
   parameters: objectSchema(
     {
       name: schema.string('学期名称'),
       startDate: schema.date('开学日期（第 1 周的某天，通常是周一）'),
       totalWeeks: schema.integer('总周数，默认 20', 1, MAX_TOTAL_WEEKS),
       active: schema.boolean('是否设为当前学期，默认是'),
-      slotsFrom: schema.string('沿用哪个学期的节次表（学期 id），不填用默认节次'),
+      slotsFrom: schema.string('沿用哪个学期的作息（学期 id），不填用默认作息'),
     },
     ['name', 'startDate'],
   ),
@@ -301,7 +301,7 @@ interface PeriodAppend {
 
 export const addPeriodAction = defineAction<AiCoreContext, PeriodAppend>({
   name: 'add_period',
-  description: '在最后追加一节',
+  description: '在最后添加一节',
   parameters: objectSchema(
     { semesterId: schema.string('学期 id；不填为当前学期'), start: schema.time('上课时间'), end: schema.time('下课时间') },
     ['start', 'end'],
@@ -320,11 +320,11 @@ export const addPeriodAction = defineAction<AiCoreContext, PeriodAppend>({
     if (next > MAX_PERIODS) throw new AiArgError(`节次不能超过 ${MAX_PERIODS} 节`);
     return { semester, next, start, end };
   },
-  preview: ({ next, start, end }) => `追加第 ${next} 节 ${start}-${end}`,
+  preview: ({ next, start, end }) => `添加第 ${next} 节 ${start}-${end}`,
   async run({ semester, next, start, end }, context) {
     const duration = parseClock(end) - parseClock(start);
     await appendTimeSlot(context.storage, semester.id, duration, 0, { clock: { startTime: start, endTime: end } });
-    return `已追加第 ${next} 节`;
+    return `已添加第 ${next} 节`;
   },
 });
 
@@ -373,7 +373,7 @@ function creditsOf(args: AiArgs): number | null | undefined {
 
 export const createCourseAction = defineAction<AiCoreContext, CourseInput>({
   name: 'create_course',
-  description: '新建课程，可同时给出排课时段',
+  description: '添加课程，可同时给出排课',
   parameters: objectSchema(
     {
       semesterId: schema.string('学期 id；不填为当前学期'),
@@ -383,7 +383,7 @@ export const createCourseAction = defineAction<AiCoreContext, CourseInput>({
       location: schema.string('默认教室'),
       credits: { type: 'number', description: '学分' },
       note: schema.string('备注'),
-      schedules: { type: 'array', description: '排课时段', items: objectSchema(scheduleProps, ['dayOfWeek', 'periodStart']) },
+      schedules: { type: 'array', description: '排课', items: objectSchema(scheduleProps, ['dayOfWeek', 'periodStart']) },
     },
     ['name'],
   ),
@@ -414,7 +414,7 @@ export const createCourseAction = defineAction<AiCoreContext, CourseInput>({
   },
   preview(input) {
     const times = input.schedules.map((item) => scheduleText(item, input.semester.total_weeks));
-    return `新建课程「${input.name}」${input.teacher === null ? '' : `（${input.teacher}）`}${times.length === 0 ? '' : `：${times.join('；')}`}`;
+    return `添加课程「${input.name}」${input.teacher === null ? '' : `（${input.teacher}）`}${times.length === 0 ? '' : `：${times.join('；')}`}`;
   },
   async run(input, context) {
     const course = await createCourse(context.storage, {
@@ -429,7 +429,7 @@ export const createCourseAction = defineAction<AiCoreContext, CourseInput>({
     for (const item of input.schedules) {
       await createSchedule(context.storage, { courseId: String(course['id']), ...item, weeksRaw: weeksText(item.weeks, input.semester) });
     }
-    return `已新建课程「${input.name}」`;
+    return `已添加课程「${input.name}」`;
   },
 });
 
@@ -494,11 +494,11 @@ export const updateCourseAction = defineAction<AiCoreContext, CoursePatch>({
 
 export const deleteCourseAction = defineAction<AiCoreContext, CourseRow>({
   name: 'delete_course',
-  description: '删除整门课（连同排课时段、调课与提醒）',
+  description: '删除整门课（连同排课、调课与提醒）',
   parameters: objectSchema({ id: schema.string('课程 id') }, ['id']),
   risk: 'write',
   parse: (args, context) => courseOf(context, reqString(args, 'id')),
-  preview: (course) => `删除课程「${course.name}」及其全部时段`,
+  preview: (course) => `删除课程「${course.name}」及其全部排课`,
   async run(course, context) {
     await deleteCourse(context.storage, course.id);
     return `已删除课程「${course.name}」`;
@@ -513,7 +513,7 @@ interface ScheduleAdd {
 
 export const addScheduleAction = defineAction<AiCoreContext, ScheduleAdd>({
   name: 'add_schedule',
-  description: '给课程加一个排课时段',
+  description: '给课程添加一条排课',
   parameters: objectSchema({ courseId: schema.string('课程 id'), ...scheduleProps }, ['courseId', 'dayOfWeek', 'periodStart']),
   risk: 'write',
   async parse(args, context) {
@@ -521,10 +521,10 @@ export const addScheduleAction = defineAction<AiCoreContext, ScheduleAdd>({
     const semester = await semesterOfCourse(context, course);
     return { course, semester, fields: scheduleFields(args, semester, await periodCount(context, semester.id)) };
   },
-  preview: ({ course, semester, fields }) => `给「${course.name}」加时段：${scheduleText(fields, semester.total_weeks)}`,
+  preview: ({ course, semester, fields }) => `给「${course.name}」添加排课：${scheduleText(fields, semester.total_weeks)}`,
   async run({ course, semester, fields }, context) {
     await createSchedule(context.storage, { courseId: course.id, ...fields, weeksRaw: weeksText(fields.weeks, semester) });
-    return `已给「${course.name}」加时段`;
+    return `已给「${course.name}」添加排课`;
   },
 });
 
@@ -539,10 +539,10 @@ interface ScheduleEdit {
 
 export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
   name: 'update_schedule',
-  description: '修改排课时段（星期、节次、周次、教室）；只影响以后的全部周次，改单次课用调课',
+  description: '修改排课（星期、节次、周次、教室）；只影响以后的全部周次，改单次课用调课',
   parameters: objectSchema(
     {
-      id: schema.string('排课时段 id'),
+      id: schema.string('排课 id'),
       dayOfWeek: scheduleProps.dayOfWeek,
       periodStart: scheduleProps.periodStart,
       periodEnd: scheduleProps.periodEnd,
@@ -553,7 +553,7 @@ export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
   ),
   risk: 'write',
   async parse(args, context) {
-    const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', reqString(args, 'id'), '排课时段');
+    const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', reqString(args, 'id'), '排课');
     const course = await courseOf(context, schedule.course_id);
     const semester = await semesterOfCourse(context, course);
     const periods = await periodCount(context, semester.id);
@@ -573,7 +573,7 @@ export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
     return { schedule, course, semester, fields, droppedTime };
   },
   preview: ({ course, semester, fields, droppedTime }) =>
-    `「${course.name}」的时段改为：${scheduleText(fields, semester.total_weeks)}${droppedTime === null ? '' : `，清除自定义时间 ${droppedTime}，按节次时间上课`}`,
+    `「${course.name}」的排课改为：${scheduleText(fields, semester.total_weeks)}${droppedTime === null ? '' : `，清除自定义时间 ${droppedTime}，按节次时间上课`}`,
   async run({ schedule, course, semester, fields, droppedTime }, context) {
     await updateSchedule(context.storage, schedule.id, {
       day_of_week: fields.dayOfWeek,
@@ -590,18 +590,18 @@ export const updateScheduleAction = defineAction<AiCoreContext, ScheduleEdit>({
 
 export const deleteScheduleAction = defineAction<AiCoreContext, { schedule: CourseScheduleRow; course: CourseRow }>({
   name: 'delete_schedule',
-  description: '删除课程的一个排课时段（连同它的调课与提醒）',
-  parameters: objectSchema({ id: schema.string('排课时段 id') }, ['id']),
+  description: '删除课程的一条排课（连同它的调课与提醒）',
+  parameters: objectSchema({ id: schema.string('排课 id') }, ['id']),
   risk: 'write',
   async parse(args, context) {
-    const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', reqString(args, 'id'), '排课时段');
+    const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', reqString(args, 'id'), '排课');
     return { schedule, course: await courseOf(context, schedule.course_id) };
   },
   preview: ({ schedule, course }) =>
-    `删除「${course.name}」${WEEKDAY[schedule.day_of_week]} 第 ${schedule.period_start}-${schedule.period_end} 节的时段`,
+    `删除「${course.name}」${WEEKDAY[schedule.day_of_week]} 第 ${schedule.period_start}-${schedule.period_end} 节的排课`,
   async run({ schedule, course }, context) {
     await deleteSchedule(context.storage, schedule.id);
-    return `已删除「${course.name}」的一个时段`;
+    return `已删除「${course.name}」的一条排课`;
   },
 });
 
@@ -737,10 +737,10 @@ interface ReminderInput {
 
 export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
   name: 'set_reminder',
-  description: '给课程、排课时段或日程设置提醒，可设多次；再设会覆盖该对象已有的全部提醒',
+  description: '给课程、排课或日程设置提醒，可设多次；再设会覆盖该对象已有的全部提醒',
   parameters: objectSchema(
     {
-      targetType: schema.enumOf('course 课程 / schedule 排课时段 / event 日程', ['course', 'schedule', 'event']),
+      targetType: schema.enumOf('course 课程 / schedule 排课 / event 日程', ['course', 'schedule', 'event']),
       targetId: schema.string('对象 id'),
       advanceMinutes: schema.integer('只提醒一次时提前多少分钟；不给则沿用已有的，没有设过为 10', 0, REMINDER_ADVANCE_MAX),
       advances: schema.integers(`提醒多次时各次提前的分钟数，最多 ${REMINDER_LIMIT} 个；给出时不看 advanceMinutes，空数组删除提醒`),
@@ -755,7 +755,7 @@ export const setReminderAction = defineAction<AiCoreContext, ReminderInput>({
     let name: string;
     if (targetType === 'course') name = (await courseOf(context, targetId)).name;
     else if (targetType === 'schedule') {
-      const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', targetId, '排课时段');
+      const schedule = await aliveRow<CourseScheduleRow>(context, 'course_schedules', targetId, '排课');
       const course = await courseOf(context, schedule.course_id);
       name = `${course.name} ${WEEKDAY[schedule.day_of_week]} 第 ${schedule.period_start} 节`;
     } else name = (await entryOf(context, targetId)).title;

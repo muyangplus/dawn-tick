@@ -7,7 +7,7 @@ import { retryThen } from './common.ts';
 const BACKUP_PATH = '「设置 → 备份与恢复」';
 
 const dataDirOpened = (dir: string): string => `已打开数据目录：${dir}。备份在 backups 子目录`;
-const restartToApply = '请手动关闭并重新打开应用，恢复才会生效';
+const restartToApply = '请手动重启晓刻，恢复才会生效';
 
 export const appRecoveryCopy = {
   stage: {
@@ -20,7 +20,7 @@ export const appRecoveryCopy = {
     other: {
       what: '载入失败',
       reason: (stage: string) => `${stage}没有完成`,
-      next: retryThen(`在${BACKUP_PATH}导入备份，并附日志反馈`, '请重启应用'),
+      next: retryThen(`在${BACKUP_PATH}导入备份，并附日志反馈`, '请重启晓刻'),
     },
   },
 
@@ -29,7 +29,7 @@ export const appRecoveryCopy = {
     writeBlocked: '数据库文件损坏，已停止写入',
     /** 作导出失败句的原因段，调用点再套 fail('导出', …) */
     exportBlocked: '数据库文件损坏，请从最近快照恢复后重试',
-    reasonDesktop: '数据库文件损坏，重启应用会再试一次恢复',
+    reasonDesktop: '数据库文件损坏，重启晓刻会重试恢复',
     reasonOther: '数据库文件损坏，请从备份导入恢复',
     recoverUnsupported: '当前平台不支持自动恢复，请从备份文件导入或手动处理数据目录',
     nativeSqliteUnsupported: '当前平台不支持原生 SQLite',
@@ -42,14 +42,14 @@ export const appRecoveryCopy = {
   },
 
   fallbackFirstRun: {
-    title: '数据库没能打开',
-    body: '原生数据库不可用，现在只能临时只读，建不了学期',
-    next: '请先点「重试」；仍不行就重启应用，并点「打开日志」复制或分享后反馈',
+    title: '数据库无法打开',
+    body: '原生数据库不可用，现在只能临时只读，无法新建学期',
+    next: '请点「重试」；仍失败请重启晓刻，并点「打开日志」复制后反馈',
   },
 
   corruptDialog: {
     title: '数据库文件损坏',
-    description: '数据目录里的备份快照仍可用',
+    description: '数据目录里的快照仍可用',
     rawError: (message: string) => `原始错误：${message}`,
     recoverFailed: (reason: string) => `恢复失败：${reason}`,
     recoverIncomplete: '恢复没有完成，请打开数据目录手动处理',
@@ -63,13 +63,13 @@ export const appRecoveryCopy = {
   },
 
   recovery: {
-    retryFailed: { what: '重试失败', reason: '当前环境不能自动重启', next: '请手动关闭并重新打开应用' },
+    retryFailed: { what: '重试失败', reason: '当前环境不能自动重启', next: '请手动重启晓刻' },
     restoreFailed: {
       what: '恢复失败',
-      reason: '没有读到可用备份',
-      next: '请打开备份目录手动处理，或重启应用后再试',
+      reason: '没有可用的备份',
+      next: '请打开备份目录手动处理，或重启晓刻',
     },
-    restoreQueued: (name: string | null) => `已排队恢复 ${name ?? '最近的快照'}，正在重启…`,
+    restoreQueued: (name: string | null) => `将恢复 ${name ?? '最近的快照'}，正在重启…`,
     restartToApply,
     backupDirFailed: {
       what: '打开备份目录失败',

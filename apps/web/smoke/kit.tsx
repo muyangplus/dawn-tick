@@ -857,7 +857,7 @@ export const settingsGroupTitles = [
 ];
 
 /** 各处「＋」菜单同源的动作清单。 */
-export const EXPECTED_ADD_ACTIONS = ['加课程', '加待办', '加考试', '导入课表', ...(featureVisible('ai') ? ['AI 助手'] : [])];
+export const EXPECTED_ADD_ACTIONS = ['添加课程', '添加待办', '添加考试', '导入课表', ...(featureVisible('ai') ? ['AI 助手'] : [])];
 
 /** 节次表里的开始时间输入框。 */
 export const startInputs = (root: HTMLElement): HTMLInputElement[] =>

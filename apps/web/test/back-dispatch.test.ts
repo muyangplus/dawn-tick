@@ -68,7 +68,7 @@ test('Esc 退页面一级：先页面栈再最外一级，处理了才 preventDe
     offRoot();
     const idle = escape();
     assert.deepEqual(calls, ['group', 'root']);
-    assert.equal(idle.defaultPrevented, false, '没有可退的一级时不吞 Esc（安卓据此退到后台）');
+    assert.equal(idle.defaultPrevented, false, '没有可退的一级时不吞 Esc（Android 据此退到后台）');
   } finally {
     uninstall();
   }

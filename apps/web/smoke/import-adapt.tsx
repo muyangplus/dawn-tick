@@ -107,7 +107,7 @@ export async function runImportAdaptCases(check: Check): Promise<void> {
     clickByText(muted.container, importFlowCopy.importMore);
     const receipts = (): string => muted.container.querySelector('[data-role="adapt-receipts"]')?.textContent ?? '';
     const offered = await waitFor(() => receipts().includes(adaptCopy.unmute));
-    check('学校适配：点「以后别问」后收起，第一步出现「重新询问」', hidden && offered, receipts());
+    check('学校适配：点「不再询问」后收起，第一步出现「重新询问」', hidden && offered, receipts());
     clickByText(muted.container, adaptCopy.unmute);
     check('学校适配：点「重新询问」后不再占位置', await waitFor(() => receipts() === ''), receipts());
     muted.root.unmount();

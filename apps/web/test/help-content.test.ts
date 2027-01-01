@@ -70,7 +70,7 @@ test('搜索按标题、关键词与正文过滤，结果计数随之变化', ()
   assert.ok(byKeyword.categories.some((category) => category.entries.some((entry) => entry.id === 'update-source')));
 
   // 只出现在步骤正文里的词也能命中
-  const byBody = searchHelp('安全快照');
+  const byBody = searchHelp('快照');
   assert.ok(byBody.total >= 1);
   assert.ok(byBody.categories.some((category) => category.entries.some((entry) => entry.id === 'backup-snapshot')));
 });
@@ -86,7 +86,7 @@ test('空查询返回全部；无命中返回空分类与 0 条', () => {
 
 test('内容覆盖产品要求的关键主题', () => {
   const expectations: ReadonlyArray<readonly [string, string]> = [
-    ['下载源', 'update-source'],
+    ['更新来源', 'update-source'],
     ['官网', 'update-source'],
     ['扫码配对', 'lan-pair'],
     ['导出诊断日志', 'about-diagnostics'],

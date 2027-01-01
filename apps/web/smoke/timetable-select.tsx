@@ -42,13 +42,13 @@ export async function runTimetableSelectCases(check: Check): Promise<void> {
   );
   check('滚轮改范围不弹出加课弹窗', document.querySelector('[aria-label="起始节"]') === null, '');
   // 真实鼠标点「＋」之前会先发 pointerdown：范围不能被列上的 pointerdown 重置成单节
-  const plusButton = slot?.querySelector('button[aria-label="在此新建课程"]');
+  const plusButton = slot?.querySelector('button[aria-label="在此添加课程"]');
   if (plusButton instanceof window.HTMLElement) {
     plusButton.dispatchEvent(pointerEvent('pointerdown', { pointerId: 11, button: 0, clientX: 150, clientY: 104 }));
     plusButton.dispatchEvent(pointerEvent('pointerup', { pointerId: 11, clientX: 150, clientY: 104 }));
     await flush(4);
   }
-  clickByLabel(view.container, '在此新建课程');
+  clickByLabel(view.container, '在此添加课程');
   await flush(12);
   const createdText = document.body.textContent ?? '';
   // 预填的周次应当是「当前查看的那一周」，所以只检查恰好压中一周，不写死周序号
@@ -108,7 +108,7 @@ export async function runTimetableSelectCases(check: Check): Promise<void> {
   check(
     '弹窗打开时 / 不叠第二层搜索',
     document.querySelectorAll('[role="dialog"]').length === dialogsBefore &&
-      !(document.body.textContent ?? '').includes('课程、教师、地点、周次与日程'),
+      !(document.body.textContent ?? '').includes('课程、教师、教室、周次与日程'),
     `弹窗 ${dialogsBefore} → ${document.querySelectorAll('[role="dialog"]').length}`,
   );
   if (clickByText(document.body, '取消')) await flush(6);
@@ -147,8 +147,8 @@ export async function runTimetableSelectCases(check: Check): Promise<void> {
       '跨越已占用格只提示不阻止',
       slotRange(view.container) === '第 1–3 节' &&
         clashText.includes('高等数学') &&
-        clashToast.includes('与「高等数学」第 1–2 节重叠，仍可新建'),
-      `${slotRange(view.container)} | ${clashText} | ${clashToast.includes('仍可新建')}`,
+        clashToast.includes('与「高等数学」第 1–2 节重叠，仍可添加'),
+      `${slotRange(view.container)} | ${clashText} | ${clashToast.includes('仍可添加')}`,
     );
     drag.up(-2 * 56);
     await flush(12);

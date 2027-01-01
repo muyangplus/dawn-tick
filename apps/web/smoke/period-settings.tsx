@@ -76,9 +76,9 @@ export async function runPeriodSettingsCases(check: Check): Promise<void> {
     `生成后 ${generated.length} 节，第三节课 ${generated[2]?.value ?? '?'} 起`,
   );
 
-  if (clickByText(view.container, '追加一节')) await flush(22);
+  if (clickByText(view.container, '添加一节')) await flush(22);
   const appended = startInputs(view.container).length;
-  check('追加一节生效', appended === generated.length + 1, `${generated.length} → ${appended}（原 ${beforePeriods}）`);
+  check('添加一节生效', appended === generated.length + 1, `${generated.length} → ${appended}（原 ${beforePeriods}）`);
 
   // —— 「调整范围」对话框：输入过程中不弹，失焦或回车才弹 ——
   // 锚点：时间表卡片里第 1/2 节的开始、结束时间输入框

@@ -78,7 +78,7 @@ test('课表背景图：长边缩到 1600 像素以内，保持比例，小图�
 test('课表背景图：图片打不开时报错，原来的背景图不变', async (t) => {
   stubImage(t, null);
   const storage = createStorage();
-  await assert.rejects(saveBackgroundImage(storage, new Blob(['x'])), /图片无法打开/);
+  await assert.rejects(saveBackgroundImage(storage, new Blob(['x'])), /无法打开图片/);
   assert.equal(await readTimetableBackground(storage), null);
   await storage.writeMeta(TIMETABLE_BACKGROUND_META_KEY, IMAGE);
   await assert.rejects(saveBackgroundImage(storage, new Blob(['x'])));

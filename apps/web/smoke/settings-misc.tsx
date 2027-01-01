@@ -69,7 +69,7 @@ export async function runSettingsMiscCases(check: Check): Promise<void> {
 
   await openSettingsGroup(view.container, '本地存储');
   check(
-    '浏览器端不显示存储位置与日志模式开关',
+    '网页版不显示存储位置与日志模式开关',
     view.container.querySelector('[data-role="storage-location"]') === null &&
       view.container.querySelector('[data-role="wal-setting"]') === null &&
       (view.container.textContent ?? '').includes('本地存储：'),
@@ -129,13 +129,13 @@ export async function runSettingsMiscCases(check: Check): Promise<void> {
   );
   check(
     '备份成功的动作结果同时有 toast',
-    (document.body.textContent ?? '').includes('已生成快照'),
+    (document.body.textContent ?? '').includes('已新建快照'),
     (document.body.textContent ?? '').slice(-120),
   );
 
   await openSettingsGroup(view.container, 'WebDAV 同步');
   check(
-    '数据页有 WebDAV 地址、账号密码与上传下载入口',
+    '数据页有 WebDAV 地址、用户名密码与上传下载入口',
     view.container.querySelector('[data-role="webdav-settings"]') !== null &&
       view.container.querySelector('[data-role="webdav-url"]') !== null &&
       view.container.querySelector('[data-role="webdav-user"]') !== null &&

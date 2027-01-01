@@ -133,7 +133,7 @@ test('Web：有 web 包时直接下载，没有则刷新页面', () => {
     webAssetUrl: 'https://example.com/DawnTick-0.8.0-web.zip',
   });
   assert.equal(withPackage.primaryKind, 'download-web');
-  assert.match(withPackage.statusText, /下载 Web 版安装包/);
+  assert.match(withPackage.statusText, /下载网页版安装包/);
 });
 
 test('没有可安装资产：主按钮禁用并保留原因入口', () => {
