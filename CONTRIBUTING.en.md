@@ -38,7 +38,7 @@ For import errors, attach a file or page fragment that reproduces the problem, w
 
 Attach logs when the problem can be reproduced but the diagnostic information does not show the cause:
 
-1. In 「设置 → 诊断与维护」 (Settings → Diagnostics and maintenance), turn on 「启用应用诊断日志」 (Enable app diagnostic logs) and set 「日志级别」 (Log level) to debug.
+1. In 「设置 → 诊断与维护」 (Settings → Diagnostics and maintenance), turn on 「写入诊断日志」 (Write diagnostic logs) and set 「日志级别」 (Log level) to debug.
 2. Repeat the steps until the problem appears.
 3. Choose 「导出文件」 (Export file). On Android, choose 「查看日志」 (View logs) and copy them.
 4. Set 「日志级别」 (Log level) back to info.
