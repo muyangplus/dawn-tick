@@ -182,7 +182,7 @@ export async function runCalendarFeedCases(check: Check): Promise<void> {
 
   const web = show();
   await flush(6);
-  check('订阅日历：浏览器版不显示', field() === null && web.container.querySelector('[role="switch"]') !== null);
+  check('订阅日历：网页版不显示', field() === null && web.container.querySelector('[role="switch"]') !== null);
   await close(web);
 
   let restore = installAndroid();
@@ -193,7 +193,7 @@ export async function runCalendarFeedCases(check: Check): Promise<void> {
     const refused = await toasted(failureText(copy.addWhat, copy.notFound, copy.checkNext));
     await flush(4);
     check(
-      '订阅日历：读不到时提示原因，不添加，填的地址还在',
+      '订阅日历：无法读取时提示原因，不添加，填的地址还在',
       refused && listed().length === 0 && urlInput()?.value === 'webcal://cal.example.com/school.ics' && (await readCalendarFeeds(storage)).length === 0,
       `提示=${refused} 列表=${listed().length} 地址=${urlInput()?.value ?? '(无)'}`,
     );

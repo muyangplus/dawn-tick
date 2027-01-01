@@ -200,7 +200,7 @@ export async function runLanSyncCases(check: Check): Promise<void> {
   );
   const scanButton = lanView.container.querySelector<HTMLElement>('button[aria-label="扫码配对"]');
   check(
-    '安卓扫码桩：配对区出现「扫码配对」按钮',
+    'Android 扫码桩：配对区出现「扫码配对」按钮',
     scanButton !== null,
     scanButton?.textContent?.trim() ?? '(无按钮)',
   );

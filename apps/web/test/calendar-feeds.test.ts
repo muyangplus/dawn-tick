@@ -240,7 +240,7 @@ const FAILURES: Array<[name: string, reply: () => Reply, reason: string]> = [
   ['404', () => new Response('', { status: 404 }), copy.notFound],
   ['410', () => new Response('', { status: 410 }), copy.notFound],
   ['500', () => new Response(LECTURE, { status: 500 }), copy.serverStatus(500)],
-  ['连不上', () => new TypeError('fetch failed'), copy.unreachable],
+  ['无法连接', () => new TypeError('fetch failed'), copy.unreachable],
   ['网页', () => '<!doctype html><title>登录</title>', copy.notCalendar],
   ['空内容', () => '', copy.notCalendar],
   ['过大', () => `${LECTURE}${' '.repeat(5 * 1024 * 1024)}`, copy.tooLarge],

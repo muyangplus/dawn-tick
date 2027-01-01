@@ -16,7 +16,7 @@ export const classSessionCopy = {
   progressLabel: '上课进度通知',
   progressDescription: '显示剩余时间与下一节教室',
   accessLine: (granted: boolean | null) =>
-    `勿扰权限：${granted === null ? '读取中…' : granted ? '已允许' : '未允许，不会静音'}`,
+    `勿扰权限：${granted === null ? '正在读取…' : granted ? '已允许' : '未允许，不会静音'}`,
   accessButton: '去允许',
   accessAria: '去系统设置允许勿扰权限',
   accessOpenFailed: fail('打开勿扰权限页', null, '请在系统设置里搜索「勿扰权限」'),

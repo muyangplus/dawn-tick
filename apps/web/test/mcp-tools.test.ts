@@ -169,9 +169,9 @@ test('同意之后、执行之前停用这个工具：不执行', async () => {
 });
 
 test('连接失败：不询问，错误交给对话循环', async () => {
-  fake.error = new Error('连不上');
+  fake.error = new Error('无法连接');
   const round = await load([mcpServer()]);
-  await assert.rejects(approve(round), /连不上/);
+  await assert.rejects(approve(round), /无法连接/);
   assert.equal(round.asked.length, 0);
 });
 

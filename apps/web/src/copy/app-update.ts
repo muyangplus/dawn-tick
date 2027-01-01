@@ -8,7 +8,7 @@ export const appUpdateCopy = {
     chunkTimeout: '下载分片超时',
     bodyTimeout: '下载数据超时',
     requestTimeout: '下载请求超时',
-    httpStatus: (status: number) => `更新源返回 ${status}`,
+    httpStatus: (status: number) => `更新来源返回 ${status}`,
     chunkMissing: '下载分片缺失，已停止写入',
     sizeMismatch: (expected: number, actual: number) =>
       `更新包大小不一致（应为 ${expected} 字节，实际 ${actual} 字节），已停止写入`,
@@ -24,7 +24,7 @@ export const appUpdateCopy = {
     unavailable: (name: string) => `${name} 不可用`,
     unmeasured: '下载前自动测速',
     measuring: '正在测速…',
-    noPackage: '没有取到安装包信息，请稍后再试',
+    noPackage: '无法获取安装包信息，请稍后重试',
   },
 
   manifest: {

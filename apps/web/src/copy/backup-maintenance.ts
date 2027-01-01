@@ -1,15 +1,15 @@
 /** 设置 → 诊断与维护：诊断日志、预设更新与运行权限。 */
 export const maintenanceCopy = {
-  logTitle: '应用诊断日志',
+  logTitle: '诊断日志',
   logSubtitle: '写入日志文件的最低级别',
   viewLogLabel: '查看诊断日志',
   viewLog: '查看日志',
   exportLogLabel: '导出日志文件',
   exportLog: '导出文件',
   exportingLog: '正在导出日志…',
-  logEnabled: '启用应用诊断日志',
+  logEnabled: '写入诊断日志',
   logLevel: '日志级别',
-  logLevelHelp: '只写入不低于此级别的日志。',
+  logLevelHelp: '只写入不低于此级别的日志',
   levelError: '仅严重错误',
   levelWarn: '错误 + 警告信息',
   levelInfo: '一般操作信息（默认）',
@@ -22,17 +22,17 @@ export const maintenanceCopy = {
   presetAutoSource: '自动（官网优先）',
   presetVersion: (version: string) => `预设版本：${version}`,
   presetVersionValue: (version: string, cached: boolean) => `${version}（${cached ? '已更新' : '内置'}）`,
-  reading: '读取中…',
-  presetSource: (source: string) => `预设源：${source}`,
+  reading: '正在读取…',
+  presetSource: (source: string) => `预设来源：${source}`,
   checkPreset: '检查预设更新',
   checkingPreset: '正在读取预设更新…',
   checkPresetWhat: '检查预设更新',
-  retryLater: '请稍后再试',
+  retryLater: '请稍后重试',
   presetLatest: (version: string, source: string | null) =>
     `预设已是最新（${version}）${source === null ? '' : `，来源 ${source}`}`,
   downloadPresetWhat: '下载预设',
   presetInvalid: (version: string) => `预设 ${version} 内容校验未通过`,
-  presetInvalidNext: '已保留当前预设，可稍后再试',
+  presetInvalidNext: '已保留当前预设，可稍后重试',
   presetDownloaded: (version: string, timetables: number, systems: number, source: string) =>
     `已下载预设 ${version}：${timetables} 套作息、${systems} 个教务系统，来源 ${source}。下次启动生效`,
 
@@ -40,6 +40,6 @@ export const maintenanceCopy = {
   elevationAdmin: '管理员',
   elevationUser: '普通用户',
   restartAsAdmin: '以管理员身份重新启动',
-  elevateWhat: '提权',
+  elevateWhat: '获取管理员权限',
   elevateNext: '请手动以管理员身份运行',
 } as const;

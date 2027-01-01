@@ -6,7 +6,7 @@ Describes the rules for homework, exams, labs and events, as well as subscribed 
 
 ## Items
 
-「加待办」 (Add to-do) lets you choose an event, homework, exam or lab.
+「添加待办」 (Add to-do) lets you choose an event, homework, exam or lab.
 
 | Type | Defaults |
 |---|---|
@@ -64,7 +64,7 @@ Turn this on in 「设置 → 时间与日程 → 自动安排复习」 (Setting
 
 | Mode | Behavior |
 |---|---|
-| 排好后问我 (Ask me) | The timetable and agenda pages show a prompt; click 「加入日程」 (Add) to save the slots. 「稍后」 (Later) hides it for now; 「不用」 (No thanks) stops prompting for that exam |
+| 排好后问我 (Ask me) | The timetable and agenda pages show a prompt; click 「加入日程」 (Add) to save the slots. 「稍后」 (Later) hides it for now; 「不再提示」 (Don't remind) stops prompting for that exam |
 | 直接写进日程 (Add directly) | Slots are saved at once and can be undone within 8 seconds |
 | 关闭 (Off, default) | Nothing is planned, and existing slots are not adjusted |
 

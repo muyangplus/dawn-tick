@@ -248,8 +248,8 @@ test('两个源都失败时给出两边的原因，来源保持首选源', async
   assert.equal(status.available, false);
   assert.equal(status.source, 'site');
   assert.equal(status.fallbackFrom, undefined);
-  assert.match(String(status.error), /官网：更新源返回 429/);
-  assert.match(String(status.error), /GitHub：更新源返回 500/);
+  assert.match(String(status.error), /官网：更新来源返回 429/);
+  assert.match(String(status.error), /GitHub：更新来源返回 500/);
 });
 
 test('开发版不请求官网：选了官网也只查 GitHub，失败时不换', async () => {

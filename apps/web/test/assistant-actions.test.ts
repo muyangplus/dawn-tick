@@ -1261,7 +1261,7 @@ test('add_extra_lesson：已有课程只加这一周的一次课，结束节默�
   assert.equal(added.period_start, 3);
   assert.equal(added.period_end, 3);
   assert.equal(added.weeks_mask, weeksToMask([3]));
-  assert.equal((await listManagedCourses(seeded.storage, seeded.semesterId)).length, 2, '不新建课程');
+  assert.equal((await listManagedCourses(seeded.storage, seeded.semesterId)).length, 2, '不添加课程');
 });
 
 test('add_extra_lesson：给 courseName 时新建课程', async () => {

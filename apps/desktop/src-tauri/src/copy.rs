@@ -46,7 +46,7 @@ pub(crate) mod startup {
     pub const DATABASE_LOCKED_TITLE: &str = "晓刻 DawnTick 无法打开数据库";
     pub const START_FAILED_TITLE: &str = "晓刻 DawnTick 启动失败";
 
-    pub const ALREADY_RUNNING: &str = "晓刻已在运行，但没能唤回它的窗口。\n\n\
+    pub const ALREADY_RUNNING: &str = "晓刻已在运行，但无法唤回它的窗口。\n\n\
          请在任务管理器结束 DawnTick.exe 后重试。";
 
     pub const DATABASE_NOT_WRITABLE: &str = "数据库文件不可写，可能被其他程序占用。\n\n\
@@ -153,7 +153,7 @@ pub(crate) mod tray {
     pub const REMINDERS: &str = "提醒";
     pub const NO_PENDING: &str = "暂无待提醒";
     /// 设置页「托盘状态」括号里的说明。
-    pub const NOT_INITIALIZED: &str = "尚未初始化";
+    pub const NOT_INITIALIZED: &str = "未初始化";
 }
 
 /// 托盘提醒子菜单的动作；与 Android `ReminderActionTable` 同一口径。
@@ -213,7 +213,7 @@ pub(crate) mod backup {
     pub const QUEUE_FAILED: &str = "写入恢复请求失败，请检查数据目录是否可写";
 
     pub fn repair_keep_failed(error: impl Display) -> String {
-        format!("数据库已损坏，原文件留存失败：{error}。请重启晓刻后再试")
+        format!("数据库已损坏，原文件留存失败：{error}。请重启晓刻后重试")
     }
 
     pub fn repaired(snapshot: impl Display, saved: impl Display) -> String {
@@ -235,7 +235,7 @@ pub(crate) mod recover {
 
     pub const NO_DATABASE: &str = "数据库文件不存在，无需恢复";
     pub const HEALTHY: &str = "数据库自检通过，无需恢复";
-    pub const NO_SNAPSHOT: &str = "没有找到通过自检的备份快照，请打开数据目录手动处理";
+    pub const NO_SNAPSHOT: &str = "没有找到通过自检的快照，请打开数据目录手动处理";
 
     pub fn keep_failed(error: impl Display) -> String {
         format!("损坏文件留存失败：{error}。请关闭占用数据库的程序后重试")
@@ -266,7 +266,7 @@ pub(crate) mod storage {
         format!("保存存储位置失败：{error}")
     }
 
-    pub const CONFIG_WRITE_FAILED: &str = "保存存储位置失败：配置文件写不进去";
+    pub const CONFIG_WRITE_FAILED: &str = "保存存储位置失败：配置文件无法写入";
 
     pub fn copy_failed(error: impl Display) -> String {
         format!("数据库复制到新位置失败（{error}）")
@@ -281,7 +281,7 @@ pub(crate) mod storage {
     }
 
     pub fn move_failed(error: impl Display) -> String {
-        format!("更改存储位置失败：{error}。仍在使用原位置，数据未改动，请到设置里重新保存")
+        format!("修改存储位置失败：{error}。仍在使用原位置，数据未改动，请到设置里重新保存")
     }
 }
 
@@ -478,7 +478,7 @@ pub(crate) mod lan_http {
     pub const CHUNKED_NO_END: &str = "chunked 响应缺少结束空行";
     pub const CHUNK_OVERFLOW: &str = "chunked 长度溢出";
     pub const CHUNK_NO_CRLF: &str = "chunked 数据段缺少 CRLF";
-    pub const BODY_TOO_LARGE: &str = "响应体超过 20MB 上限";
+    pub const BODY_TOO_LARGE: &str = "响应体超过 20 MB 上限";
     pub const HEAD_INCOMPLETE: &str = "响应头不完整";
     pub const HEAD_NOT_UTF8: &str = "响应头不是 UTF-8";
     pub const NOT_HTTP1: &str = "响应不是 HTTP/1.x";
@@ -524,7 +524,7 @@ pub(crate) mod mcp_access {
     }
 
     pub fn relay_unreachable(error: impl Display) -> String {
-        format!("连不上晓刻，请先打开晓刻，并在「设置 → AI」开启外部 AI 访问：{error}")
+        format!("无法连接晓刻，请先打开晓刻，并在「设置 → AI」开启外部 AI 访问：{error}")
     }
 }
 
@@ -556,7 +556,7 @@ pub(crate) mod lan_sync {
 
     pub const BUSY_CONNECTIONS: &str = "连接过多，请稍后重试";
     pub const LAN_ONLY: &str = "只接受同一局域网内的请求";
-    pub const TOO_MANY_ATTEMPTS: &str = "配对失败次数过多，请稍后再试";
+    pub const TOO_MANY_ATTEMPTS: &str = "配对失败次数过多，请稍后重试";
     pub const METHOD_NOT_ALLOWED: &str = "请求方法不对";
     pub const NOT_FOUND: &str = "没有该接口";
     pub const BUSY_QUEUE: &str = "请求队列已满，请稍后重试";
@@ -590,7 +590,7 @@ pub(crate) mod lan_sync {
     pub const UNSUPPORTED_METHOD: &str = "不支持的请求方法";
     pub const BAD_PATH: &str = "请求路径不正确";
     pub const BAD_CONTENT_LENGTH: &str = "Content-Length 不正确";
-    pub const BODY_TOO_LARGE: &str = "请求体超过 5MB 上限";
+    pub const BODY_TOO_LARGE: &str = "请求体超过 5 MB 上限";
 }
 
 /// MCP 本机程序。
@@ -598,8 +598,8 @@ pub mod mcp {
     use std::fmt::Display;
 
     pub const PROGRAM_MISSING: &str = "未填写程序";
-    pub const ELEVATED: &str = "晓刻正以管理员身份运行，不启动本机程序。以普通方式重新打开晓刻后再试";
-    pub const TOO_MANY: &str = "运行中的本机程序过多，先停用几个";
+    pub const ELEVATED: &str = "晓刻正以管理员身份运行，不启动本机程序。以普通方式重新打开晓刻后重试";
+    pub const TOO_MANY: &str = "运行中的本机程序过多，请先关闭几个";
     pub const NOT_RUNNING: &str = "本机程序没有在运行";
     pub const NO_RESPONSE: &str = "本机程序没有在限定时间内响应";
     pub const BAD_LINE: &str = "发给本机程序的内容不能换行";

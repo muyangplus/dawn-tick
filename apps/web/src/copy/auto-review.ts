@@ -8,7 +8,7 @@ export const autoReviewCopy = {
   add: '加入日程',
   view: '查看',
   later: '稍后',
-  dismiss: '不用',
+  dismiss: '不再提示',
   dialogTitle: '复习安排',
   dialogDescription: (count: number) => `共 ${count} 次`,
   examLine: (title: string, date: string) => `${title} · ${date}`,

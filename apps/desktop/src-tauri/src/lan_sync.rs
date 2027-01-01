@@ -253,7 +253,7 @@ impl LanSyncServer {
             return Err(format!("HTTP 状态码不合法：{status}"));
         }
         if body.len() > MAX_RESPONSE_BYTES {
-            return Err("响应体超过 20MB 上限".to_string());
+            return Err("响应体超过 20 MB 上限".to_string());
         }
         let sender = self.shared.lock_waiters().remove(&id);
         match sender {

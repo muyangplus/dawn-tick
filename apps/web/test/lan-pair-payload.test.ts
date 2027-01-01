@@ -96,7 +96,7 @@ test('错误输入给出可读原因', () => {
   assert.match(errorOf('dawn-tick://pair?schema=2&host=192.168.1.23&port=8765&code=123456'), /版本 2 不受支持/);
   assert.match(errorOf('dawn-tick://pair?schema=1&port=8765&code=123456'), /缺少对方地址/);
   assert.match(errorOf('dawn-tick://pair?schema=1&host=192.168.1.23&port=8765'), /缺少配对码/);
-  assert.match(errorOf('dawn-tick://pair?schema=1&host=192.168.1.23&port=0&code=123456'), /端口无效/);
+  assert.match(errorOf('dawn-tick://pair?schema=1&host=192.168.1.23&port=0&code=123456'), /端口应为/);
   assert.match(errorOf('dawn-tick://pair?schema=1&host=192.168.1.23&port=8765&code=12345'), /6 位数字/);
   assert.match(errorOf('192.168.1.23:8765 12345'), /6 位数字/);
   assert.match(errorOf('8.8.8.8:8765 123456'), /不是局域网 IPv4/);

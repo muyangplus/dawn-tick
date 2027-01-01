@@ -18,7 +18,7 @@ export const remindersCopy = {
   batteryGranted: '已加入电池优化白名单',
   batteryStillLimited: '未加入电池优化白名单。提醒可能延后',
   batteryStatus: {
-    loading: '读取中…',
+    loading: '正在读取…',
     free: '已加入电池优化白名单',
     limited: '受电池优化限制，提醒可能延后',
   },

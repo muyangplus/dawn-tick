@@ -152,9 +152,9 @@ export async function runSettingsDisplayCases(check: Check): Promise<void> {
   await flush(10);
   const logLevels = [...document.querySelectorAll('[role="option"]')].map((item) => (item.textContent ?? '').trim());
   check(
-    '应用诊断日志：开关、级别五档且 dev 默认 trace',
+    '诊断日志：开关、级别五档且 dev 默认 trace',
     logBlock !== null &&
-      view.container.querySelector('[aria-label="启用应用诊断日志"]')?.getAttribute('aria-checked') === 'true' &&
+      view.container.querySelector('[aria-label="写入诊断日志"]')?.getAttribute('aria-checked') === 'true' &&
       view.container.querySelector('[aria-label="查看诊断日志"]') !== null &&
       logLevels.length === 5 &&
       logLevels.some((item) => item.startsWith('trace')) &&
@@ -490,9 +490,9 @@ export async function runSettingsDisplayCases(check: Check): Promise<void> {
       view.container.querySelector('[aria-label="提前 20 分钟"]') !== null,
     '',
   );
-  check('浏览器版提醒设置不显示每晚预告', !groupPanelText().includes(remindersCopy.nightlySwitch), '');
+  check('网页版提醒设置不显示每晚预告', !groupPanelText().includes(remindersCopy.nightlySwitch), '');
   check(
-    '浏览器版提醒设置不显示上课静音与进度',
+    '网页版提醒设置不显示上课静音与进度',
     !groupPanelText().includes(classSessionCopy.muteLabel) && !groupPanelText().includes(classSessionCopy.progressLabel),
     '',
   );
@@ -535,7 +535,7 @@ export async function runSettingsDisplayCases(check: Check): Promise<void> {
   );
   const desktopPin = await pinWidget('next');
   check(
-    '非安卓平台请求小组件按不支持处理',
+    '非 Android 平台请求小组件按不支持处理',
     desktopPin.status === 'unsupported',
     desktopPin.status,
   );

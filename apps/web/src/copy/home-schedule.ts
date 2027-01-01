@@ -39,7 +39,7 @@ export const scheduleCopy = {
   markDone: '标记完成',
   unmarkDone: '取消完成',
   deleteAdjust: '删除调课记录',
-  deleteEvent: '删除日程',
+  deleteEvent: '删除待办',
   adjustDeleted: '已删除调课记录',
   eventDeleted: (title: string) => `已删除「${title}」`,
 

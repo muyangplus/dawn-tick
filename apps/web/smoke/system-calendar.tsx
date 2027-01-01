@@ -68,7 +68,7 @@ export async function runSystemCalendarCases(check: Check): Promise<void> {
 
   const web = show(semesterId);
   await flush(6);
-  check('写入系统日历：不是安卓时不显示', fieldIn(web.container) === null && web.container.querySelector('[role="switch"]') !== null);
+  check('写入系统日历：不是 Android 时不显示', fieldIn(web.container) === null && web.container.querySelector('[role="switch"]') !== null);
   web.root.unmount();
   web.container.remove();
 

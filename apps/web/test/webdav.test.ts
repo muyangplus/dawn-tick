@@ -526,7 +526,7 @@ for (const status of [401, 503]) {
     assert.equal(await storage.readMeta(WEBDAV_LAST_SYNC_META_KEY), undefined);
 
     server.failHead(null);
-    assert.equal((await maybeAutoSync(storage, AUTO, { startup: true })).action, 'uploaded', '404 表示还没有备份，照常上传');
+    assert.equal((await maybeAutoSync(storage, AUTO, { startup: true })).action, 'uploaded', '404 表示暂无备份，照常上传');
     assert.deepEqual(server.puts(), [FIXED]);
   });
 }

@@ -16,7 +16,7 @@ pnpm ui:smoke
 |---|---|
 | 数据库结构 | `python tools/schema-check/validate_schema.py` |
 | 颜色、样式 | `node tools/design/check-a11y.mjs` |
-| 界面文案 | `node tools/verify/check-ui-literals.mjs` |
+| 界面文案 | `node tools/verify/check-ui-literals.mjs`、`node tools/verify/check-ui-terms.mjs` |
 | 日志范围或原生日志 | `node tools/verify/check-log-scopes.mjs`、`node tools/verify/check-android-logs.mjs` |
 | Android 小组件 | `node tools/verify/check-widget-contract.mjs`、`node tools/verify/check-widget-layouts.mjs` |
 | 依赖 | `node tools/legal/collect-licenses.mjs --check` |
@@ -75,6 +75,7 @@ pnpm ui:smoke lan-sync onboarding  # 只跑指定用例
 | `tools/design/check-a11y.mjs` | 四套主题的对比度与触控尺寸 |
 | `tools/verify/check-log-scopes.mjs` | 三端日志范围一致，原生日志不含敏感字段 |
 | `tools/verify/check-ui-literals.mjs` | 组件中没有写死的中文文案 |
+| `tools/verify/check-ui-terms.mjs` | 三端文案的叫法、标点与数字格式符合[界面用语](ui-terms.md) |
 | `tools/verify/check-android-logs.mjs` | Android 的失败分支都有日志，且不泄露敏感内容 |
 | `tools/verify/check-widget-contract.mjs` | 小组件快照的字段在 TypeScript 与 Kotlin 两侧一致 |
 | `tools/verify/check-widget-layouts.mjs` | 小组件布局只用系统支持的控件 |

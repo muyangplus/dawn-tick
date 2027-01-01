@@ -11,7 +11,7 @@ export const importFlowCopy = {
     },
     window: {
       title: '教务系统内嵌窗口',
-      scenario: '适用：Windows / Android 上用应用内窗口登录教务',
+      scenario: '适用：Windows、Android 上用应用内窗口登录教务',
       output: '产出：从窗口带回页面并直接解析为排课',
     },
     manual: {
@@ -20,7 +20,7 @@ export const importFlowCopy = {
       output: '产出：打开课程表单逐门录入，不经过预览',
     },
   },
-  backupHint: '备份恢复（JSON / Base64 / 整包 zip）在「设置 → 本地存储」',
+  backupHint: '备份恢复（JSON / Base64 / ZIP 整包）在「设置 → 本地存储」',
 
   /** 步骤条 */
   steps: ['选择方式', '获取课表', '预览', '完成'],
@@ -33,14 +33,14 @@ export const importFlowCopy = {
   /** 预览 */
   summary: (count: number, selected: number) => `解析到 ${COUNT('schedule', count)}排课，已选 ${COUNT('schedule', selected)}`,
   summaryConflicts: (base: string, conflicts: number) => `${base} · 其中 ${COUNT('schedule', conflicts)}重复`,
-  unsupportedFile: (fileName: string) => `不支持「${fileName}」：请选择 .csv / .xlsx / .ics 文件`,
+  unsupportedFile: (fileName: string) => `不支持「${fileName}」，请选择 .csv / .xlsx / .ics 文件`,
   weekday: (day: number) => `周${day}`,
-  periods: (start: number, end: number) => `${start}-${end} 节`,
+  periods: (start: number, end: number) => `${start}–${end} 节`,
   weeks: (count: number) => `${count} 周`,
   roomNone: '—',
   conflictOnly: (count: number) => (count > 0 ? `只看冲突项（${count}）` : '只看冲突项'),
   selectAll: '全选',
-  selectNone: '清空',
+  selectNone: '全不选',
   invert: '反选',
   filterNote: '批量选择只作用于可见行',
   noConflicts: '没有冲突项',
@@ -53,7 +53,7 @@ export const importFlowCopy = {
     weekday: '星期',
     periods: '节次',
     weeks: '周次',
-    room: '地点',
+    room: '教室',
   },
   pickAria: (name: string) => `选择 ${name}`,
   duplicate: '重复，将被跳过',

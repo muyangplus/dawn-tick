@@ -98,7 +98,7 @@ test('调整提醒分钟数与浅色主题时摘要跟着改', () => {
 
 test('没有当前学期或节次时给出可读的空态摘要', () => {
   const next = summarize({}, { activeSemesterId: null, slotCount: 0 });
-  assert.equal(next.semesters, '还没有学期');
+  assert.equal(next.semesters, '暂无学期');
   assert.equal(next.slots, '0 个节次');
 });
 

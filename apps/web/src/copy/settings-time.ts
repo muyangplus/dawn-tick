@@ -1,7 +1,7 @@
 /** 设置 · 时间与日程。 */
 export const timeCopy = {
   timeZoneLabel: '时区',
-  timeZoneHelp: '默认上海。首次启动按系统时区对齐一次。',
+  timeZoneHelp: '默认上海。首次启动按系统时区对齐一次',
   timeZoneInvalid: '时区名无效',
   timeZoneOffset: (offset: string) => `(${offset})`,
   timeZoneEmpty: '没有匹配的时区。请输入城市或地区名',
@@ -12,5 +12,5 @@ export const timeCopy = {
   todoSortPriorityOption: '按优先级（高 → 中 → 低 → 未标）',
   autoReviewLabel: '自动安排复习',
   autoReview: { ask: '排好后问我', write: '直接写进日程', off: '关闭' },
-  autoReviewHelp: '考前 14 天起，打开晓刻时按空档排好。',
+  autoReviewHelp: '考前 14 天起，打开晓刻时按空档排好',
 } as const;

@@ -25,7 +25,7 @@ Describes the import sources and recognition rules for timetables and exam sched
 
 ## Help add your school
 
-After importing a timetable from a web page, DawnTick asks whether you want to upload adaptation data if your school has no preset yet, or if the page was only recognised through manual mapping or AI. It asks once per school, and you can turn it off with 「以后别问」 (don't ask again).
+After importing a timetable from a web page, DawnTick asks whether you want to upload adaptation data if your school has no preset yet, or if the page was only recognised through manual mapping or AI. It asks once per school, and you can turn it off with 「不再询问」 (don't ask again).
 
 - Nothing is uploaded by default. The full content is shown first, and the login entry and period times are only added if you tick them.
 - It contains the school name, the address of the academic system, the system type, how the page was recognised, the timetable structure and the app version. No personal name or student number is included, and courses, teachers and rooms are replaced with numbered placeholders.
@@ -38,7 +38,7 @@ If you mapped a table by hand, the rows and columns are remembered for that addr
 
 ## Exam schedules
 
-「加考试 → 导入考试安排」 (Add exam → Import exam schedule) recognizes exams. Select them in the preview to save their time, room and seat number.
+「添加考试 → 导入考试安排」 (Add exam → Import exam schedule) recognizes exams. Select them in the preview to save their time, room and seat number.
 
 | Source | Notes |
 |---|---|

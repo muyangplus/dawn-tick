@@ -78,7 +78,7 @@ const ANNOUNCE_ONLY: Array<[name: string, patch: RunOptions]> = [
   ['便携版', { installKind: async () => 'portable' }],
   ['Web', { platform: 'web' }],
   ['Windows 开关关闭', { settings: SWITCH_OFF }],
-  ['安卓开关关闭', { platform: 'android', settings: SWITCH_OFF }],
+  ['Android 开关关闭', { platform: 'android', settings: SWITCH_OFF }],
   ['清单没有安装包', { status: updateStatus('1.1.0', { manifest: { channel: 'dev', version: '1.1.0', assets: {} } }) }],
 ];
 for (const [name, patch] of ANNOUNCE_ONLY) {

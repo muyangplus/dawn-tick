@@ -50,7 +50,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
       firstEvent = todoApp.container.querySelector<HTMLElement>('[data-role="timeline-event"]');
     }
     const eventLabel = firstEvent?.getAttribute('aria-label') ?? '';
-    const eventTitle = eventLabel.replace('编辑日程：', '');
+    const eventTitle = eventLabel.replace('编辑待办：', '');
     check(
       '时间线行可进入条目详情',
       firstEvent !== null && eventTitle.length > 0,
@@ -58,7 +58,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     );
     firstEvent?.click();
     await flush(8);
-    const deleteEntry = document.querySelector<HTMLElement>('[aria-label^="删除条目 "]');
+    const deleteEntry = document.querySelector<HTMLElement>('[aria-label^="删除待办 "]');
     check(
       '条目详情提供删除入口',
       deleteEntry !== null,
@@ -66,7 +66,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     );
     deleteEntry?.click();
     await flush(8);
-    check('删除条目前先弹确认', (document.body.textContent ?? '').includes('将删除'), '');
+    check('删除待办前先弹确认', (document.body.textContent ?? '').includes('将删除'), '');
     if (clickByText(document.body, '取消')) await flush(8);
     check(
       '取消删除后条目仍在',
@@ -77,7 +77,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     );
     firstEvent?.click();
     await flush(8);
-    const deleteAgain = document.querySelector<HTMLElement>('[aria-label^="删除条目 "]');
+    const deleteAgain = document.querySelector<HTMLElement>('[aria-label^="删除待办 "]');
     deleteAgain?.click();
     await flush(8);
     if (clickByText(document.body, '确认删除')) await flush(20);
@@ -101,7 +101,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     check('点「撤销」后条目回到时间线', undone && restored, `按钮=${undone} 恢复=${restored}`);
     deletedRow()?.click();
     await flush(8);
-    document.querySelector<HTMLElement>('[aria-label^="删除条目 "]')?.click();
+    document.querySelector<HTMLElement>('[aria-label^="删除待办 "]')?.click();
     await flush(8);
     if (clickByText(document.body, '确认删除')) await flush(20);
     check('撤销后可以再次删除', deletedRow() === undefined, '');
@@ -132,7 +132,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     setStorageOpenerForTests(async () =>
       markStorageFallback(
         validatedStorage(await openIndexedDbStorage('dawn-tick-smoke-fallback-empty')),
-        'smoke 模拟首次使用时原生库打不开',
+        'smoke 模拟首次使用时原生库无法打开',
       ),
     );
     const firstRunApp = mount(<App />);
@@ -142,7 +142,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
       (item.textContent ?? '').trim(),
     );
     check(
-      '回退且无学期：显示「数据库没能打开」页，含原因与重试/打开日志两个按钮',
+      '回退且无学期：显示「数据库无法打开」页，含原因与重试/打开日志两个按钮',
       firstRun !== null &&
         (firstRun.querySelector('h1')?.textContent ?? '') === appRecoveryCopy.fallbackFirstRun.title &&
         (firstRun.textContent ?? '').includes(appRecoveryCopy.fallbackFirstRun.body) &&
@@ -158,7 +158,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
       (firstRunApp.container.textContent ?? '').slice(0, 80),
     );
     await checkRecoveryLogDialog(
-      '回退且无学期：「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      '回退且无学期：「打开日志」弹出诊断日志弹窗（可复制，非 Android 无分享）',
       firstRun instanceof window.HTMLElement ? firstRun : null,
     );
     firstRunApp.root.unmount();
@@ -170,7 +170,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     setStorageOpenerForTests(async () =>
       markStorageFallback(
         validatedStorage(await openIndexedDbStorage()),
-        'smoke 模拟原生库打不开',
+        'smoke 模拟原生库无法打开',
       ),
     );
     const fallbackApp = mount(<App />);
@@ -205,7 +205,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
       '',
     );
     await checkRecoveryLogDialog(
-      'P1-07 回退警告条「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      'P1-07 回退警告条「打开日志」弹出诊断日志弹窗（可复制，非 Android 无分享）',
       banner instanceof window.HTMLElement ? banner : null,
     );
 
@@ -224,7 +224,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
     const fab = fallbackApp.container.querySelector<HTMLElement>('button[aria-label="添加"]');
     fab?.click();
     await flush(10);
-    if (clickByText(document.body, '加课程')) await flush(8);
+    if (clickByText(document.body, '添加课程')) await flush(8);
     check(
       'P1-07 回退期间写入口被拦截并提示只读',
       (document.body.textContent ?? '').includes('临时只读，修复存储后再改') &&
@@ -274,7 +274,7 @@ export async function runStorageRecoveryCases(check: Check): Promise<void> {
       errorScreen?.textContent?.trim().slice(0, 80) ?? '(无错误页)',
     );
     await checkRecoveryLogDialog(
-      'P1-09 初始化失败页「打开日志」弹出诊断日志弹窗（可复制，非安卓无分享）',
+      'P1-09 初始化失败页「打开日志」弹出诊断日志弹窗（可复制，非 Android 无分享）',
       errorScreen instanceof window.HTMLElement ? errorScreen : null,
     );
     failedApp.root.unmount();

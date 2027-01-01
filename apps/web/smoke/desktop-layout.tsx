@@ -62,10 +62,10 @@ export async function runDesktopLayoutCases(check: Check): Promise<void> {
         desktopAddLabels.join('/') === EXPECTED_ADD_ACTIONS.join('/'),
       desktopAddLabels.join(' / ') || '(无工具栏菜单)',
     );
-    if (clickMenu(desktopApp.container, '添加', '加考试')) await flush(14);
+    if (clickMenu(desktopApp.container, '添加', '添加考试')) await flush(14);
     const desktopExamKind = document.querySelector('[aria-label="待办类型：考试"]');
     check(
-      'P1-01 桌面「＋」点加考试打开考试表单且类型选中',
+      'P1-01 桌面「＋」点添加考试打开考试表单且类型选中',
       desktopExamKind?.getAttribute('aria-pressed') === 'true' &&
         document.querySelector('[aria-label="开考时间"]') !== null,
       `类型选中=${desktopExamKind?.getAttribute('aria-pressed') ?? '(无表单)'}`,
@@ -159,10 +159,10 @@ export async function runDesktopLayoutCases(check: Check): Promise<void> {
     setViewport(false);
     const mobileFormApp = mount(<App />);
     await flush(24);
-    await openFromAddMenu(mobileFormApp, false, '加课程');
+    await openFromAddMenu(mobileFormApp, false, '添加课程');
     const mobileCourseSheet = asSheet('course-form');
     await closeByCancel();
-    await openFromAddMenu(mobileFormApp, false, '加待办');
+    await openFromAddMenu(mobileFormApp, false, '添加待办');
     const mobileTodoSheet = asSheet('todo-form');
     await closeByCancel();
     const mobileAdjustOpened = await openAdjustFromDetail(mobileFormApp);
@@ -171,9 +171,9 @@ export async function runDesktopLayoutCases(check: Check): Promise<void> {
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush(8);
     check(
-      'P2-17 移动视口加课/加待办/调课渲染为底部 Sheet',
+      'P2-17 移动视口加课/添加待办/调课渲染为底部 Sheet',
       mobileCourseSheet && mobileTodoSheet && mobileAdjustOpened && mobileAdjustSheet,
-      `加课=${mobileCourseSheet ? 'sheet' : '非 sheet'} / 加待办=${mobileTodoSheet ? 'sheet' : '非 sheet'} / 调课=${
+      `加课=${mobileCourseSheet ? 'sheet' : '非 sheet'} / 添加待办=${mobileTodoSheet ? 'sheet' : '非 sheet'} / 调课=${
         mobileAdjustOpened ? (mobileAdjustSheet ? 'sheet' : '非 sheet') : '未打开'
       }`,
     );
@@ -183,10 +183,10 @@ export async function runDesktopLayoutCases(check: Check): Promise<void> {
     setViewport(true);
     const desktopFormApp = mount(<App />);
     await flush(24);
-    await openFromAddMenu(desktopFormApp, true, '加课程');
+    await openFromAddMenu(desktopFormApp, true, '添加课程');
     const desktopCourseDialog = asDialog('course-form');
     await closeByCancel();
-    await openFromAddMenu(desktopFormApp, true, '加待办');
+    await openFromAddMenu(desktopFormApp, true, '添加待办');
     const desktopTodoDialog = asDialog('todo-form');
     await closeByCancel();
     const desktopAdjustOpened = await openAdjustFromDetail(desktopFormApp);
@@ -195,9 +195,9 @@ export async function runDesktopLayoutCases(check: Check): Promise<void> {
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush(8);
     check(
-      'P2-17 桌面视口加课/加待办/调课仍为居中 Dialog',
+      'P2-17 桌面视口加课/添加待办/调课仍为居中 Dialog',
       desktopCourseDialog && desktopTodoDialog && desktopAdjustOpened && desktopAdjustDialog,
-      `加课=${desktopCourseDialog ? 'dialog' : '非 dialog'} / 加待办=${
+      `加课=${desktopCourseDialog ? 'dialog' : '非 dialog'} / 添加待办=${
         desktopTodoDialog ? 'dialog' : '非 dialog'
       } / 调课=${desktopAdjustOpened ? (desktopAdjustDialog ? 'dialog' : '非 dialog') : '未打开'}`,
     );
