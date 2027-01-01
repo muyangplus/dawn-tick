@@ -98,7 +98,7 @@ export async function runPresetUpdateCases(check: Check): Promise<void> {
     await flush(14);
     check(
       '检查预设更新离线时给出可读提示',
-      presetResultLine().includes('检查预设更新失败：无法连接预设源'),
+      presetResultLine().includes('检查预设更新失败：无法连接预设来源'),
       presetResultLine(),
     );
 

@@ -423,7 +423,7 @@ const FIELDS: { readonly [K in keyof AppSettings]: SettingField<AppSettings[K]> 
   autoCheckUpdate: flag('auto_check_update'),
   autoDownloadUpdate: flag('auto_download_update'),
   releaseNotesOnUpdate: flag('release_notes_on_update'),
-  downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '下载源'),
+  downloadSource: oneOf('download_source', DOWNLOAD_SOURCE_CHOICES, '更新来源'),
   githubMirror: {
     key: 'github_mirror',
     parse: (raw, fallback) => (raw !== undefined && checkGithubMirrorSetting(raw) === null ? normalizeGithubMirrorSetting(raw) : fallback),

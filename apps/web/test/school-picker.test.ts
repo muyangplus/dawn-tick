@@ -145,7 +145,7 @@ test('适配徽标：预设索引里有该系统且有解析脚本才算「已�
   const noParser = adapterInfo(context, urpSchool);
   assert.equal(noParser.adapted, false);
   assert.equal(noParser.systemId, 'urp');
-  assert.match(noParser.reason, /还没有解析脚本/);
+  assert.match(noParser.reason, /暂无解析脚本/);
 
   // 索引读不到 / 还没读完：一律暂未适配，不给假徽标
   const broken: PresetContext = {

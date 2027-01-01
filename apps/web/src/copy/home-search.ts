@@ -1,7 +1,7 @@
 /** 全局搜索弹窗。 */
 export const searchCopy = {
   title: '搜索',
-  description: '课程、教师、地点、周次与日程',
+  description: '课程、教师、教室、周次与日程',
   placeholder: '输入关键词',
   inputLabel: '搜索关键词',
   idleTitle: '输入关键词开始搜索',

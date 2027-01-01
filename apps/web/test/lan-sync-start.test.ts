@@ -165,7 +165,7 @@ test('浏览器端不开配对：直接给提示且不调原生', async () => {
   try {
     const result = await startLanServer({ now: NOW });
     assert.equal(result.ok, false);
-    assert.match(result.error ?? '', /浏览器端/);
+    assert.match(result.error ?? '', /网页版/);
     assert.equal(called, false);
   } finally {
     setLanServerStarterForTests(null);

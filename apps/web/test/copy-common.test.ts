@@ -6,8 +6,8 @@ import { importFlowCopy } from '../src/copy/import-flow.ts';
 import { lanSyncCopy } from '../src/copy/sync-lan.ts';
 
 test('重试无效时的退路：默认「请重试」，可换第一步', () => {
-  assert.equal(retryThen('重启应用'), '请重试；仍失败请重启应用');
-  assert.equal(retryThen('重启应用', '请稍后重试'), '请稍后重试；仍失败请重启应用');
+  assert.equal(retryThen('重启晓刻'), '请重试；仍失败请重启晓刻');
+  assert.equal(retryThen('重启晓刻', '请稍后重试'), '请稍后重试；仍失败请重启晓刻');
 });
 
 test('原因里已有「请…」时不再追加下一步', () => {
@@ -15,11 +15,11 @@ test('原因里已有「请…」时不再追加下一步', () => {
   for (const reason of [
     '请至少勾选一个同步范围',
     '配对已过期，请重新配对',
-    '配对请求超时：请确认两端在同一 Wi-Fi',
+    '配对请求超时，请确认两端在同一 Wi-Fi',
     '端口可能已变化。请重新扫码',
     '连接中断；请重试',
   ]) {
-    assert.equal(failOnce('配对', reason, next), `配对失败：${reason}。`);
+    assert.equal(failOnce('配对', reason, next), `配对失败：${reason}`);
   }
 });
 
@@ -29,7 +29,7 @@ test('原因没有下一步时追加，「请求」不算', () => {
   assert.equal(failOnce('配对', '请求超时', next), `配对失败：请求超时。${next}`);
   assert.equal(failOnce('配对', lanSyncCopy.pairBodyNotJson, next), `配对失败：${lanSyncCopy.pairBodyNotJson}。${next}`);
   for (const reason of ['', '  ', null, undefined]) {
-    assert.equal(failOnce('配对', reason, next), `配对失败。${next}`);
+    assert.equal(failOnce('配对', reason, next), `配对失败，${next}`);
   }
 });
 

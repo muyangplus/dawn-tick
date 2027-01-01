@@ -41,7 +41,7 @@ Describes the rules for semesters, the week and day views, rescheduling, cancell
 ## Course details
 
 - Click a course to see its times, reminders and notes, plus its unfinished homework and exams. Click an item to edit it.
-- 「加作业」 (Add homework) and 「加考试」 (Add exam) open the form with this course selected.
+- 「添加作业」 (Add homework) and 「添加考试」 (Add exam) open the form with this course selected.
 - Addresses in notes that start with `http://`, `https://` or `www.` can be clicked, and open in the system browser after confirmation. Notes on events, homework, exams and labs work the same way.
 - Exams that have ended are no longer listed, nor is homework that is past its deadline and does not need to be marked as done by hand.
 

@@ -4,7 +4,7 @@ import { COUNT } from './common.ts';
 export const examImportCopy = {
   openButton: '导入考试安排',
   title: '导入考试安排',
-  description: '从教务的考试页面、表格或截图识别，确认后才写入。',
+  description: '从教务的考试页面、表格或截图识别，确认后才写入',
 
   /** 粘贴 */
   pasteLabel: '粘贴考试安排',
@@ -15,7 +15,7 @@ export const examImportCopy = {
   aiRunning: '正在用 AI 识别…',
   aiWhat: 'AI 识别',
   aiNoResult: 'AI 没有识别出考试',
-  aiNext: '换一段更完整的内容或更清晰的截图再试',
+  aiNext: '请更换更完整的内容或更清晰的截图',
   recognizeWhat: '识别考试安排',
   recognizeNext: '请复制带表头的整张表，或改用 AI 识别',
   recognizeNextNoAi: '请复制带表头的整张表',
@@ -31,7 +31,7 @@ export const examImportCopy = {
   imageAlt: '待识别的考试安排图片',
 
   /** 教务窗口 */
-  windowLabel: '教务地址',
+  windowLabel: '教务网址',
   windowHint: '登录后打开考试安排页面，再点「导入到晓刻」',
   windowPlaceholder: 'https://jw.example.edu.cn',
   windowOpen: '打开教务窗口',
@@ -45,7 +45,7 @@ export const examImportCopy = {
   back: '返回',
   previewAria: '识别到的考试',
   summary: (count: number, selected: number) => `识别到 ${COUNT('exam', count)}考试，已选 ${COUNT('exam', selected)}`,
-  status: { new: '新增', update: '更新已有', same: '已存在' },
+  status: { new: '待添加', update: '更新已有', same: '已存在' },
   noTime: '未定时刻',
   noRoom: '未定考场',
   seat: (seat: string) => `座位 ${seat}`,
@@ -53,7 +53,7 @@ export const examImportCopy = {
   confirm: (count: number) => `写入 ${COUNT('exam', count)}`,
   writing: '正在写入考试…',
   written: (created: number, updated: number) =>
-    [created > 0 ? `新增 ${COUNT('exam', created)}` : '', updated > 0 ? `更新 ${COUNT('exam', updated)}` : '']
+    [created > 0 ? `添加 ${COUNT('exam', created)}` : '', updated > 0 ? `更新 ${COUNT('exam', updated)}` : '']
       .filter((part) => part !== '')
       .join('，') + '考试',
   writeWhat: '写入考试',

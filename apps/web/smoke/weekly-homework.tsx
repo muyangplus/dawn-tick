@@ -65,7 +65,7 @@ export async function runWeeklyHomeworkCases(check: Check): Promise<void> {
     const nav = app.container.querySelector<HTMLElement>('[data-role="bottom-nav"]');
     if (nav !== null) clickByText(nav, '日程');
     await waitFor(() => app.container.querySelector('input[aria-label="查看日期"]') !== null);
-    await openAddAction(app.container, '加待办');
+    await openAddAction(app.container, '添加待办');
     await waitFor(() => document.querySelector('[data-role="todo-form"]') !== null);
     byLabel(todoFormCopy.typeButton(KIND_LABEL.homework))?.click();
     await flush(2);

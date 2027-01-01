@@ -24,5 +24,5 @@ export const appDiagnosticsCopy = {
   closeButton: '关闭',
   nativeReadTimeout: '读取原生日志超时（可能存储/原生桥异常）',
   nativeClearTimeout: '清空原生日志超时',
-  nativeSection: (text: string) => `===== 安卓原生日志 =====\n${text}`,
+  nativeSection: (text: string) => `===== Android 原生日志 =====\n${text}`,
 } as const;

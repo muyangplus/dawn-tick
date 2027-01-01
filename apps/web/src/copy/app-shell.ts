@@ -70,7 +70,7 @@ export const appShellCopy = {
   },
 
   lazyScreen: {
-    failed: '页面加载失败。请重试；仍失败请重新打开应用',
+    failed: '页面加载失败。请重试；仍失败请重启晓刻',
     retryButton: '重试',
   },
 
@@ -80,7 +80,7 @@ export const appShellCopy = {
     expandButton: '展开',
     expandAria: '展开待重启提示',
     laterButton: '稍后',
-    restartFailed: fail('重启', null, '请手动重新打开应用'),
+    restartFailed: fail('重启', null, '请手动重启晓刻'),
   },
 
   remoteNewer: {

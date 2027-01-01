@@ -131,10 +131,10 @@ export async function runImportWizardCases(check: Check): Promise<void> {
   // 渠道 ②：教务系统内嵌窗口承载选校与入口（Web 上明确给出「改用粘贴」的下一步）
   if (clickByTextStart(view.container, '教务系统内嵌窗口')) await flush(10);
   check(
-    '教务渠道给出选校与入口地址',
+    '教务渠道给出选校与教务网址',
     view.container.querySelector('[data-role="window-source"]') !== null &&
       view.container.querySelector('[data-role="school-picker"]') !== null &&
-      view.container.querySelector('input[aria-label="入口地址"]') !== null,
+      view.container.querySelector('input[aria-label="教务网址"]') !== null,
     '',
   );
 
@@ -153,7 +153,7 @@ export async function runImportWizardCases(check: Check): Promise<void> {
     const target = options.find((item) => (item.textContent ?? '').includes('苏州科技大学'));
     if (target instanceof window.HTMLElement) target.click();
     await flush(10);
-    const entryBox = view.container.querySelector('input[aria-label="入口地址"]');
+    const entryBox = view.container.querySelector('input[aria-label="教务网址"]');
     check(
       '选中学校后填入教务入口',
       entryBox instanceof window.HTMLInputElement && entryBox.value.includes('jwgl.usts.edu.cn'),
@@ -315,7 +315,7 @@ export async function runImportWizardCases(check: Check): Promise<void> {
     ?.click();
   await flush(16);
   const pickedRow = schoolRows().find((row) => (row.textContent ?? '').includes('苏州科技大学'));
-  const entryBoxAgain = view.container.querySelector<HTMLInputElement>('input[aria-label="入口地址"]');
+  const entryBoxAgain = view.container.querySelector<HTMLInputElement>('input[aria-label="教务网址"]');
   check(
     '选中学校后导入入口 URL 反映该校',
     (view.container.querySelector('[data-role="school-picked"]')?.textContent ?? '').includes('苏州科技大学') &&

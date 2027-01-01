@@ -97,7 +97,7 @@ export async function runCourseEventCases(check: Check): Promise<void> {
     await flush(8);
     const courseText = document.querySelector(`[aria-label="${todoFormCopy.courseAria}"]`)?.textContent ?? '';
     check(
-      '点「加作业」：表单是作业并已选中这门课',
+      '点「添加作业」：表单是作业并已选中这门课',
       inputOf(todoFormCopy.titleLabel.homework) !== null && courseText.includes('高等数学'),
       courseText || '(无)',
     );

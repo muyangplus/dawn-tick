@@ -84,7 +84,7 @@ function fakeHost(options: FakeOptions = {}): FakeHost {
     },
     async createSnapshot() {
       record('createSnapshot');
-      return '已做快照';
+      return '已新建快照';
     },
     async listSnapshots() {
       return options.snapshots ?? [];
@@ -516,7 +516,7 @@ test('list_snapshots 给出 ISO 时刻', async () => {
 test('create_snapshot 是写入，run 调 createSnapshot', async () => {
   assert.equal(action('create_snapshot').risk, 'write');
   const host = fakeHost();
-  assert.equal(await invoke('create_snapshot', {}, host), '已做快照');
+  assert.equal(await invoke('create_snapshot', {}, host), '已新建快照');
   assert.deepEqual(host.calls, [['createSnapshot']]);
 });
 

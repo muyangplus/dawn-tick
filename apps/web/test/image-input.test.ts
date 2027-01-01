@@ -71,17 +71,17 @@ test('imageDataUrl：按方向解码，缩小后先铺白底再画，输出 JPEG
   assert.deepEqual(ops, ['decode from-image', 'fill #ffffff', 'rect 0,0,2048,512', 'draw 0,0,2048,512', 'close']);
 });
 
-test('imageDataUrl：解码失败时报「图片无法打开」，不露出底层原因', async (t) => {
+test('imageDataUrl：解码失败时报「无法打开图片」，不露出底层原因', async (t) => {
   stubCanvas(t, {
     decode: () => {
       throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
     },
   });
-  await assert.rejects(imageDataUrl(new Blob(['x'])), /^Error: 图片无法打开$/);
+  await assert.rejects(imageDataUrl(new Blob(['x'])), /^Error: 无法打开图片$/);
 });
 
 test('imageDataUrl：拿不到画布时报错并释放位图', async (t) => {
   const ops = stubCanvas(t, { noContext: true });
-  await assert.rejects(imageDataUrl(new Blob(['x'])), /图片无法打开/);
+  await assert.rejects(imageDataUrl(new Blob(['x'])), /无法打开图片/);
   assert.equal(ops.at(-1), 'close');
 });

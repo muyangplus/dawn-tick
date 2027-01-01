@@ -6,7 +6,7 @@
 
 <p align="center">中文 · <a href="README.en.md">English</a> · <a href="https://www.muyangplus.top/projects/dawn-tick/">项目主页</a></p>
 
-<p align="center">课表与日程提醒工具。课表导入一次，多端同步，课前准时提醒，桌面与主屏小组件随时看。</p>
+<p align="center">课表与日程提醒工具。课表导入一次，多端同步，课前准时提醒，桌面小组件随时看。</p>
 
 <p align="center">
   <a href="https://github.com/muyangplus/dawn-tick/releases/latest"><img alt="正式版" src="https://img.shields.io/github/v/release/muyangplus/dawn-tick?label=%E6%AD%A3%E5%BC%8F%E7%89%88&color=FF6B4A"></a>

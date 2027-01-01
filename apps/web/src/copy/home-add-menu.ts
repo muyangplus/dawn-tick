@@ -2,9 +2,9 @@
 export const addMenuCopy = {
   menuLabel: '添加',
   actions: {
-    course: '加课程',
-    todo: '加待办',
-    exam: '加考试',
+    course: '添加课程',
+    todo: '添加待办',
+    exam: '添加考试',
     import: '导入课表',
     assistant: 'AI 助手',
   },

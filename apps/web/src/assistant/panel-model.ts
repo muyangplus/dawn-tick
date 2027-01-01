@@ -42,7 +42,7 @@ export interface ContextNoteInput {
 export function contextNoteOf(input: ContextNoteInput): string {
   const lines = [`今天是 ${input.today}（星期${WEEKDAY[input.todayOfWeek - 1] ?? ''}），时区 ${input.timeZone}。`];
   if (input.semester === null) {
-    lines.push('还没有学期。');
+    lines.push('暂无学期。');
   } else {
     const { semester } = input;
     lines.push(

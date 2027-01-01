@@ -5,7 +5,7 @@ export const weekPickerCopy = {
     all: '全部',
     odd: '单周',
     even: '双周',
-    none: '清空',
+    none: '全不选',
   },
   shortcutAria: (label: string) => `周次${label}`,
   selected: (count: number, total: number) => `已选 ${count}/${total} 周`,

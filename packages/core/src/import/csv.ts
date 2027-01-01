@@ -249,7 +249,7 @@ export function parseTimetableMatrix(
         if (unread !== null) warnings.push(unread);
         // 有地点时，多出来的文本多半是班级、第二位教师等，不提示
         const unused = room === null ? part.details.filter((line) => line !== teacher && !/^\d{1,2}(\.\d+)?$/.test(line)) : [];
-        if (unused.length > 0) warnings.push(`${part.name} 的「${unused.join('、')}」未导入，请核对地点`);
+        if (unused.length > 0) warnings.push(`${part.name} 的「${unused.join('、')}」未导入，请核对教室`);
         slots.push({
           dayOfWeek,
           periodStart: own.periodStart,

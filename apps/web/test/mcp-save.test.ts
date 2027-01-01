@@ -45,14 +45,14 @@ test('添加：连接成功后写入配置，令牌以 enc:v1: 存储', async ()
 });
 
 test('连接失败：不写配置，关掉连接', async () => {
-  fake.error = new Error('连不上');
-  await assert.rejects(saveServer(storage, FORM, null), /连不上/);
+  fake.error = new Error('无法连接');
+  await assert.rejects(saveServer(storage, FORM, null), /无法连接/);
   assert.equal(await storage.readMeta(MCP_SERVERS_META_KEY), undefined);
   assert.equal(fake.closed, 1);
 
   const server = await seed();
   const before = await storage.readMeta(MCP_SERVERS_META_KEY);
-  await assert.rejects(saveServer(storage, { ...formOf(server), url: 'https://new.example.com' }, server.id), /连不上/);
+  await assert.rejects(saveServer(storage, { ...formOf(server), url: 'https://new.example.com' }, server.id), /无法连接/);
   assert.equal(await storage.readMeta(MCP_SERVERS_META_KEY), before);
 });
 
@@ -139,8 +139,8 @@ test('刷新：重新取清单并合并；失败时配置不动', async () => {
     { tool: mcpTool({ name: 'new' }), enabled: true, always: false },
   ]);
   const before = await storage.readMeta(MCP_SERVERS_META_KEY);
-  fake.error = new Error('连不上');
-  await assert.rejects(refreshServer(storage, server), /连不上/);
+  fake.error = new Error('无法连接');
+  await assert.rejects(refreshServer(storage, server), /无法连接/);
   assert.equal(await storage.readMeta(MCP_SERVERS_META_KEY), before);
 });
 

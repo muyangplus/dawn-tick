@@ -286,7 +286,7 @@ export async function runUpdatePromptCases(check: Check): Promise<void> {
       autoDownloadSwitch?.outerHTML.slice(0, 160) ?? '(无)',
     );
 
-    // GitHub 镜像：桌面与安卓端来源选 GitHub 时显示；可选自动、直连、线路清单里的镜像或自定义地址，非法地址就地报错且不落库
+    // GitHub 镜像：桌面与安卓版来源选 GitHub 时显示；可选自动、直连、线路清单里的镜像或自定义地址，非法地址就地报错且不落库
     const mirrorStore = await openIndexedDbStorage();
     const mirrorSelect = (): HTMLElement | null =>
       view.container.querySelector<HTMLElement>('[data-role="github-mirror-select"]');
@@ -576,7 +576,7 @@ export async function runUpdatePromptCases(check: Check): Promise<void> {
     const portablePrepared = await waitFor(() => portableCalls.exits === 1, 80);
     await flush(6);
     check(
-      '便携版默认 1 次点击：准备替换脚本并退出应用',
+      '便携版默认 1 次点击：准备替换脚本并退出晓刻',
       portablePrepared &&
         portableCalls.writes[0] === 'DawnTick-update.zip' &&
         portableCalls.portables[0] === 'C:\\Temp\\DawnTick-update.zip' &&
@@ -596,7 +596,7 @@ export async function runUpdatePromptCases(check: Check): Promise<void> {
 
   check('关闭更新弹窗后不再显示', document.querySelector('[data-role="update-dialog"]') === null, '');
   check(
-    '浏览器端不提供「回滚到正式版」（只能刷新页面）',
+    '网页版不提供「回滚到正式版」（只能刷新页面）',
     view.container.querySelector('[data-role="rollback-stable"]') === null,
     view.container.querySelector('[data-role="rollback-stable"]')?.textContent?.trim() ?? '(无)',
   );
@@ -787,7 +787,7 @@ export async function runUpdatePromptCases(check: Check): Promise<void> {
   portableInstallButton?.click();
   await flush(8);
   check(
-    '便携版：点「更新并退出」准备替换脚本并退出应用',
+    '便携版：点「更新并退出」准备替换脚本并退出晓刻',
     portableScripts.length === 1 &&
       portableScripts[0] === 'C:\\Temp\\DawnTick-update.zip' &&
       portableExits === 1 &&

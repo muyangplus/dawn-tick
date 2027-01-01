@@ -9,7 +9,7 @@ export const backgroundCopy = {
   fade: '淡化',
   fadeValue: (percent: number) => `${percent}%`,
   saving: '正在处理图片…',
-  saveFailed: { what: '设置背景图失败', next: '请换一张图片再试' },
+  saveFailed: { what: '设置背景图失败', next: '请更换图片后重试' },
   writeWhat: '保存失败',
   writeNext: '请重试',
 } as const;

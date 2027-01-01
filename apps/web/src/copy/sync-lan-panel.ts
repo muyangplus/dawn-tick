@@ -1,11 +1,11 @@
 /** 设置 → 局域网同步区块：开启配对、发起配对、已配对设备、预览与自动同步。 */
 export const lanSyncPanelCopy = {
-  browserUnsupported: '网页版不支持局域网同步，请使用桌面版或安卓版',
+  browserUnsupported: '网页版不支持局域网同步，请使用 Windows 版或 Android 版',
 
   // 开启配对（本机作为服务端）
   networkReadFailed: (error: string) => `读取本机网络失败：${error}`,
   starting: '正在开启局域网配对…',
-  startFailedFallback: '开启配对失败：请确认本机已连上 Wi-Fi 或有线网络',
+  startFailedFallback: '开启配对失败，请确认本机已连上 Wi-Fi 或有线网络',
   startFailedWithHint: (message: string, hint: string) => `${message}。${hint}`,
   started: (address: string, code: string) => `已开启配对：${address}，配对码 ${code}，5 分钟内有效`,
   startedToast: '已开启局域网配对',
@@ -14,9 +14,9 @@ export const lanSyncPanelCopy = {
   networkSwitchedRestarting: (address: string) => `已切换网络：${address}。正在重启监听…`,
   networkSwitched: (address: string) => `已切换网络：${address}`,
   pairingCopied: '已复制配对信息',
-  pairingCopyFailed: '复制失败：请手动抄写地址与配对码',
+  pairingCopyFailed: '复制失败，请手动抄写地址与配对码',
   diagnosticsCopied: '已复制网络诊断信息',
-  diagnosticsCopyFailed: '复制失败：请截图「诊断信息」发回',
+  diagnosticsCopyFailed: '复制失败，请截图「诊断信息」发回',
 
   networkNone: '网络：未发现局域网地址',
   refreshNetworkLabel: '刷新本机网络',
@@ -44,17 +44,17 @@ export const lanSyncPanelCopy = {
   // 发现设备
   discoverTitle: '发现设备',
   discoverButton: '扫描局域网',
-  discoverUnsupported: '浏览器端不支持自动发现：请手动填写地址',
+  discoverUnsupported: '网页版不支持自动发现，请手动填写地址',
   usePeerLabel: (name: string) => `使用 ${name} 的地址`,
   discovering: '正在发现同一局域网内的设备…',
-  discoverNone: '未发现设备：请确认对方已开启配对且在同一局域网',
+  discoverNone: '未发现设备，请确认对方已开启配对且在同一局域网',
   discoverFound: (count: number) => `发现 ${count} 台设备`,
   peerFilled: (name: string) => `已填入 ${name} 的地址。请扫码或填对方显示的配对码`,
 
   // 发起配对
   repairPrompt: (name: string, address: string) =>
     `请让对方重新开启配对，再输入新配对码与 ${name} 配对（地址 ${address}）`,
-  peerAddressInvalid: '对方地址无效：应为局域网 IP 与端口，例如 192.168.1.5:8765',
+  peerAddressInvalid: '对方地址应为局域网 IP 与端口，如 192.168.1.5:8765',
   pairing: '正在配对…',
   unreachableFallback: '无法连接对方',
   unreachableDetail: (detail: string, error: string) => `${detail}（${error}）`,
@@ -68,7 +68,7 @@ export const lanSyncPanelCopy = {
   connectedTo: (address: string) => `已连接 ${address}`,
 
   peerLabel: '对方地址',
-  peerHelp: '填对方的局域网 IP 与端口，例如 192.168.1.5:8765',
+  peerHelp: '填对方的局域网 IP 与端口，如 192.168.1.5:8765',
   codeLabel: '配对码',
   codeHint: '对方「开启配对」后显示的 6 位数字',
   pairButton: '配对',
@@ -79,15 +79,15 @@ export const lanSyncPanelCopy = {
   pasteHint: '链接或「IP:端口 配对码」',
   parseLabel: '解析配对信息',
   parseButton: '解析并填入',
-  scanAndroidOnly: '扫码配对仅安卓版可用。可以粘贴对方复制的配对信息',
-  scanFailed: '扫码失败：请点「重新扫码」，或改用粘贴配对信息',
+  scanAndroidOnly: '扫码配对仅 Android 版可用，请粘贴对方复制的配对信息',
+  scanFailed: '扫码失败，请点「重新扫码」，或改用粘贴配对信息',
   scanOverlayHint: '将对方屏幕上的二维码放入取景框',
   sourceScan: '扫码结果',
   sourcePaste: '粘贴内容',
   filledFrom: (source: string, address: string, code: string) => `已从${source}填入 ${address} 与配对码 ${code}`,
   cameraOpening: '正在打开相机…',
   scanCancelled: '已取消扫码',
-  scanNotPairing: '扫码结果不是配对信息：可以在主界面「扫一扫」里查看或复制',
+  scanNotPairing: '扫码结果不是配对信息，请在主界面「扫一扫」里查看或复制',
   scanNotPairingWith: (note: string) => `扫码结果不是配对信息：${note}`,
 
   // 同步范围、拉取与推送
@@ -120,17 +120,17 @@ export const lanSyncPanelCopy = {
   repairLabel: (name: string) => `重新配对 ${name}`,
   removeLabel: (name: string) => `移除配对 ${name}`,
   removeButton: '移除',
-  renameLabel: (name: string) => `修改名称 ${name}`,
-  renameButton: '改名',
-  renameTitle: '修改设备名称',
+  renameLabel: (name: string) => `重命名 ${name}`,
+  renameButton: '重命名',
+  renameTitle: '重命名设备',
   renameField: '名称',
   renameHint: '只在本机显示，留空恢复原名',
-  renameWhat: '修改设备名称',
+  renameWhat: '重命名设备',
   renameNext: '请重试',
   syncNowFailed: (reason: string) => `立即同步失败：${reason}`,
   syncNowOffline: (name: string, reason: string) => `立即同步失败：${name} ${reason}`,
   unknownReason: '未知原因',
-  pairingExpired: '配对已过期：请移除后重新配对',
+  pairingExpired: '配对已过期，请移除后重新配对',
   syncedWith: (name: string, imported: number, skipped: number) =>
     `已与 ${name} 同步：写入 ${imported} 条，跳过 ${skipped} 条`,
   removed: (name: string) => `已移除配对：${name}`,

@@ -312,7 +312,7 @@ export function extractTimetableFromHtml(html: string, options: PageExtractOptio
     const frameCount = diagnostics?.frames ?? countPastedFrames(html);
     const legacy = /<<<DAWNTICK>>>/.test(html) && diagnostics === null;
     const hints: string[] = [];
-    if (legacy) hints.push('检测到旧版书签内容，请在「导入 → 网页课表」里重新复制书签代码后再试');
+    if (legacy) hints.push('检测到旧版书签内容，请在「导入 → 网页课表」里重新复制书签代码后重试');
     if (diagnostics?.loading === true) hints.push('页面仍在加载，请等课表显示完整后再点书签');
     if (diagnostics !== null && diagnostics.kbTables === 0 && diagnostics.gridCells === 0) {
       hints.push('未在页面里找到课表表格，请在课表页本身点击书签');

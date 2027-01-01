@@ -304,14 +304,14 @@ async function classModeCases(check: Check): Promise<void> {
     );
     await flush(8);
     check(
-      '安卓提醒设置：上课静音与进度默认关，不显示权限行',
+      'Android 提醒设置：上课静音与进度默认关，不显示权限行',
       checkedOf('class-mute-switch') === 'false' && checkedOf('class-progress-switch') === 'false' && accessText() === '',
       `静音=${checkedOf('class-mute-switch')} 进度=${checkedOf('class-progress-switch')} 权限=${accessText() || '(无)'}`,
     );
     switchOf('class-mute-switch')?.click();
     const asked = await waitFor(() => native.opens === 1);
     check(
-      '安卓提醒设置：没有勿扰权限时打开静音，写入设置、显示未允许并打开系统权限页',
+      'Android 提醒设置：没有勿扰权限时打开静音，写入设置、显示未允许并打开系统权限页',
       asked &&
         JSON.stringify(patches) === JSON.stringify([{ classMute: true }]) &&
         accessText().startsWith(classSessionCopy.accessLine(false)) &&
@@ -321,13 +321,13 @@ async function classModeCases(check: Check): Promise<void> {
     native.opened = false;
     accessButton()?.click();
     const failed = await waitFor(() => (document.body.textContent ?? '').includes(classSessionCopy.accessOpenFailed));
-    check('安卓提醒设置：系统权限页打不开时提示去哪里找', failed && native.opens === 2, `打开=${native.opens} 提示=${failed}`);
+    check('Android 提醒设置：系统权限页无法打开时提示去哪里找', failed && native.opens === 2, `打开=${native.opens} 提示=${failed}`);
     toast.dismiss();
     native.opened = true;
     native.granted = true;
     comeBack();
     const granted = await waitFor(() => accessText() === classSessionCopy.accessLine(true));
-    check('安卓提醒设置：从系统设置回来后显示已允许，收起按钮', granted && accessButton() === null, accessText());
+    check('Android 提醒设置：从系统设置回来后显示已允许，收起按钮', granted && accessButton() === null, accessText());
     switchOf('class-mute-switch')?.click();
     await flush(4);
     const collapsed = checkedOf('class-mute-switch') === 'false' && accessText() === '';
@@ -336,7 +336,7 @@ async function classModeCases(check: Check): Promise<void> {
     switchOf('class-progress-switch')?.click();
     await flush(4);
     check(
-      '安卓提醒设置：关掉静音收起权限行；已有权限时再打开不跳系统设置；进度单独开关',
+      'Android 提醒设置：关掉静音收起权限行；已有权限时再打开不跳系统设置；进度单独开关',
       collapsed &&
         native.opens === 2 &&
         checkedOf('class-progress-switch') === 'true' &&
@@ -377,12 +377,12 @@ async function classModeCases(check: Check): Promise<void> {
       await flush(8);
     };
     const webOpened = await openDetail();
-    check('浏览器版课程详情不显示按课程静音，也不同步', webOpened && switchOf('course-mute-switch') === null && native.synced.length === 0, `详情=${webOpened}`);
+    check('网页版课程详情不显示按课程静音，也不同步', webOpened && switchOf('course-mute-switch') === null && native.synced.length === 0, `详情=${webOpened}`);
     await closeDetail();
 
     installAndroid();
     const opened = await openDetail();
-    check('安卓课程详情：开启静音后显示本课程开关，默认开', opened && checkedOf('course-mute-switch') === 'true', `详情=${opened} 开关=${checkedOf('course-mute-switch')}`);
+    check('Android 课程详情：开启静音后显示本课程开关，默认开', opened && checkedOf('course-mute-switch') === 'true', `详情=${opened} 开关=${checkedOf('course-mute-switch')}`);
     const mutesOf = (): boolean[] => [
       ...new Set((native.synced.at(-1) ?? []).filter((item) => item.title === '静音测试课').map((item) => item.mute)),
     ];
@@ -390,7 +390,7 @@ async function classModeCases(check: Check): Promise<void> {
     await waitFor(() => native.synced.length === 1);
     const excluded = (await readSettings(store)).classMuteExcluded;
     check(
-      '安卓课程详情：关掉后记进名单，同步的课次不静音、仍有进度',
+      'Android 课程详情：关掉后记进名单，同步的课次不静音、仍有进度',
       checkedOf('course-mute-switch') === 'false' &&
         JSON.stringify(excluded) === JSON.stringify(['别的课', courseId]) &&
         JSON.stringify(mutesOf()) === '[false]' &&
@@ -401,7 +401,7 @@ async function classModeCases(check: Check): Promise<void> {
     await waitFor(() => native.synced.length === 2);
     const restored = (await readSettings(store)).classMuteExcluded;
     check(
-      '安卓课程详情：再打开后移出名单，别的课不受影响',
+      'Android 课程详情：再打开后移出名单，别的课不受影响',
       checkedOf('course-mute-switch') === 'true' && JSON.stringify(restored) === JSON.stringify(['别的课']) && JSON.stringify(mutesOf()) === '[true]',
       `名单=${JSON.stringify(restored)} 静音=${JSON.stringify(mutesOf())}`,
     );
@@ -414,7 +414,7 @@ async function classModeCases(check: Check): Promise<void> {
       return clicked;
     };
     const flipped = await flip('下一屏');
-    check('安卓：数据重新载入但课次没变时不重复同步', flipped && native.synced.length === 2, `翻页=${flipped} 同步=${native.synced.length}`);
+    check('Android：数据重新载入但课次没变时不重复同步', flipped && native.synced.length === 2, `翻页=${flipped} 同步=${native.synced.length}`);
     await flip('上一屏');
     native.syncFails = true;
     await openDetail();
@@ -427,7 +427,7 @@ async function classModeCases(check: Check): Promise<void> {
     await waitFor(() => native.synced.length > attempts);
     await flip('上一屏');
     check(
-      '安卓：同步失败后，下次数据变化时用同样的课次重试，成功后不再重复',
+      'Android：同步失败后，下次数据变化时用同样的课次重试，成功后不再重复',
       attempts > 2 &&
         native.synced.length === attempts + 1 &&
         JSON.stringify(native.synced.at(-1)) === JSON.stringify(native.synced[2]) &&
@@ -482,7 +482,7 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
       },
     },
     {
-      name: '安卓',
+      name: 'Android',
       note: remindersCopy.nightlyDescription,
       install: () => {
         // @capacitor/core 载入时会沿用这个对象并改写方法，忽略写入才能一直是安卓
@@ -528,16 +528,16 @@ async function nightlyPreviewCases(check: Check): Promise<void> {
       );
       const alarmAfter = alarm() !== null;
       check(
-        `${name} 提醒设置：「设闹钟」开关${name === '安卓' ? '开启预告后才出现' : '不出现'}`,
-        !alarmBefore && alarmAfter === (name === '安卓'),
+        `${name} 提醒设置：「设闹钟」开关${name === 'Android' ? '开启预告后才出现' : '不出现'}`,
+        !alarmBefore && alarmAfter === (name === 'Android'),
         `开启前=${alarmBefore} 开启后=${alarmAfter}`,
       );
-      if (name === '安卓') {
+      if (name === 'Android') {
         const leadBefore = lead() !== null;
         alarm()?.click();
         await flush(4);
         check(
-          '安卓提醒设置：打开「设闹钟」后可改提前分钟，默认 60',
+          'Android 提醒设置：打开「设闹钟」后可改提前分钟，默认 60',
           !leadBefore && lead()?.value === '60' && patches.at(-1)?.nightlyAlarm === true,
           `打开前=${leadBefore} 初始=${lead()?.value ?? '(无)'}`,
         );

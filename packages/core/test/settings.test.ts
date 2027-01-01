@@ -224,7 +224,7 @@ test('旧库缺少 download_source 时按自动读取，非法值被拒', async 
 
   await assert.rejects(
     () => writeSettings(storage, { downloadSource: 'gitlab' as unknown as 'site' }),
-    /下载源/,
+    /更新来源/,
   );
   assert.equal(await storage.readMeta('download_source'), 'gitlab', '非法值不落库');
 });
@@ -234,7 +234,7 @@ test('旧值 gitee 读出来是自动，不能再写入，改选后覆盖', asyn
   await storage.writeMeta('download_source', 'gitee');
   assert.equal((await readSettings(storage)).downloadSource, 'auto');
   assert.equal((await writeSettings(storage, { viewDays: 5 })).downloadSource, 'auto', '改别的设置不受影响');
-  await assert.rejects(() => writeSettings(storage, { downloadSource: 'gitee' as unknown as 'site' }), /下载源/);
+  await assert.rejects(() => writeSettings(storage, { downloadSource: 'gitee' as unknown as 'site' }), /更新来源/);
   await writeSettings(storage, { downloadSource: 'site' });
   assert.equal(await storage.readMeta('download_source'), 'site');
 });

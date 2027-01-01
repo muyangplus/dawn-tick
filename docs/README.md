@@ -38,6 +38,7 @@
 | [常见改动](development/recipes.md) | 新增设置项、原生接口、助手动作等的步骤 |
 | [测试与检查](development/testing.md) | 有哪些检查，提交前运行什么 |
 | [写作规范](development/writing.md) | 界面文案、日志、注释与文档的写法 |
+| [界面用语](development/ui-terms.md) | 界面上的叫法、动词、句式与标点 |
 
 ## 发布
 

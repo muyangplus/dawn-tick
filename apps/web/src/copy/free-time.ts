@@ -24,7 +24,7 @@ export const freeTimeCopy = {
   loading: '正在读取课表…',
   loadWhat: '读取课表',
   loadNext: '请关闭后重试',
-  noPeers: '还没有添加同学',
+  noPeers: '暂无同学',
   prevWeek: '上一周',
   nextWeek: '下一周',
   week: (week: number, range: string) => `第 ${week} 周 · ${range}`,

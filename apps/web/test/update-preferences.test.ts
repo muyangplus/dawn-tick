@@ -141,11 +141,11 @@ test('pickRollbackTarget：没有正式版时给出可读原因', () => {
   const target = pickRollbackTarget(releases, 'windows');
   assert.equal(target.kind, 'none');
   if (target.kind !== 'none') return;
-  assert.match(target.reason, /还没有正式版发布/);
+  assert.match(target.reason, /暂无正式版/);
 
   const notAList = pickRollbackTarget(null, 'windows');
   assert.equal(notAList.kind, 'none');
-  if (notAList.kind === 'none') assert.match(notAList.reason, /读不到正式版/);
+  if (notAList.kind === 'none') assert.match(notAList.reason, /无法读取正式版/);
 });
 
 test('pickRollbackTarget：只有便携包时不能自动回滚', () => {
@@ -200,6 +200,6 @@ test('loadRollbackReleases：状态码换成可读原因', async () => {
   );
   await assert.rejects(
     loadRollbackReleases(async () => jsonResponse({}, false, 500)),
-    /更新源返回 500/,
+    /更新来源返回 500/,
   );
 });

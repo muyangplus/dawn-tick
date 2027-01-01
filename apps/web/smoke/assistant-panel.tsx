@@ -269,7 +269,7 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
         '执行后出现「恢复快照」，对话里记下执行结果与快照',
         restoreButton !== null &&
           (restoreButton.textContent ?? '').trim() === assistantPanelCopy.restoreSnapshot &&
-          notes.some((note) => note.includes(assistantPanelCopy.executedAll(2)) && note.includes('执行前已做快照')),
+          notes.some((note) => note.includes(assistantPanelCopy.executedAll(2)) && note.includes('执行前已新建快照')),
         notes.join(' | ') || '(无记录)',
       );
       const doomedRow = await assistantStore.collection<SemesterRow>('semesters').get(doomedId);
@@ -305,7 +305,7 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
         (row) => row.title === todoTitle && row.deleted_at === null,
       );
       check(
-        '恢复快照：先多做一份快照，数据回到执行前（待删学期还在，新待办没了），「恢复快照」按钮消失',
+        '恢复快照：先多新建一份快照，数据回到执行前（待删学期还在，新待办没了），「恢复快照」按钮消失',
         restoreAsked &&
           restoredNote &&
           snapshotsAfter === snapshotsBefore + 1 &&
@@ -592,7 +592,7 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
           mcpSecrets.push(secret);
           return {
             listTools: async () => {
-              if (mcpDown) throw new Error('冒烟外部服务连不上');
+              if (mcpDown) throw new Error('冒烟外部服务无法连接');
               return [
                 { name: 'search', title: '查书', description: mcpDescription, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
                 { name: 'renew', title: null, description: '续借', inputSchema: { type: 'object', properties: {} } },
@@ -618,14 +618,14 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
         const mcpDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="mcp-dialog"]');
         const serverCards = (): HTMLElement[] => [...(mcpBlock()?.querySelectorAll<HTMLElement>('[data-role="mcp-server"]') ?? [])];
         check(
-          '设置 → AI 有「外部服务」区块，空清单给出提示，浏览器版写明限制',
+          '设置 → AI 有「外部服务」区块，空清单给出提示，网页版写明限制',
           (mcpBlock()?.textContent ?? '').includes(mcpCopy.empty) &&
             (mcpBlock()?.textContent ?? '').includes(mcpCopy.intro) &&
             (mcpBlock()?.textContent ?? '').includes(mcpCopy.webNote),
           (mcpBlock()?.textContent ?? '(无区块)').slice(0, 60),
         );
         check(
-          '设置 → AI：浏览器版不显示「外部 AI 访问」',
+          '设置 → AI：网页版不显示「外部 AI 访问」',
           mcpBlock() !== null && mcpSettings.container.querySelector('[data-role="mcp-access-settings"]') === null,
         );
 
@@ -638,7 +638,7 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
         };
         const submitMcp = (): boolean => mcpDialog() !== null && clickByText(mcpDialog() as HTMLElement, mcpCopy.save);
         check(
-          '添加外部服务：浏览器版只有远程服务，令牌框不明文显示',
+          '添加外部服务：网页版只有远程服务，令牌框不明文显示',
           mcpField('mcp-url') !== null && mcpField('mcp-program') === null && mcpField('mcp-token')?.type === 'password',
           mcpDialog() === null ? '(无对话框)' : '',
         );
@@ -653,9 +653,9 @@ export async function runAssistantPanelCases(check: Check): Promise<void> {
         fillField('mcp-url', 'https://lib.example.test/mcp');
         await flush(4);
         submitMcp();
-        const downShown = await waitFor(() => mcpError().includes('冒烟外部服务连不上'), 40);
+        const downShown = await waitFor(() => mcpError().includes('冒烟外部服务无法连接'), 40);
         check(
-          '添加外部服务：带令牌的公网 http 当场拒绝；连不上时就地提示，不写配置',
+          '添加外部服务：带令牌的公网 http 当场拒绝；无法连接时就地提示，不写配置',
           insecureShown && insecureCalls === 0 && downShown && (await loadServers(assistantStore)).length === 0,
           `http=${insecureShown} 连接=${insecureCalls} 提示=${mcpError()}`,
         );

@@ -20,12 +20,12 @@ export const snapshotsCopy = {
   deleteButton: '删除',
   transferElsewhere: '导出/导入备份与课表文件在「本地存储」分组',
 
-  creating: '正在创建快照…',
+  creating: '正在新建快照…',
   createWhat: '快照',
-  checkLogNext: '请查看「应用诊断日志」后重试',
+  checkLogNext: '请查看「诊断日志」后重试',
   backedUp: '已备份',
   created: (time: string, removed: number) =>
-    `已生成快照 ${time}${removed > 0 ? `，清理了 ${removed} 份旧快照` : ''}`,
+    `已新建快照 ${time}${removed > 0 ? `，清理了 ${removed} 份旧快照` : ''}`,
   deleting: '正在删除快照…',
   deleted: '已删除该快照',
   deleteWhat: '删除快照',
@@ -37,17 +37,17 @@ export const snapshotsCopy = {
   deleteConfirm: '确认删除',
   restoring: '正在恢复快照…',
   restoreWhat: '恢复快照',
-  restoreQueued: '已排好快照恢复，重启后生效',
+  restoreQueued: '将恢复快照，重启后生效',
   restored: '已恢复快照',
   restoredWithCounts: (imported: number, removed: number, snapshotTaken: boolean) =>
-    `已恢复快照：写入 ${imported} 条，清空 ${removed} 条${snapshotTaken ? '。恢复前已创建快照' : ''}`,
+    `已恢复快照：写入 ${imported} 条，清空 ${removed} 条${snapshotTaken ? '。恢复前已新建快照' : ''}`,
 
   // backup.ts / lib/recovery.ts
-  databaseNotOpen: '数据库尚未打开',
+  databaseNotOpen: '数据库未打开',
   fileSnapshotUnsupported: '当前平台不支持文件快照',
   snapshotMissing: '快照内容不存在',
   safetyFailed: '未能备份当前数据，已停止覆盖',
-  safetyNext: '请检查存储空间，或查看「应用诊断日志」后重试',
+  safetyNext: '请检查存储空间，或查看「诊断日志」后重试',
   recoveryNoStorage: '恢复备份不使用本地存储',
   recoveryListFailed: '当前平台无法读取备份目录',
   recoveryNoSnapshot: '备份目录里没有可用快照',

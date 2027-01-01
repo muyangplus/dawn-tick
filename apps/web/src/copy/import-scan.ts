@@ -22,14 +22,14 @@ export const scanCopy = {
 
   /** 扫码错误 */
   cancelled: '已取消扫码',
-  noPermission: '没有相机权限：请在系统设置 → 应用 → 权限里允许相机后重试',
+  noPermission: '没有相机权限，请在系统设置 → 应用 → 权限里允许相机后重试',
   noComponent: '当前安装包没有扫码组件，请安装最新版本后重试',
   cameraBusy: '相机正被其他应用占用，请关闭后重试',
   failed: '扫码失败，请重试',
-  androidOnly: '扫一扫仅限安卓版，请改用「粘贴配对信息」',
+  androidOnly: '扫一扫仅限 Android 版，请改用「粘贴配对信息」',
   unsupportedDevice: '当前设备不支持扫码，请改用「粘贴配对信息」',
   /** 权限被拒时抛出的内部原因；`describeScanError` 按「相机权限」识别 */
-  permissionDenied: '相机权限未授予',
+  permissionDenied: '相机权限未授权',
 
   /** 结果说明 */
   emptyResult: '扫码结果为空',

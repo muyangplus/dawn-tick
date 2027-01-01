@@ -270,7 +270,7 @@ test('桌面端：听全局快捷键事件，未知动作忽略，停止后注�
     for (const key of ['window', '__TAURI_INTERNALS__', '__TAURI_EVENT_PLUGIN_INTERNALS__']) delete scope[key];
   });
   const seen: QuickAction[] = [];
-  const stop = connectQuickActions((action) => seen.push(action), async () => assert.fail('桌面端不加载安卓插件'));
+  const stop = connectQuickActions((action) => seen.push(action), async () => assert.fail('桌面端不加载 Android 插件'));
   // 事件模块是动态导入的
   for (let round = 0; round < 50 && listens.length === 0; round += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   await flush();

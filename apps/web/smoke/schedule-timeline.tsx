@@ -109,16 +109,16 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
     (item.textContent ?? '').trim(),
   );
   check(
-    'P1-01 移动 FAB 底部 Sheet 与菜单同一份清单且含「加考试」',
+    'P1-01 移动 FAB 底部 Sheet 与菜单同一份清单且含「添加考试」',
     mobileFab !== null &&
       fabActions.join('/') === EXPECTED_ADD_ACTIONS.join('/') &&
-      fabActions.includes('加考试'),
+      fabActions.includes('添加考试'),
     fabActions.join(' / ') || '(无)',
   );
-  if (clickByText(document.body, '加考试')) await flush(14);
+  if (clickByText(document.body, '添加考试')) await flush(14);
   const fabExamKind = document.querySelector('[aria-label="待办类型：考试"]');
   check(
-    'P1-01 移动 FAB 点「加考试」打开考试表单且类型选中',
+    'P1-01 移动 FAB 点「添加考试」打开考试表单且类型选中',
     fabExamKind?.getAttribute('aria-pressed') === 'true' &&
       document.querySelector('[aria-label="开考时间"]') !== null,
     `类型选中=${fabExamKind?.getAttribute('aria-pressed') ?? '(无表单)'}`,
@@ -393,36 +393,36 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
   const adjustSection = document.querySelector('[data-role="lesson-adjustment"]');
   const adjustSectionText = adjustSection?.textContent ?? '';
   check(
-    '单击停课课次：详情显示停课说明与修改、删除调整',
+    '单击停课课次：详情显示停课说明与修改、删除调课记录',
     adjustSectionText.includes(`${cancelDate} 这一次已停课`) &&
-      adjustSectionText.includes('修改调整') &&
-      adjustSectionText.includes('删除调整'),
+      adjustSectionText.includes('编辑调课记录') &&
+      adjustSectionText.includes('删除调课记录'),
     adjustSectionText.trim() || '(无)',
   );
   document.querySelector<HTMLElement>('[aria-label="关闭课程详情"]')?.click();
   await flush(6);
   if (clickByText(view.container, '日程')) await flush(12);
 
-  await openAddAction(view.container, '加待办');
+  await openAddAction(view.container, '添加待办');
   const examKindButton = document.querySelector<HTMLElement>('[aria-label="待办类型：考试"]');
   examKindButton?.click();
   await flush(8);
   check(
-    '加待办入口可选考试类型',
+    '添加待办入口可选考试类型',
     document.body.textContent?.includes('添加待办') === true &&
       examKindButton !== null &&
       document.querySelector('[aria-label="开考时间"]') !== null &&
-      (document.querySelector('[aria-label="开启倒计时"]')?.getAttribute('aria-checked') ?? '') === 'true',
+      (document.querySelector('[aria-label="显示倒计时"]')?.getAttribute('aria-checked') ?? '') === 'true',
     `类型按钮=${examKindButton === null ? '无' : '有'}`,
   );
   if (clickByText(document.body, '取消')) await flush(6);
 
-  await openAddAction(view.container, '加待办');
+  await openAddAction(view.container, '添加待办');
   check(
-    '加待办可关联课程并带提醒',
+    '添加待办可关联课程并带提醒',
     document.querySelector('[aria-label="关联课程"]') !== null &&
       document.querySelector('[aria-label="待办提前提醒"]') !== null &&
-      document.querySelector('[aria-label="开启倒计时"]') !== null &&
+      document.querySelector('[aria-label="显示倒计时"]') !== null &&
       document.querySelector('[aria-label="需要手动确认完成"]') !== null &&
       document.querySelector('[aria-label="自定义时间"]') !== null &&
       document.querySelector('[aria-label="显示在课表上"]') !== null,
@@ -440,7 +440,7 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
     '',
   );
   if (clickByText(document.body, '取消')) await flush(6);
-  check('日程与作业合并为一个入口', !scheduleText.includes('加作业/汇报'), '');
+  check('日程与作业合并为一个入口', !scheduleText.includes('添加作业/汇报'), '');
 
   // 改实验：单击时间线里的实验进详情，改名保存后必须写回
   const labRow = [...view.container.querySelectorAll('[data-role="timeline-row"]')].find((row) =>
@@ -536,9 +536,9 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
   check(
     '倒计时条目单击可编辑',
     countdownRow !== null &&
-      (document.body.textContent ?? '').includes('待办详情') &&
+      (document.body.textContent ?? '').includes('编辑待办') &&
       (document.querySelector('[aria-label="标题"]') as HTMLInputElement | null)?.value === '组会',
-    `卡片=${countdownRow === null ? '无' : '有'}；详情=${(document.body.textContent ?? '').includes('待办详情') ? '已开' : '未开'}`,
+    `卡片=${countdownRow === null ? '无' : '有'}；详情=${(document.body.textContent ?? '').includes('编辑待办') ? '已开' : '未开'}`,
   );
   if (clickByText(document.body, '取消')) await flush(8);
 
@@ -565,9 +565,9 @@ export async function runScheduleTimelineCases(check: Check): Promise<void> {
   check(
     '已完成的待办点击也能编辑',
     completedRow !== undefined &&
-      (document.body.textContent ?? '').includes('待办详情') &&
+      (document.body.textContent ?? '').includes('编辑待办') &&
       (document.querySelector('[aria-label="标题"]') as HTMLInputElement | null)?.value === '组会',
-    `已完成行=${completedRow === undefined ? '未找到' : '已点击'}；详情=${(document.body.textContent ?? '').includes('待办详情') ? '已开' : '未开'}`,
+    `已完成行=${completedRow === undefined ? '未找到' : '已点击'}；详情=${(document.body.textContent ?? '').includes('编辑待办') ? '已开' : '未开'}`,
   );
   if (clickByText(document.body, '取消')) await flush(8);
 

@@ -287,7 +287,7 @@ test('便携版自动退出失败：给可读原因并提示手动退出', async
   assert.equal(snapshot.status, 'failed');
   assert.equal(snapshot.installed, false, '退出失败时允许再次尝试');
   assert.match(String(snapshot.error), /自动退出失败/);
-  assert.match(String(snapshot.error), /手动退出应用/);
+  assert.match(String(snapshot.error), /手动退出晓刻/);
   assert.match(String(snapshot.error), /exit blocked/);
 });
 
