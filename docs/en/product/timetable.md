@@ -6,10 +6,10 @@ Describes the rules for semesters, the week and day views, rescheduling, cancell
 
 ## Semesters and periods
 
-- Each semester has a period table that sets the start time, end time and display name of every period. Periods can be marked as morning, afternoon or evening.
+- Each semester has a set of period times that gives the start time, end time and display name of every period. Periods can be marked as morning, afternoon or evening.
 - Periods that are generated, shifted or appended cannot cross midnight.
 - A period still used by a schedule, rescheduling or lab cannot be deleted.
-- A new semester uses the current semester's period table by default. You can also choose another semester's table or the default one.
+- A new semester uses the current semester's period times by default. You can also choose another semester's or the default ones.
 - From the Monday of the semester's last week, the timetable and agenda pages suggest creating the next semester. Once it is created, the app switches to it and opens the import. The suggestion does not appear if a semester with a later start date already exists.
 - 「稍后」 (Later) hides the suggestion only until the app is restarted. 「不再提示」 (Don't show again) is remembered per semester, on this device only.
 
@@ -59,7 +59,7 @@ Press and hold a class, then drag it to a new time. Cancelled sessions cannot be
 
 To resume a course after ending it, change the weeks back in the course editor.
 
-- Periods for rescheduling, extra classes and exam conversion are picked from the period table, with class times shown. Changing the first period keeps the number of periods.
+- Periods for rescheduling, extra classes and exam conversion are picked from the period times, with class times shown. Changing the first period keeps the number of periods.
 - The original position is tagged 「已调课」 (Moved) and the new one 「调课」 (Rescheduled).
 - Rescheduling or cancelling a session that was already changed replaces the earlier record, based on the original date.
 - A change cannot be saved if the course has no session on the original date.
@@ -78,7 +78,7 @@ To resume a course after ending it, change the weeks back in the course editor.
 
 In 「设置 → 课表显示」 (Settings → Timetable display), choose another semester or a classmate added under [Comparing free time](#comparing-free-time). Their classes appear as pale dashed boxes in the week view, and below your own classes in the day view.
 
-- Classes are positioned by clock time, so the two timetables can have different period tables. Those that overlap with yours are shown side by side.
+- Classes are positioned by clock time, so the two timetables can have different period times. Those that overlap with yours are shown side by side.
 - Another semester takes rescheduling, cancellations and holidays into account. A classmate's timetable has only schedules, minus the built-in public holidays.
 - The overlay is for viewing only. It cannot be opened or dragged, and is not used in reminders, statistics, widgets or exports.
 - The choice is stored only on this device and is not included in backups or sync.
@@ -96,7 +96,7 @@ In 「设置 → 课表显示」 (Settings → Timetable display), choose an ima
 
 In 「设置 → 学期与课程」 (Settings → Semesters and courses), add classmates' timetable share files to list, week by week, the times when neither you nor the selected classmates have class.
 
-- Only 8:00–22:00 each day is considered, and gaps shorter than 30 minutes are not listed. Times are compared by the actual clock, so schools can have different period tables.
+- Only 8:00–22:00 each day is considered, and gaps shorter than 30 minutes are not listed. Times are compared by the actual clock, so schools can have different period times.
 - Your classes take rescheduling, cancellations and holidays into account, and include labs. Classmates' classes have only schedules, minus the built-in public holidays.
 - A message appears if a classmate's semester does not include the week being viewed.
 - You can add up to 10 classmates. The files are stored only on this device. They do not create semesters and are not included in backups or sync.

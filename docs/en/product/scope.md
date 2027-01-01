@@ -47,10 +47,11 @@ DawnTick is a local-first timetable and reminder app. Data is stored on the user
 
 ### AI
 
-- AI is used only inside the app; no interface is exposed to the outside.
-- Every write is previewed before it is carried out.
-- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again. This is available in the dev and beta channels for now.
-- Passwords and keys, clearing the database, installing updates and pairing new devices are not available to the assistant.
+- Every write from recognition, generation and the assistant is previewed before it is carried out.
+- The assistant can call external services. Each call is confirmed first, and individual tools can be set not to ask again.
+- Other AI apps can read and write data through [access from other AI apps](assistant.md#access-from-other-ai-apps), which is off by default. New content is written directly; edits and deletions are confirmed first.
+- External services and access from other AI apps are available only in the dev and beta channels. Whether to offer them in the release channel will be decided after verification on real devices.
+- Passwords and keys, clearing the database, installing updates and pairing new devices are not available to the assistant or other AI apps.
 
 ### Interface
 
@@ -62,18 +63,19 @@ DawnTick is a local-first timetable and reminder app. Data is stored on the user
 ### Releases
 
 - Beta versions use plain version number tags by default and are published as pre-releases.
-- Android packages are split by ABI; no universal package is published.
+- Only an arm64 package is published for Android, with no 32-bit or universal package.
 
 ## Terminology
 
 | Term | Chinese | Meaning |
 |---|---|---|
 | Semester | 学期 | Has a start date, a total number of weeks and a time zone. Each user has exactly one current semester |
-| Period | 节次 | The number of a class slot within a day, starting from 1. Start and end times come from the semester's period table |
+| Period | 节次 | The number of a class slot within a day, starting from 1. Start and end times come from the semester's period times |
+| Period times | 作息 | The start and end times of a semester's periods |
 | Week number | 周次 | Week 1 is the week containing the semester's start date. Weeks start on Monday, up to 30 weeks |
 | Schedule | 排课 | The weekday, periods and weeks in which a course is held |
 | Session | 课次 | One actual class of a schedule on a given day |
-| Item | 条目 | A record outside the timetable: an event, homework, exam or lab, or a rescheduling, holiday, make-up day or class day |
+| Item | 条目 | A record outside the timetable: an event, homework, exam or lab (together called 「待办」, to-dos, in the interface), or a rescheduling, holiday, make-up day or class day |
 | Timetable window | 课表窗口 | The consecutive dates currently shown in the week view |
 | Preset | 预设 | School period times, academic system settings and page parsers, maintained in a separate repository |
 | Snapshot | 快照 | A backup of the database at one moment. The distributed preset file is called a "preset snapshot" |

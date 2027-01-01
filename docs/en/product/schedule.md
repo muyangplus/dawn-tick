@@ -16,7 +16,7 @@ Describes the rules for homework, exams, labs and events, as well as subscribed 
 
 - Countdown, manual completion, custom times and whether to show on the timetable can be set for each item.
 - Homework, exams, labs and events can all be linked to a course and given high, medium or low priority. Priority is shown in the agenda list and countdowns.
-- Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the period table.
+- Locations for exams and labs can be picked from ones used before or typed in. Lab periods are picked from the semester's period times.
 - New items default to the day being viewed: the selected date on the agenda page and in the day view, and today on other pages.
 - Click a countdown card or timeline item to edit it, even if it is done. Existing reminders stay the same unless you change how far in advance they fire.
 - Days left are counted by calendar date. On the day itself, 「今天」 (today) is shown.

@@ -24,7 +24,7 @@ The app interface is currently in Chinese only. The English pages quote interfac
 
 - **Timetable**: week and day views, drag to reschedule, cancellations and holidays, overlaying another timetable
 - **Import**: ICS, CSV, Excel, academic system pages, and recognition from screenshots
-- **Agenda**: homework, exams, labs and events, adding items by typing a sentence, month view, subscribed calendars
+- **Agenda**: homework, exams, labs and events, adding items by typing a sentence, planning revision before exams, month view, subscribed calendars
 - **Reminders**: reminders before class, several reminders per item, a nightly preview, Do Not Disturb hours, and automatic silencing during class on Android
 - **AI**: recognize timetables and exams, create agenda items, and query or change your timetable in a chat. You supply your own service and key
 - **Widgets**: a floating window on Windows and five home screen widgets on Android
@@ -69,7 +69,9 @@ The week view on a computer and on a phone, the phone agenda, and the Android wi
 | Android | 7.0 or later, 64-bit | `android-arm64.apk` | Open the file on your phone and install it |
 | Web | A browser | `web.zip` | Extract and host as a static site |
 
-Beta and dev builds are listed under [all releases](https://github.com/muyangplus/dawn-tick/releases) and install the same way. They are updated more often and may be unstable. For later updates, see [App and interface](docs/en/product/app.md#updates).
+Beta and dev builds are listed under [all releases](https://github.com/muyangplus/dawn-tick/releases) and install the same way. They are updated more often and may be unstable.
+
+Once installed, the Windows and Android apps can update themselves. Beta and release versions can be downloaded from the website or GitHub, and the faster route is chosen by default; see [App and interface](docs/en/product/app.md#updates).
 
 ## Documentation
 

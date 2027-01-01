@@ -25,6 +25,7 @@ Features not listed here are available on all three platforms. In code, the chec
 | Nightly preview | Yes | Yes | — |
 | Automatic silencing and progress notification during class | — | Yes | — |
 | Academic system window | Yes | Yes | — |
+| Uploading school adaptation data | Yes | Yes | Save as a file only |
 | Sharing from other apps to DawnTick | — | Yes | — |
 | Subscribed calendars | Yes | Yes | — |
 | Writing to the system calendar | — | Yes | — |
@@ -33,7 +34,7 @@ Features not listed here are available on all three platforms. In code, the chec
 | App icon shortcuts and Quick Settings | — | Yes | — |
 | LAN sync | Yes | Yes | — |
 | Scanning codes with the camera | — | Yes | — |
-| Changing the data location | Yes | — | — |
+| Custom storage location | Yes | — | — |
 | Encrypted storage of passwords and keys | Yes | Yes | — |
 | In-app updates | Yes | Yes | Notification only |
 | Local MCP programs | Yes | — | — |
@@ -48,6 +49,7 @@ Features not listed here are available on all three platforms. In code, the chec
 | External services (MCP) | dev, beta |
 | Access from other AI apps | dev, beta |
 
+- External services (MCP) and access from other AI apps are not shown in the release version; their settings and entry points are hidden.
 - The differences are registered in `FEATURES` in `apps/web/src/channel.ts`.
 - In the dev channel, the log entry appears only after 「开发者特性」 (Developer features) is turned on.
 - The release channel hides the log entry, but logs are still written to the device. 「复制诊断信息」 (Copy diagnostics) is shown in every channel.
