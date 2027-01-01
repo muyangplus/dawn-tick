@@ -14,7 +14,7 @@ Windows 数据目录包含数据库、日志与 `backups/`。WebView2 的用户�
 
 默认位置不可写时，依次改用 `%LOCALAPPDATA%\com.dawntick.app` 和 `%TEMP%\DawnTick`。
 
-### 更改 Windows 数据位置
+### 修改 Windows 存储位置
 
 1. 用户在设置页填写新位置，重启后生效。留空表示默认位置，相对路径以程序目录为准。
 2. 新位置已有数据库时，保存前询问使用已有数据还是用当前数据替换。
@@ -89,7 +89,7 @@ node tools/repair/repair-db.mjs --dir=<数据目录> --stage=<快照名>  # 下�
 |---|---|
 | JSON | 备份对象，`format` 为 `dawn-tick-backup`，`version` 见 `packages/core/src/backup.ts` 的 `BACKUP_VERSION` |
 | Base64 文本 | 同一份 JSON 的编码，可直接粘贴 |
-| zip | `backup.json`，可附带预设与日志 |
+| ZIP 整包 | `backup.json`，可附带预设与日志 |
 
 三种格式都可用口令加密，采用 AES-GCM 256 与 PBKDF2-SHA256（200000 次）。导入时自动识别加密文件并询问口令。
 

@@ -280,7 +280,7 @@ AI 助手的流式回复，以及外部服务（MCP）的请求。CapacitorHttp 
 
 | 方法 | 参数 | 返回字段 | 说明 |
 |---|---|---|---|
-| `take` | 无 | `action?: string` | 取走待执行的动作并清空；`action` 取值 `today`（今日课表）/ `todo`（加待办）/ `scan`（扫一扫） |
+| `take` | 无 | `action?: string` | 取走待执行的动作并清空；`action` 取值 `today`（今日课表）/ `todo`（添加待办）/ `scan`（扫一扫） |
 
 事件：`notifyListeners("quickAction", {})`，应用已打开时又点了快捷入口才发，不带内容，收到后调用 `take`。冷启动时不发事件，界面就绪后主动 `take` 一次。
 

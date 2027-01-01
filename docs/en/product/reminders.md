@@ -14,7 +14,7 @@ Describes class reminders, item reminders, the nightly preview and behavior duri
 
 ## Nightly preview
 
-- At a set time, Android and Windows can send a notification listing tomorrow's first class, exams, labs and homework due. It is off by default, and the default time is 21:00.
+- At a set time, Android and Windows can send a notification listing how many classes there are tomorrow and the first one, exams, labs and homework due. It is off by default, and the default time is 21:00.
 - Unfinished homework past its deadline is also listed, once a night, until it is marked as done. Homework with 「需要手动确认完成」 (Must be marked as done by hand) turned off counts as done at its deadline and is not listed.
 - Nothing is sent if there is nothing tomorrow and no overdue homework. The user chooses the time, so Do Not Disturb hours do not affect it.
 - Android schedules the next 14 days in advance, so previews arrive even when the app is closed. Their content comes from the data as of the last time the app was opened. On Windows, DawnTick must be running in the background.

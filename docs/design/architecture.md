@@ -33,9 +33,10 @@
 | `repository.ts`、`mutations/`、`validation.ts` | 读取、写入与校验 |
 | `expand.ts` | 把排课、调课与假期展开成课次 |
 | `reminders.ts`、`quiet-hours.ts` | 提醒时刻与勿扰判定 |
+| `review-plan.ts`、`auto-review.ts` | 考前复习的空档排布与自动调整 |
 | `backup.ts`、`share.ts`、`zip.ts` | 备份、分享文件与打包，见[存储与同步](storage-and-sync.md) |
-| `import/` | ICS、CSV、Excel 与网页课表识别 |
-| `ai/` | AI 识别、生成、助手动作与MCP 客户端与服务端 |
+| `import/` | ICS、CSV、Excel 与网页课表识别，[学校适配信息](adapt.contract.md)的整理 |
+| `ai/` | AI 识别、生成、助手动作，MCP 客户端与服务端 |
 | `settings.ts` | 设置项的描述表：键、解析、编码与校验 |
 | `config/` | 内置预设快照 |
 | `schools/` | 学校目录，体积大，不从包入口导出，由选校界面经 `@dawn-tick/core/schools` 引用 |

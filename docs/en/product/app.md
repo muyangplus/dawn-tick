@@ -26,7 +26,7 @@ Except for `Esc`, shortcuts do nothing while an input box has focus, a dialog is
 
 Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and motion). They are off by default.
 
-- Show DawnTick is `Ctrl` + `Alt` + `K` and quick add is `Ctrl` + `Alt` + `N` by default. Both can be changed or cleared, and need at least two modifier keys.
+- Show DawnTick is `Ctrl` + `Alt` + `K` and quick add to-do is `Ctrl` + `Alt` + `N` by default. Both can be changed or cleared, and need at least two modifier keys.
 - They work in other programs while DawnTick runs in the background. If another program already uses a shortcut, a message appears below that setting.
 - The settings are stored only on this device and are not carried to others by backups or sync.
 
@@ -69,7 +69,7 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 
 ## Android quick access
 
-- Press and hold the app icon to go straight to today's timetable, add a to-do or scan a code. This needs Android 7.1 or later.
+- Press and hold the app icon to go straight to 「今日课表」 (Today's timetable), 「添加待办」 (Add to-do) or 「扫一扫」 (Scan). This needs Android 7.1 or later.
 - All three can be added to the system's Quick Settings panel. On the lock screen, tapping them asks you to unlock first.
 
 ## Appearance
@@ -85,7 +85,7 @@ Turn them on in 「设置 → 外观与动效」 (Settings → Appearance and mo
 
 For file formats, conflict rules and recovery steps, see [Storage and sync](../../design/storage-and-sync.md) (in Chinese).
 
-- Backups can be exported as JSON, Base64 text or zip, with a choice of modules to include.
+- Backups can be exported as JSON, Base64 text or a ZIP package, with a choice of modules to include.
 - Exports can be encrypted with a passphrase. It is not stored, and the file cannot be restored if you forget it. Automatic snapshots are not encrypted.
 - Automatic backups can run at startup and daily. View, restore and delete snapshots in 「设置 → 备份与恢复」 (Settings → Backup and restore).
 - Devices can sync over WebDAV or the local network. When downloading from WebDAV, 「合并」 (Merge) keeps the newer content from either side by modification time. Deletions are synced too, and settings are unchanged. A snapshot is taken before merging.
@@ -104,5 +104,6 @@ For file formats, conflict rules and recovery steps, see [Storage and sync](../.
 - The first time you open the app after an upgrade, it shows the changes in each version since you last used it. Each version is shown only once, and this can be turned off. It is not shown on a first installation.
 - The dev and beta versions each show a one-time notice on first use.
 - School period times, academic system settings and public holiday arrangements are updated with presets, without waiting for an app upgrade. Automatic checks download and verify them as well. You can also click 「检查预设更新」 (Check for preset updates); updates take effect at the next launch.
+- Beta and release versions can be downloaded from the website or GitHub. The faster route is chosen by default, or you can fix one in 「设置 → 更新」 (Settings → Updates). The dev version uses only GitHub.
 
-For how download sources and packages are chosen, see [Distribution and updates](../../release/distribution.md) (in Chinese).
+For how update sources, mirrors and packages are chosen, see [Distribution and updates](../../release/distribution.md) (in Chinese).
