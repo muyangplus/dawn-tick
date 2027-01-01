@@ -61,7 +61,7 @@ export function examWidgetView(
 }
 
 /** 倒计时文案：`还有 N 天`；考试当天 `formatDayCountdown` 给「今天」，换成「就是今天」。 */
-export function examCountdownText(startAt: number, now: number): string {
-  const days = formatDayCountdown(startAt, now);
+export function examCountdownText(startAt: number, now: number, timeZone: string): string {
+  const days = formatDayCountdown(startAt, now, timeZone);
   return days === formatCopy.today ? miniCopy.exam.today : miniCopy.exam.countdown(days);
 }

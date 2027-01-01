@@ -256,7 +256,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
     if (linkedCourse !== undefined) parts.push(linkedCourse.name);
     if (todo.repeat_freq !== null && todo.repeat_freq !== undefined) parts.push(timelineCopy.repeat[todo.repeat_freq]);
     if (anchor !== null && anchor > now) {
-      parts.push(formatDayCountdown(anchor, now));
+      parts.push(formatDayCountdown(anchor, now, data.timeZone));
     }
     const steps = data.steps.get(todo.id) ?? [];
     if (steps.length > 0) parts.push(timelineCopy.steps(steps.filter((step) => step.done === 1).length, steps.length));
@@ -282,7 +282,7 @@ export function buildTimeline(data: AppData, date: string, now: number = Date.no
       checkable: !autoDone,
       countdownText:
         todo.countdown === 1 && anchor !== null && (anchor > now || formatDate(now, data.timeZone) === todoDate)
-          ? formatDayCountdown(anchor, now)
+          ? formatDayCountdown(anchor, now, data.timeZone)
           : null,
       color: linkedCourse?.color ?? null,
       priority: priorityOf(todo),

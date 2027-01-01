@@ -45,7 +45,7 @@ test('考试倒计时：按开考时间取最近一场，只统计未过期考�
   assert.equal(view.next?.title, '高等数学期末');
   assert.equal(view.next?.date, '10/21');
   assert.equal(view.total, 2);
-  assert.equal(examCountdownText(view.next?.startAt ?? 0, NOW), '还有 3 天');
+  assert.equal(examCountdownText(view.next?.startAt ?? 0, NOW, TZ), '还有 3 天');
 });
 
 test('考试倒计时：当天已开考未结束仍显示，文案为「就是今天」', () => {
@@ -55,7 +55,13 @@ test('考试倒计时：当天已开考未结束仍显示，文案为「就是�
   const view = examWidgetView([ongoing], NOW, TZ);
   assert.equal(view.next?.title, '今日晚间考试');
   assert.equal(view.total, 1);
-  assert.equal(examCountdownText(view.next?.startAt ?? 0, NOW), '就是今天');
+  assert.equal(examCountdownText(view.next?.startAt ?? 0, NOW, TZ), '就是今天');
+});
+
+test('考试倒计时：考试当天早上为「就是今天」，前一天为「还有 1 天」', () => {
+  const startAt = at('2026-10-21T14:00:00+08:00');
+  assert.equal(examCountdownText(startAt, at('2026-10-21T08:00:00+08:00'), TZ), '就是今天');
+  assert.equal(examCountdownText(startAt, at('2026-10-20T08:00:00+08:00'), TZ), '还有 1 天');
 });
 
 test('考试倒计时：当天已结束的考试不再显示', () => {

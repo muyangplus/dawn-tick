@@ -129,8 +129,8 @@ test('倒计时格式', () => {
   assert.equal(formatShortCountdown(90_000), '1 分钟');
   assert.equal(formatShortCountdown(3_600_000), '1 小时');
   assert.equal(formatShortCountdown(5_400_000), '1 小时 30 分');
-  assert.equal(formatDayCountdown(1_000_000 + 86_400_000 * 2, 1_000_000), '2 天');
-  assert.equal(formatDayCountdown(500, 1_000_000), '今天');
+  assert.equal(formatDayCountdown(1_000_000 + 86_400_000 * 2, 1_000_000, 'Asia/Shanghai'), '2 天');
+  assert.equal(formatDayCountdown(500, 1_000_000, 'Asia/Shanghai'), '今天');
 });
 
 test('剩余时间格式', () => {
