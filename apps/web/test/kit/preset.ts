@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { HolidayYear } from '@dawn-tick/core';
 import { canonicalPresetJson, sha256HexSync, type PresetSnapshot } from '../../src/preset-update.ts';
 
-const FIXTURE = new URL('../../../../packages/core/test/fixtures/presets-0.3.0.json', import.meta.url);
+const FIXTURE = new URL('../../../../packages/core/test/fixtures/presets-0.4.0.json', import.meta.url);
 
 /** 假想的 2028 年放假安排。 */
 export const HOLIDAYS_2028: HolidayYear = {
