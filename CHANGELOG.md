@@ -5,6 +5,16 @@
 
 ## [未发布]
 
+## [0.17.1] - 2027-01-01
+
+### 变更
+
+- **内置预设更新到 0.4.0**：选择苏州科技大学时，教务登录地址直接填好
+
+### 修复
+
+- **网页版打开链接**：页面已经打开时不再提示打开失败
+
 ## [0.17.0] - 2027-01-01
 
 ### 新增
@@ -744,7 +754,8 @@
 - **主要功能**：课表、日程、导入、提醒、备份恢复、WebDAV、悬浮窗、桌面小组件与检查更新
 - **安装包**：提供安卓安装包、Windows 安装包与便携包、网页版文件
 
-[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.17.0...dev
+[未发布]: https://github.com/muyangplus/dawn-tick/compare/v0.17.1...dev
+[0.17.1]: https://github.com/muyangplus/dawn-tick/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/muyangplus/dawn-tick/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/muyangplus/dawn-tick/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/muyangplus/dawn-tick/compare/v0.14.0...v0.15.0
