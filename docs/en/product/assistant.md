@@ -2,7 +2,7 @@
 
 [中文](../../product/assistant.md) · English
 
-Describes the behavior of AI recognition, agenda generation, the assistant and external services. For the implementation, see [AI and the assistant](../../design/ai.md) (in Chinese).
+Describes the behavior of AI recognition, agenda generation, the assistant, external services and access from other AI apps. For the implementation, see [AI and the assistant](../../design/ai.md) (in Chinese).
 
 ## Setup
 
@@ -54,7 +54,7 @@ Conversations are stored only on this device and are not included in backups or 
 
 ## External services (MCP)
 
-The assistant can call external services added by the user. This is currently available in the dev and beta channels.
+The assistant can call external services added by the user. This is available only in the dev and beta versions and is not shown in the release version.
 
 - Add them in 「设置 → AI」 (Settings → AI). A remote service needs an address and access token and works on all three platforms. A local program needs a program, arguments and environment variables, and works only on Windows.
 - Saving first connects and fetches the tool list, where tools can be turned on or off one by one. The assistant can use up to 40 enabled tools.
@@ -68,7 +68,7 @@ The assistant can call external services added by the user. This is currently av
 
 ## Access from other AI apps
 
-Other AI apps that support MCP, such as Claude Desktop and Claude Code, can look up and change the timetable and agenda in DawnTick. This is currently available in the dev and beta channels, on Windows and Android.
+Other AI apps that support MCP, such as Claude Desktop and Claude Code, can look up and change the timetable and agenda in DawnTick. This works on Windows and Android. It is available only in the dev and beta versions and is not shown in the release version.
 
 - Turn it on in 「设置 → AI」 (Settings → AI). It is off by default. Then copy the configuration and paste it into the AI app. The configuration contains an access token, so do not share it.
 - Windows accepts only apps on the same computer by default, and devices on the LAN can be allowed separately. Android accepts devices on the same LAN. LAN traffic is not encrypted, so do not use it on public networks.
