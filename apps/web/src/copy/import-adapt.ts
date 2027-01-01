@@ -31,6 +31,7 @@ export const adaptCopy = {
   incomplete: '填好学校与教务网址后显示',
   inconsistent: '换成编号后，部分节次或周次与原课表不同，仍可上传',
   noTimetable: '页面里没有找到课表，请复制课表页面后重试',
+  retention: '上传的内容在处理完成或满 180 天后删除，也可撤回。官网的云备份每份保留 365 天，删除后仍可能留有副本',
   tooLarge: '内容超过上限，请保存为文件',
   checking: '正在连接…',
   unavailable: '暂时不能上传，可保存为文件',
@@ -74,7 +75,7 @@ export const adaptCopy = {
   progressFail: fail('查询进度', '网络连接失败', '请稍后重试'),
   withdrawConfirm: {
     title: (school: string) => `撤回${school}的适配信息`,
-    body: '将删除已上传的内容，不可撤销',
+    body: '将删除已上传的内容，不可撤销。官网的云备份每份保留 365 天，到期前仍可能留有副本',
     action: '撤回',
   },
   withdrawn: '已撤回',

@@ -1,5 +1,6 @@
-// 学校适配：导入网页课表后的询问、确认内容、上传与「以后别问」的真实渲染用例。
+// 学校适配：导入网页课表后的询问、确认内容、上传、撤回与「以后别问」的真实渲染用例。
 import { createSemester, MemoryStorage, setPresetOverride, validatedStorage, type Storage } from '@dawn-tick/core';
+import { ConfirmDialogHost } from '../src/components/ui/confirm-dialog.tsx';
 import { toast } from '../src/components/ui/toaster.tsx';
 import { adaptCopy } from '../src/copy/import-adapt.ts';
 import { importFlowCopy } from '../src/copy/import-flow.ts';
@@ -32,8 +33,13 @@ export async function runImportAdaptCases(check: Check): Promise<void> {
   let open = true;
   let statusReads = 0;
   const posted: string[] = [];
+  const withdrawn: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    if (String(input) === `${ADAPT_ENDPOINT}/withdraw` && init.method === 'POST') {
+      withdrawn.push(String(init.body));
+      return new Response(null, { status: 204 });
+    }
     if (String(input) !== ADAPT_ENDPOINT) return new Response('', { status: 500 });
     if (init.method === 'POST') {
       posted.push(String(init.body));
@@ -47,7 +53,10 @@ export async function runImportAdaptCases(check: Check): Promise<void> {
   const importPage = async (): Promise<ReturnType<typeof mount> & { finished: boolean }> => {
     const { storage, semesterId } = await newStorage();
     const view = mount(
-      <ImportFlow storage={storage} semesterId={semesterId} initialText={PAGE} onDone={() => {}} onClose={() => {}} />,
+      <>
+        <ImportFlow storage={storage} semesterId={semesterId} initialText={PAGE} onDone={() => {}} onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>,
     );
     await flush(8);
     clickByText(view.container, importPasteCopy.recognize);
@@ -88,6 +97,13 @@ export async function runImportAdaptCases(check: Check): Promise<void> {
       `漏出=${leaked.join('、')} 附加项=${boxes.length} 结构=${page.slice(0, 80)}`,
     );
 
+    const retention = textOf('adapt-retention');
+    check(
+      '学校适配：上传前写明保存期限与云备份',
+      retention.includes('180 天') && retention.includes('365 天') && posted.length === 0,
+      retention,
+    );
+
     submitButton()?.click();
     const thanked = await waitFor(() => review.container.querySelector('[data-role="adapt-done"]') !== null);
     const sent = JSON.parse(posted[0] ?? '{}') as Record<string, unknown>;
@@ -96,6 +112,28 @@ export async function runImportAdaptCases(check: Check): Promise<void> {
       '学校适配：点「上传」才发送，发出的就是预览的内容',
       thanked && posted.length === 1 && sentPage === page && JSON.stringify(sentFields, null, 2) === fields,
       `发送=${posted.length} 字段=${Object.keys(sent).join('、')}`,
+    );
+
+    clickByText(review.container, importFlowCopy.importMore);
+    const withdrawButton = (): HTMLButtonElement | null =>
+      review.container.querySelector<HTMLButtonElement>(`button[aria-label="${adaptCopy.withdrawAria('示例大学')}"]`);
+    const listed = await waitFor(() => withdrawButton() !== null);
+    withdrawButton()?.click();
+    const confirmButton = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-role="confirm-action"]');
+    await waitFor(() => confirmButton() !== null);
+    await flush(4);
+    const warning = confirmButton()?.closest('[role="dialog"]')?.textContent ?? '';
+    check(
+      '学校适配：撤回先确认，写明云备份保留多久，还没发请求',
+      listed && warning.includes('365 天') && withdrawn.length === 0,
+      `回执=${listed} 请求=${withdrawn.length} 确认框=${warning}`,
+    );
+    confirmButton()?.click();
+    const cleared = await waitFor(() => textOf('adapt-receipts') === '');
+    check(
+      '学校适配：确认后才撤回，回执消失',
+      listed && cleared && withdrawn.length === 1 && withdrawn[0] === '{"receipt":"smoke-receipt"}',
+      `请求=${withdrawn.join('、')} 剩余=${textOf('adapt-receipts')}`,
     );
     review.root.unmount();
 
