@@ -38,7 +38,7 @@ After importing a timetable from a web page, DawnTick asks whether you want to u
 - For a page that was not recognized, you can upload it from the recognition diagnostics.
 - Windows and Android can upload. The Web version cannot because of cross-origin restrictions, and does not ask after an import.
 - If uploading is unavailable, save a file and submit it to GitHub yourself. Content there is public.
-- After uploading, check progress or withdraw it on the first step of the import dialog.
+- After uploading, check progress or withdraw it on the first step of the import dialog. After withdrawal or deletion, the website's cloud backups may still hold a copy; each backup is kept for 365 days.
 - Samples in copied or exported diagnostics are also replaced with placeholders, and the page title is left out.
 
 For the content and rules, see the [school adaptation data contract](../../design/adapt.contract.md) (in Chinese).
